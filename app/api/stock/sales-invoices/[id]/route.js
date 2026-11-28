@@ -1,6 +1,6 @@
 import { sql, withTransaction } from '@/lib/db';
 import { NextResponse } from 'next/server';
-import { approverUserIds, getRoleFlags, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
+import { approverUserIds, getRoleFlags, normalizeStockRole, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { cancelSourceVoucher, ensurePartyLedger, postSalesInvoice, withBooks } from '@/lib/accounts-db';
 import { istToday } from '@/lib/attendance.mjs';
@@ -40,7 +40,9 @@ export const GET = stockRoute(async function GET(request, context) {
     if (!invoice || !canViewInvoice(gate.appUser, invoice)) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     }
-    return NextResponse.json({ invoice, seller: await sellerFor(invoice) });
+    // canShare: may send it to the customer on WhatsApp (everyone who can open it, bar a read-only admin).
+    const canShare = normalizeStockRole(gate.appUser.role) !== 'read_only_admin';
+    return NextResponse.json({ invoice, seller: await sellerFor(invoice), canShare });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to load invoice', detail: error.message }, { status: 500 });
   }

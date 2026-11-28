@@ -9,7 +9,8 @@ const INTERNAL_ROUTES = ['/stock', '/api/stock'];
 const STOREFRONT_HOSTS = new Set(
   String(process.env.NEXT_PUBLIC_STOREFRONT_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
 );
-const ERP_PATHS = ['/stock', '/api/stock', '/api/auth', '/login', '/logout', '/attendance'];
+// /i and /api/invoice-link: invoice links customers open from WhatsApp, on any company's host.
+const ERP_PATHS = ['/stock', '/api/stock', '/api/auth', '/login', '/logout', '/attendance', '/i', '/api/invoice-link'];
 const isErpPath = (pathname) => ERP_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 const isStaticFile = (pathname) => /\.[a-z0-9]+$/i.test(pathname);
 

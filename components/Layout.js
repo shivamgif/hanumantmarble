@@ -16,7 +16,8 @@ const Layout = ({ children }) => {
   // that layout is the auth gate, but it is an app screen, not a storefront
   // page — no marketing header or footer on a showroom tablet.
   // /login is the product's own full-screen sign-in, so no storefront chrome either.
-  const isAppRoute = pathname?.startsWith('/stock') || pathname?.startsWith('/attendance') || pathname === '/login';
+  // /i/<token> is a customer's invoice link: any company's, so no storefront chrome.
+  const isAppRoute = pathname?.startsWith('/stock') || pathname?.startsWith('/attendance') || pathname === '/login' || pathname?.startsWith('/i/');
 
   // Menus, sheets and dialogs portal into <body>, outside the wrapper below, so
   // without this they'd take the storefront's tokens and font in the app.

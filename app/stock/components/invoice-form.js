@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useWatch } from 'react-hook-form';
 import { Check, FileText, MapPin, Package, Plus, Send, Truck, Wallet, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -9,20 +9,13 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Textarea } from '@/components/ui/textarea';
 import { SelectField } from '@/components/ui/select';
 import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, saleGstRate } from '@/lib/gst-invoice.mjs';
-import { useLanguage } from '@/contexts/LanguageContext';
-import { getTranslation } from '@/lib/translations';
+import { useInvoiceText } from './invoice-document';
 import { CustomerPhoneNameFields, FormSectionTitle, InlineNotice, StockDateField, StockFormField, SuggestComboboxField } from './stock-form-fields';
 import { DispatchItemRow } from './dispatch-form';
 import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '../lib/stock-utils';
 
-/** stock.invoices.* in the current language, with {slots} filled from `vars`. */
-export function useInvoiceText() {
-  const { language } = useLanguage();
-  return useCallback(
-    (key, vars) => String(getTranslation(`stock.invoices.${key}`, language)).replace(/\{(\w+)\}/g, (_, name) => vars?.[name] ?? ''),
-    [language]
-  );
-}
+// Lives with the document so the public invoice page loads without this form.
+export { useInvoiceText };
 
 /** Displayed status: "dispatched" is derived from a live linked shipment. */
 export function invoiceStatus(invoice) {

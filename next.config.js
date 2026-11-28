@@ -53,6 +53,16 @@ const nextConfig = {
         source: '/push-sw.js',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }],
       },
+      ...['/i/:token', '/api/invoice-link/:token'].map((source) => ({
+        // Customer invoice links: the secret is in the URL, so it never goes out
+        // as a Referer, is never cached by a CDN or browser, and is never indexed.
+        source,
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      })),
       {
         // Cache static assets aggressively
         source: '/(.*)\\.(ico|png|jpg|jpeg|svg|webp|avif|woff|woff2|ttf)',

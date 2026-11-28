@@ -12,7 +12,8 @@ import * as Dialog from '@radix-ui/react-dialog';
  * state per page: pass null to close.
  *   { title, description, placeholder, required, confirmText, tone, onSubmit }
  * `inputType: 'date'` asks for a date instead (with `initialValue` and `min`);
- * `inputType: 'none'` only confirms. `dismissText` names the way out, so it
+ * `inputType: 'tel'` asks for a phone number; `isValid(value)` keeps the
+ * button off until it passes. `inputType: 'none'` only confirms. `dismissText` names the way out, so it
  * never reads like the action ("Cancel" next to "Cancel estimate").
  */
 export function ReasonDialog({ request, onClose }) {
@@ -24,7 +25,7 @@ export function ReasonDialog({ request, onClose }) {
 
   if (!request) return null;
 
-  const blocked = Boolean(request.required) && !value.trim();
+  const blocked = (Boolean(request.required) && !value.trim()) || (request.isValid ? !request.isValid(value) : false);
 
   function submit(event) {
     event.preventDefault();
@@ -56,9 +57,11 @@ export function ReasonDialog({ request, onClose }) {
           ) : null}
 
           <form onSubmit={submit}>
-            {request.inputType === 'none' ? null : request.inputType === 'date' ? (
+            {request.inputType === 'none' ? null : request.inputType === 'date' || request.inputType === 'tel' ? (
               <input
-                type="date"
+                type={request.inputType}
+                inputMode={request.inputType === 'tel' ? 'tel' : undefined}
+                autoComplete={request.inputType === 'tel' ? 'tel' : undefined}
                 value={value}
                 min={request.min}
                 onChange={(e) => setValue(e.target.value)}
