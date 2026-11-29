@@ -51,13 +51,20 @@ export default function SharedInvoicePage() {
       seller={data.seller}
       company={data.company}
       toolbar={(
-        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div className="space-y-1 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data URL or the company's own public file */}
+              {data.company.markLogo ? <img src={data.company.markLogo} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" /> : null}
+              <p className="truncate text-base font-semibold text-slate-900 dark:text-slate-100">{data.company.name}</p>
+            </div>
+            <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
+              <Download className="h-3.5 w-3.5" /> {t('downloadPdf')}
+            </button>
+          </div>
           <p className="text-xs text-slate-500">
             {t('linkWorksUntil', { date: new Date(data.expiresAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) })}
           </p>
-          <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
-            <Download className="h-3.5 w-3.5" /> {t('downloadPdf')}
-          </button>
         </div>
       )}
     />

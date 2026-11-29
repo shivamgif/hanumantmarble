@@ -57,7 +57,7 @@ export const POST = stockRoute(async function POST(request, context) {
     toPhone,
     language: body.language,
     userId: access.appUser.id,
-    origin: linkOrigin(request),
+    origin: linkOrigin(request.headers),
   });
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json(result, { status: 201 });

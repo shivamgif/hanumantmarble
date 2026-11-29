@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Link2Off, MessageCircle } from 'lucide-react';
+import { Link2Off } from 'lucide-react';
+import { WhatsAppGlyph } from '@/components/ui/whatsapp-button';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { invoiceTemplate, showPhone, waPhone } from '@/lib/whatsapp.mjs';
-import { ERROR_BOX_CLASS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { ERROR_BOX_CLASS, PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 
 const when = (value, language) =>
   new Date(value).toLocaleString(language === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -61,9 +62,10 @@ export function WhatsAppSendButton({ invoice, t, onSent }) {
           dismissText: t('goBack'),
           onSubmit: send,
         })}
-        className={PILL_BUTTON_CLASS}
+        // WhatsApp's own green, as the storefront's chat button uses it.
+        className={`${PILL_BASE} bg-[#25D366] text-white hover:bg-[#20BD5A]`}
       >
-        <MessageCircle className="h-3.5 w-3.5" /> {t('whatsapp')}
+        <WhatsAppGlyph className="h-3.5 w-3.5" /> {t('whatsapp')}
       </button>
       {error ? <p role="alert" className="self-center text-xs text-rose-600">{error}</p> : null}
       <ReasonDialog request={request} onClose={() => setRequest(null)} />
@@ -98,7 +100,7 @@ export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange }) 
   return (
     <section className="glass-panel mx-auto w-full max-w-[210mm] space-y-3 rounded-lg p-4 print:hidden">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-        <MessageCircle className="h-4 w-4" /> {t('whatsappSends')}
+        <WhatsAppGlyph className="h-4 w-4 text-[#25D366]" /> {t('whatsappSends')}
       </h2>
       {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
       <ul className="divide-y divide-border">

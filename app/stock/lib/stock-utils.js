@@ -514,7 +514,7 @@ export const FORM_ITEM_HEAD_CLASS = 'flex items-center justify-between gap-2 bor
 // are all 36px, so a toolbar mixing them lines up.
 // Panel header action pills. On a phone, PANEL_ACTIONS_CLASS turns the
 // secondary ones into icon buttons so a header row holds them all.
-const PILL_BASE = 'flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 py-1 sm:px-4 text-[13px] font-medium [&>svg]:h-4 [&>svg]:w-4 transition hover:-translate-y-px hover:shadow-card-hover active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50';
+export const PILL_BASE = 'flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 py-1 sm:px-4 text-[13px] font-medium [&>svg]:h-4 [&>svg]:w-4 transition hover:-translate-y-px hover:shadow-card-hover active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50';
 export const PILL_BUTTON_CLASS = `${PILL_BASE} border border-border bg-card text-slate-700 hover:bg-muted dark:text-slate-200`;
 // Form submit buttons: one 36px row, the same height as the inputs above them.
 export const SUBMIT_BUTTON_BASE = 'flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4';

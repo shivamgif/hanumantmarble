@@ -2,8 +2,7 @@ import { sql, withTenant } from '@/lib/db';
 import { companyProfile } from '@/lib/company';
 import { loadSalesInvoice, sellerFor } from '@/lib/sales-invoices';
 import { bufferToDataUrl } from '@/lib/stock-workflow';
-import { hashLinkToken } from '@/lib/whatsapp';
-import { LINK_TOKEN } from '@/lib/whatsapp.mjs';
+import { hashLinkToken, linkTenant } from '@/lib/whatsapp';
 
 // What the printed invoice shows, and nothing else: no ids of staff, no cost,
 // no internal notes beyond the remarks already printed on the paper.
@@ -27,12 +26,11 @@ const gone = () => Response.json({ error: 'This link has expired or was turned o
  */
 export async function GET(request, context) {
   const { token } = await context.params;
-  if (!LINK_TOKEN.test(token)) return gone();
+  const tenantId = await linkTenant(token);
+  if (!tenantId) return gone();
   const hash = hashLinkToken(token);
-  const [found] = await sql('SELECT invoice_link_tenant($1) AS tenant_id', [hash]);
-  if (!found?.tenant_id) return gone();
 
-  return withTenant(found.tenant_id, async () => {
+  return withTenant(tenantId, async () => {
     const [link] = await sql(
       `UPDATE stock_invoice_links SET view_count = view_count + 1, last_viewed_at = NOW()
        WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()
@@ -48,11 +46,13 @@ export async function GET(request, context) {
       companyProfile(),
       sql('SELECT logo, logo_mime FROM tenants WHERE id = app_tenant() AND logo IS NOT NULL'),
     ]);
+    const uploaded = logo ? bufferToDataUrl(logo.logo, logo.logo_mime) : null;
     return Response.json({
       invoice: { ...pick(invoice, INVOICE_FIELDS), items: (invoice.items || []).map(({ itemId, divisionId, ...printed }) => printed) },
       seller: { business: pick(seller?.business, BUSINESS_FIELDS), location: { name: seller?.location?.name } },
-      // Inlined: the logo route needs a signed-in session.
-      company: { invoiceTerms: company?.invoiceTerms || '', hasUploadedLogo: Boolean(logo), logo: logo ? bufferToDataUrl(logo.logo, logo.logo_mime) : null },
+      // Inlined: the logo route needs a signed-in session. markLogo heads the
+      // page: the uploaded logo, else the company's built-in one (a public file).
+      company: { name: company?.name || '', invoiceTerms: company?.invoiceTerms || '', hasUploadedLogo: Boolean(logo), logo: uploaded, markLogo: uploaded || company?.logo || null },
       expiresAt: link.expires_at,
     });
   });
