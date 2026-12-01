@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import { SelectField } from '@/components/ui/select';
-import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, saleGstRate } from '@/lib/gst-invoice.mjs';
+import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, saleGstRate } from '@/lib/gst-invoice.mjs';
 import { useInvoiceText } from './invoice-document';
 import { CustomerPhoneNameFields, FormSectionTitle, InlineNotice, StockDateField, StockFormField, SuggestComboboxField } from './stock-form-fields';
 import { DispatchItemRow } from './dispatch-form';
@@ -372,6 +372,9 @@ export function InvoiceFormContent({
               <SelectFormField control={form.control} name="advanceMode" label={t('advanceMode')} placeholder={t('advanceMode')}>
                 {ADVANCE_MODES.map((mode) => <option key={mode} value={mode}>{t(`mode_${mode}`)}</option>)}
               </SelectFormField>
+              {Number(advanceAmount) > ID_PROOF_ADVANCE ? (
+                <StockFormField control={form.control} name="advanceIdProof" label={t('advanceIdProof')} placeholder="ABCDE1234F / 1234 5678 9012" autoCapitalize="characters" />
+              ) : null}
             </div>
           </section>
 

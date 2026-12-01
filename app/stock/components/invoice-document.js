@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Paper } from './paper';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
-import { amountInWords, computeInvoiceTotals, GST_STATES, inclusiveRate, isCharge, PLACEHOLDER_GSTIN } from '@/lib/gst-invoice.mjs';
+import { amountInWords, computeInvoiceTotals, GST_STATES, inclusiveRate, isCharge, PLACEHOLDER_GSTIN, printIdProof } from '@/lib/gst-invoice.mjs';
 import { CLASSES } from '../lib/stock-utils';
 
 /** stock.invoices.* in the current language, with {slots} filled from `vars`. */
@@ -360,7 +360,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                   <tr>
                     <td className={td} />
                     <td className={`${td} text-right italic`}>
-                      {t('lessAdvance')} ({[t(`mode_${invoice.advance_mode}`), printDate(invoice.advance_date_text)].filter(Boolean).join(', ')})
+                      {t('lessAdvance')} ({[t(`mode_${invoice.advance_mode}`), printDate(invoice.advance_date_text), printIdProof(invoice.advance_id_proof)].filter(Boolean).join(', ')})
                     </td>
                     <td className={td} /><td className={td} /><td className={td} /><td className={td} /><td className={td} /><td className={td} />
                     <td className={`${td} text-right`}>− {fmt(advance)}</td>

@@ -534,6 +534,17 @@ html[lang="hi"] body.stock-scope {
   color-scheme: light;
 }
 
+/* And the page around it: in print the dark canvas (body, shell) would show
+   behind and around the sheet as a slate-blue fill. */
+@media print {
+  .dark .stock-scope {
+    --background: 255 255 255;
+    --card: 255 255 255;
+    color-scheme: light;
+  }
+  html, body { background: #fff !important; }
+}
+
 /* --- Literal remap: dark-mode surfaces ----------------------------------- */
 .dark .stock-scope :is(.dark\:bg-slate-950, .dark\:bg-\[\#0b0f1a\]) { background-color: rgb(var(--background)); }
 .dark .stock-scope .dark\:bg-slate-950\/40 { background-color: rgb(var(--background) / 0.4); }

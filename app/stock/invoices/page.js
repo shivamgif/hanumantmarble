@@ -66,6 +66,7 @@ const blankInvoice = ({ branch = null, stateCode = '', city = '', seller = null 
   advanceAmount: '',
   advanceDate: '',
   advanceMode: '',
+  advanceIdProof: '',
 });
 
 /** A saved estimate back into the form, for review. Lines are stored in the dispatch row shape. */
@@ -91,6 +92,7 @@ const estimateToForm = (invoice) => ({
   advanceAmount: Number(invoice.advance_amount) ? String(Number(invoice.advance_amount)) : '',
   advanceDate: invoice.advance_date_text || '',
   advanceMode: invoice.advance_mode || '',
+  advanceIdProof: invoice.advance_id_proof || '',
   // Rates are stored without GST and typed with it: the box shows the price the
   // customer was quoted. On save the server applies each item's GST from its
   // purchase bill, so an estimate saved at 0% in the old form is corrected

@@ -1186,6 +1186,7 @@
       "advanceHint": "Amount the customer has paid so far. Printed with the balance due. Enter the receipt in Accounts as usual.",
       "advanceDate": "Paid on",
       "advanceMode": "Paid by",
+      "advanceIdProof": "Customer PAN or Aadhaar (optional)",
       "mode_cash": "Cash",
       "mode_upi": "UPI",
       "mode_bank": "Bank transfer",

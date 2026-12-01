@@ -7,7 +7,7 @@ import { hashLinkToken, linkTenant } from '@/lib/whatsapp';
 // What the printed invoice shows, and nothing else: no ids of staff, no cost,
 // no internal notes beyond the remarks already printed on the paper.
 const INVOICE_FIELDS = [
-  'ack_date', 'ack_no', 'advance_amount', 'advance_date_text', 'advance_mode', 'bill_to_address', 'bill_to_city',
+  'ack_date', 'ack_no', 'advance_amount', 'advance_date_text', 'advance_id_proof', 'advance_mode', 'bill_to_address', 'bill_to_city',
   'bill_to_gstin', 'bill_to_name', 'bill_to_phone', 'bill_to_pincode', 'bill_to_state_code', 'created_at',
   'dispatch_number', 'dispatch_vehicle_number', 'einvoice_status', 'grand_total', 'invoice_date_text', 'invoice_number',
   'irn', 'location_type', 'notes', 'proforma_date_text', 'proforma_number', 'proforma_rev', 'proforma_valid_until_text',
