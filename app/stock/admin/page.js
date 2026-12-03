@@ -3,8 +3,8 @@
 import { TabTrack } from '../components/tab-track';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
-import { useCallback, useEffect, useState } from 'react';
-import { useAuthUser } from '@/lib/auth-client';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -137,6 +137,7 @@ export default function AdminDashboard() {
   const editEntry = (view, row) => router.push(`/stock?view=${view}&edit=${row.id}`);
   const { user } = useAuthUser();
   const { accessUser } = useStockAccess(user);
+  const { refreshWaiting } = useContext(StockSessionContext) || {};
   // Nobody suspends themselves: with one manager, no one could let them back in.
   const isMe = (row) => Number(row?.id) === Number(accessUser?.id);
   const [data, setData] = useState(null);
@@ -349,6 +350,7 @@ export default function AdminDashboard() {
         setActionNotice({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
       }
 
+      refreshWaiting?.();
       await refreshDashboard();
     } catch (err) {
       setError(err.message);

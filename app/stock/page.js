@@ -81,7 +81,7 @@ export default function StockDashboard() {
 
   const { user, isLoading: userLoading } = useAuthUser();
   const { accessUser, accessTenant } = useStockAccess(user);
-  const { waiting } = useContext(StockSessionContext) || {};
+  const { waiting, refreshWaiting } = useContext(StockSessionContext) || {};
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -378,13 +378,14 @@ export default function StockDashboard() {
       const nextRecord = json.shipment ? { ...record, ...json.shipment } : record;
       setPreviewState((current) => current.record?.id === record.id ? { ...current, record: nextRecord } : current);
       setToast({ type: 'success', message: `${kind === 'arrival' ? 'Purchase' : 'Dispatch'} ${{ approve: 'approved', reject: 'rejected', request_changes: 'sent back for changes' }[action] || 'updated'}.` });
+      refreshWaiting?.();
       await refreshDashboard();
     } catch (err) {
       setToast({ type: 'error', message: err.message || 'Could not save. Try again.' });
     } finally {
       setShipmentActionLoading(null);
     }
-  }, [refreshDashboard]);
+  }, [refreshDashboard, refreshWaiting]);
 
   const onApproveShipment = useCallback((kind, record) => handleShipmentInlineAction(kind, record, 'approve'), [handleShipmentInlineAction]);
   const onRejectShipment = useCallback((kind, record) => {

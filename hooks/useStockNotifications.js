@@ -199,6 +199,7 @@ export function useStockNotifications({ user, accessApproved }) {
     notifications,
     unreadCount,
     waiting,
+    loadNotifications,
     notificationLoading,
     notificationError,
     notificationUpdating,
