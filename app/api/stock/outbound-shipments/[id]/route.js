@@ -1058,7 +1058,6 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
             customerPhoneNumber: invoice.bill_to_phone || undefined,
             salespersonUserId: invoice.salesperson_user_id,
             salespersonName: undefined,
-            invoiceNumber: invoice.invoice_number,
           });
         }
       }

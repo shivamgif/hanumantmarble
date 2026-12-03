@@ -26,7 +26,8 @@ async function load(request, context) {
   const { id } = await context.params;
   const shipment = (await sql(
     `SELECT id, shipment_number, sales_invoice_id, approval_status, ewb_no, ewb_date,
-            truck_license_plate_snapshot, truck_number_snapshot
+            truck_license_plate_snapshot, truck_number_snapshot,
+            invoice_number, dispatch_date::date::text AS dispatch_date_text
      FROM stock_outbound_shipments WHERE id = $1`,
     [Number(id)]
   ))[0];

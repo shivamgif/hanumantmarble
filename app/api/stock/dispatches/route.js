@@ -59,7 +59,8 @@ export const GET = stockRoute(async function GET(request) {
       const sp = `$${pIdx++}`;
       searchFilter = `AND (
         sos.shipment_number ILIKE ${sp}
-        OR COALESCE(si.invoice_number, sos.invoice_number) ILIKE ${sp}
+        OR sos.invoice_number ILIKE ${sp}
+        OR si.invoice_number ILIKE ${sp}
         OR sos.status ILIKE ${sp}
         OR sos.approval_status ILIKE ${sp}
         OR sos.payment_status ILIKE ${sp}
@@ -89,8 +90,8 @@ export const GET = stockRoute(async function GET(request) {
       `SELECT
          sos.id,
          sos.shipment_number,
-         -- The number people quote: the linked tax invoice's, else the one typed in.
-         MAX(COALESCE(si.invoice_number, sos.invoice_number)) AS invoice_number,
+         -- The number people quote: the one typed in from Tally.
+         MAX(COALESCE(sos.invoice_number, si.invoice_number)) AS invoice_number,
          sos.truck_license_plate_snapshot AS truck_license_plate,
          sos.driver_name_snapshot AS driver_name,
          sos.created_at AS dispatch_date,

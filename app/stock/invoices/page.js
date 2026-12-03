@@ -650,6 +650,9 @@ export default function InvoicesPage() {
                       {invoice.status === 'approved' && invoice.einvoice_status === 'pending' ? (
                         <span className="rounded-lg bg-muted px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-400">{t('irnPending')}</span>
                       ) : null}
+                      {invoice.dispatch_invoice_number && invoice.dispatch_invoice_number !== invoice.invoice_number ? (
+                        <span className="text-xs text-slate-500">Tally {invoice.dispatch_invoice_number}</span>
+                      ) : null}
                       {invoice.dispatch_number ? <span className="text-xs text-slate-500">{invoice.dispatch_number}</span> : null}
                     </div>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{invoice.bill_to_name}</p>

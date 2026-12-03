@@ -509,7 +509,6 @@ export const POST = stockRoute(async function POST(request) {
         salespersonId: undefined,
         salespersonName: undefined,
         salesPersonName: undefined,
-        invoiceNumber: salesInvoice.invoice_number,
       });
     }
 
@@ -677,7 +676,8 @@ export const POST = stockRoute(async function POST(request) {
       driverName || null,
       driverPhone || null,
       normalizeText(body.gatepassNumber) || null,
-      salesInvoice?.invoice_number || normalizeText(body.invoiceNumber) || null,
+      // The number typed from Tally; the app's own number stays on the linked invoice.
+      normalizeText(body.invoiceNumber) || salesInvoice?.invoice_number || null,
       appUser?.id || null,
       approvalStatus,
       status,

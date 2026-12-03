@@ -116,8 +116,8 @@ export default function StockShell({ children }) {
     { href: '/stock/attendance', label: t('attendance'), icon: Clock },
   ];
 
-  // Sellers raise estimates, approvers issue them. Stock staff open single
-  // invoices by scanning the QR to dispatch, so no list link for them.
+  // Sellers raise estimates, approvers issue them. Stock staff reach single
+  // invoices by QR or the dispatch form's picker, so no list link for them.
   // read_only_admin can still open /stock/invoices directly.
   if (!['read_only_admin', 'stock_maintainer'].includes(accessRole)) {
     navigationItems.push({ href: '/stock/invoices', label: t('invoices'), icon: FileText });

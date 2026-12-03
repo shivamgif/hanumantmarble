@@ -261,6 +261,9 @@ export default function StockDashboard() {
   // the dispatch so the server links them and checks the items still match.
   const [salesInvoiceId, setSalesInvoiceId] = useState(null);
   const processedInvoiceRef = useRef('');
+  // The invoice being loaded into the dispatch form; cleared when the form is
+  // opened for something else, so a slow response cannot overwrite it.
+  const prefillRef = useRef(null);
   const ti = useInvoiceText();
   const [previewItemsPage, setPreviewItemsPage] = useState(1);
   const [pageSize, setPageSize] = usePageSize();
@@ -927,6 +930,7 @@ export default function StockDashboard() {
   }, [arrivalForm, setArrivalSheetOpen]);
 
   const handleNewDispatch = useCallback(() => {
+    prefillRef.current = null;
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
     dispatchForm.reset(createInitialDispatchDraft());
@@ -935,6 +939,7 @@ export default function StockDashboard() {
   }, [dispatchForm, setDispatchSheetOpen]);
 
   const handleEditDispatch = useCallback(async (row) => {
+    prefillRef.current = null;
     setDispatchNotice({ type: 'info', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
     setEditingDispatchId(row.id);
@@ -1265,19 +1270,9 @@ export default function StockDashboard() {
     router.replace(nextQuery ? `/stock?${nextQuery}` : '/stock');
   }, [router, searchParams]);
 
-  // ?invoice=<id>, from scanning the QR on a printed tax invoice: prefill the
-  // dispatch form with what was billed. Waits for the dashboard so the viewer's
-  // role is known. The truck and driver are left for the person loading it.
-  useEffect(() => {
-    const invoiceId = searchParams.get('invoice');
-    if (!data || !invoiceId || processedInvoiceRef.current === invoiceId) return;
-    processedInvoiceRef.current = invoiceId;
-
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete('invoice');
-    const nextQuery = params.toString();
-    router.replace(nextQuery ? `/stock?${nextQuery}` : '/stock');
-
+  // Prefill the dispatch form with what was billed, from a scanned QR or the
+  // form's own invoice picker. The truck and driver are left for the person loading it.
+  async function fillDispatchFromInvoice(invoiceId) {
     if (getRoleFlags(accessRole).isReadOnly) {
       setDispatchSheetOpen(false);
       setToast({ type: 'error', message: ti('cannotDispatch') });
@@ -1290,60 +1285,72 @@ export default function StockDashboard() {
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice({ type: 'info', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
+    prefillRef.current = invoiceId;
 
-    (async () => {
-      try {
-        const response = await fetch(`/api/stock/sales-invoices/${invoiceId}`, { cache: 'no-store' });
-        const json = await response.json();
-        if (!response.ok) throw new Error(json.error || 'Failed to load invoice');
-        const invoice = json.invoice;
+    try {
+      const response = await fetch(`/api/stock/sales-invoices/${invoiceId}`, { cache: 'no-store' });
+      const json = await response.json();
+      if (prefillRef.current !== invoiceId) return;
+      if (!response.ok) throw new Error(json.error || 'Failed to load invoice');
+      const invoice = json.invoice;
 
-        if (invoice.dispatch_id) {
-          setDispatchSheetOpen(false);
-          setDispatchNotice(null);
-          setToast({ type: 'success', message: ti('alreadyDispatched', { number: invoice.invoice_number, dispatch: invoice.dispatch_number }) });
-          openShipmentPreview('dispatch', { id: invoice.dispatch_id, shipment_number: invoice.dispatch_number });
-          return;
-        }
-        if (invoice.status !== 'approved') {
-          throw new Error(ti('notDispatchable', { number: invoice.invoice_number || `#${invoice.id}`, status: invoice.status }));
-        }
-        if (invoice.einvoice_status === 'pending') {
-          throw new Error(ti('needsIrnFirst', { number: invoice.invoice_number }));
-        }
-
-        const now = new Date();
-        const pad = (n) => String(n).padStart(2, '0');
-        dispatchForm.reset({
-          ...createInitialDispatchDraft(),
-          customerName: invoice.bill_to_name,
-          customerPhoneNumber: invoice.bill_to_phone || '',
-          invoiceNumber: invoice.invoice_number,
-          salespersonName: invoice.salesperson_name || '',
-          salespersonUserId: invoice.salesperson_user_id != null ? String(invoice.salesperson_user_id) : '',
-          dispatchDate: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`,
-          notes: invoice.notes || '',
-          // Invoice lines are stored in the dispatch row shape; only the
-          // quantity field that matches the category is filled. Charges
-          // (cartage) are billed, not loaded.
-          items: invoice.items.filter((item) => !isCharge(item)).map((item) => ({
-            ...createDispatchItemRow(),
-            itemId: String(item.itemId),
-            itemLabel: item.itemLabel,
-            itemCategory: item.itemCategory,
-            sellUnit: item.sellUnit,
-            loadedWholeQty: item.itemCategory === 'tile' ? String(item.loadedWholeQty) : '',
-            qtyBags: item.itemCategory === 'bag' ? String(item.qtyBags) : '',
-            qtySqft: item.itemCategory === 'stone' ? String(item.qtySqft) : '',
-            ratePerUnit: String(item.ratePerUnit),
-          })),
-        });
-        setSalesInvoiceId(invoice.id);
-        setDispatchNotice({ type: 'info', message: ti('prefilledFrom', { number: invoice.invoice_number }) });
-      } catch (err) {
-        setDispatchNotice({ type: 'error', message: err.message });
+      if (invoice.dispatch_id) {
+        setDispatchSheetOpen(false);
+        setDispatchNotice(null);
+        setToast({ type: 'success', message: ti('alreadyDispatched', { number: invoice.invoice_number, dispatch: invoice.dispatch_number }) });
+        openShipmentPreview('dispatch', { id: invoice.dispatch_id, shipment_number: invoice.dispatch_number });
+        return;
       }
-    })();
+      if (invoice.status !== 'approved') {
+        throw new Error(ti('notDispatchable', { number: invoice.invoice_number || `#${invoice.id}`, status: invoice.status }));
+      }
+      if (invoice.einvoice_status === 'pending') {
+        throw new Error(ti('needsIrnFirst', { number: invoice.invoice_number }));
+      }
+
+      // Invoice number and date stay blank: both come from the Tally bill.
+      dispatchForm.reset({
+        ...createInitialDispatchDraft(),
+        customerName: invoice.bill_to_name,
+        customerPhoneNumber: invoice.bill_to_phone || '',
+        salespersonName: invoice.salesperson_name || '',
+        salespersonUserId: invoice.salesperson_user_id != null ? String(invoice.salesperson_user_id) : '',
+        notes: invoice.notes || '',
+        // Invoice lines are stored in the dispatch row shape; only the
+        // quantity field that matches the category is filled. Charges
+        // (cartage) are billed, not loaded.
+        items: invoice.items.filter((item) => !isCharge(item)).map((item) => ({
+          ...createDispatchItemRow(),
+          itemId: String(item.itemId),
+          itemLabel: item.itemLabel,
+          itemCategory: item.itemCategory,
+          sellUnit: item.sellUnit,
+          loadedWholeQty: item.itemCategory === 'tile' ? String(item.loadedWholeQty) : '',
+          qtyBags: item.itemCategory === 'bag' ? String(item.qtyBags) : '',
+          qtySqft: item.itemCategory === 'stone' ? String(item.qtySqft) : '',
+          ratePerUnit: String(item.ratePerUnit),
+        })),
+      });
+      setSalesInvoiceId(invoice.id);
+      setDispatchNotice({ type: 'info', message: ti('prefilledFrom', { number: invoice.invoice_number }) });
+    } catch (err) {
+      if (prefillRef.current === invoiceId) setDispatchNotice({ type: 'error', message: err.message });
+    }
+  }
+
+  // ?invoice=<id>, from scanning the QR on a printed tax invoice. Waits for the
+  // dashboard so the viewer's role is known.
+  useEffect(() => {
+    const invoiceId = searchParams.get('invoice');
+    if (!data || !invoiceId || processedInvoiceRef.current === invoiceId) return;
+    processedInvoiceRef.current = invoiceId;
+
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('invoice');
+    const nextQuery = params.toString();
+    router.replace(nextQuery ? `/stock?${nextQuery}` : '/stock');
+
+    fillDispatchFromInvoice(invoiceId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per scanned invoice id
   }, [data, searchParams]);
 
@@ -1499,6 +1506,36 @@ export default function StockDashboard() {
         </section>
       )}
 
+      {/* Stock maintainers: approved orders waiting for a truck. Same row as above. */}
+      {accessRole === 'stock_maintainer' && (data?.toDispatch?.length ?? 0) > 0 && (
+        <section aria-labelledby="to-dispatch-title" className="glass-panel rounded-lg p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 id="to-dispatch-title" className="text-sm font-semibold text-foreground">
+              {t('toDispatchTitle')}
+              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{data.toDispatch.length}</span>
+            </h2>
+            <p className="text-xs text-muted-foreground">{t('toDispatchSubtitle')}</p>
+          </div>
+          <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
+            {data.toDispatch.map((order) => (
+              <li key={order.id} className="shrink-0 snap-start">
+                <button
+                  type="button"
+                  onClick={() => fillDispatchFromInvoice(order.id)}
+                  className="min-w-[12rem] max-w-[18rem] rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
+                >
+                  <span className="block truncate text-sm font-medium text-foreground">{order.customerName}</span>
+                  <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs tabular-nums">
+                    <span className="text-foreground">{order.customerPhone}</span>
+                    <span className="whitespace-nowrap text-muted-foreground">{order.invoiceNumber}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {activeTableView === 'items' && (
         <div className="space-y-6">
           <StockItemsTable
@@ -1606,6 +1643,9 @@ export default function StockDashboard() {
           language={language}
           userRole={accessRole}
           onNewDispatch={handleNewDispatch}
+          salesInvoiceId={salesInvoiceId}
+          toDispatch={data?.toDispatch}
+          onPickInvoice={editingDispatchId ? null : fillDispatchFromInvoice}
           onEdit={handleEditDispatch}
           pageSize={pageSize}
           setPageSize={setPageSize}

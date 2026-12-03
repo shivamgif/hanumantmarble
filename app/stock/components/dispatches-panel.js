@@ -8,16 +8,40 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
+import { SelectField } from '@/components/ui/select';
 import { DispatchFormContent } from './dispatch-form';
+import { useInvoiceText } from './invoice-form';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
 import { ProductSalesReport } from './product-sales-report';
-import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod, invalidateShipmentCache, fetchAllPages, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
+import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod, invalidateShipmentCache, fetchAllPages, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+
+// Approved invoices still to ship: picking one fills the form like scanning its QR.
+function InvoicePicker({ invoices = [], value, onPick, onClear, disabled }) {
+  const ti = useInvoiceText();
+  if (!invoices.length) return null;
+  return (
+    <div className="mt-6">
+      <label htmlFor="dispatch-invoice" className={FORM_LABEL_CLASS}>{ti('pickInvoice')}</label>
+      <SelectField
+        id="dispatch-invoice"
+        value={value ?? ''}
+        onChange={(event) => (event.target.value ? onPick(event.target.value) : onClear())}
+        disabled={disabled}
+      >
+        <option value="">{ti('pickInvoiceNone')}</option>
+        {invoices.map((invoice) => (
+          <option key={invoice.id} value={invoice.id}>{[invoice.customerName, invoice.customerPhone, invoice.invoiceNumber].filter(Boolean).join(' · ')}</option>
+        ))}
+      </SelectField>
+    </div>
+  );
+}
 
 export function DispatchesPanel({
   tabs,
@@ -49,6 +73,9 @@ export function DispatchesPanel({
   language,
   userRole,
   onNewDispatch,
+  salesInvoiceId,
+  toDispatch,
+  onPickInvoice,
   onEdit,
   pageSize,
   setPageSize,
@@ -199,6 +226,9 @@ export function DispatchesPanel({
               <SheetTitle className="text-base">{t('logNewDispatch')}</SheetTitle>
               <SheetDescription className="text-xs">{t('logNewDispatchDesc')}</SheetDescription>
             </SheetHeader>
+            {onPickInvoice ? (
+              <InvoicePicker invoices={toDispatch} value={salesInvoiceId} onPick={onPickInvoice} onClear={onNewDispatch} disabled={dispatchSubmitting} />
+            ) : null}
             <DispatchFormContent
               form={dispatchForm}
               itemsFieldArray={dispatchItemsFieldArray}

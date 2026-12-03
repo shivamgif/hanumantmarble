@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { PURCHASE_GST_SQL } from '@/lib/gst-invoice.mjs';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
+import { listSalesInvoices } from '@/lib/sales-invoices';
 import {
   netRevenueExpr,
   ownershipFilter,
@@ -165,7 +166,13 @@ export const GET = stockRoute(async function GET(request) {
       ? sql(sellFirstSql(schemaCaps), [salespersonDivisionIds])
       : Promise.resolve([]);
 
-    const [dashboardResults, allSuggestions, currentMonthValueRows, sellFirstRows] = await Promise.all([dashboardPromise, suggestionsPromise, currentMonthValuePromise, sellFirstPromise]);
+    // Approved invoices still to ship, for the people who load the trucks.
+    const toDispatchPromise = schemaCaps.hasSalesInvoices
+      && ['admin', 'manager', 'stock_maintainer'].includes(normalizeStockRole(appUser?.role))
+      ? listSalesInvoices({ status: 'to_dispatch' })
+      : Promise.resolve([]);
+
+    const [dashboardResults, allSuggestions, currentMonthValueRows, sellFirstRows, toDispatchRows] = await Promise.all([dashboardPromise, suggestionsPromise, currentMonthValuePromise, sellFirstPromise, toDispatchPromise]);
     const [[headRow = {}], activeItems] = dashboardResults;
     const { pending_arrival_count: pendingArrivals, pending_dispatch_count: pendingDispatches, ...summary } = headRow;
     const { stoneType, stoneItemName, ...suggestions } = allSuggestions;
@@ -182,6 +189,13 @@ export const GET = stockRoute(async function GET(request) {
       sellFirst: {
         items: sellFirstRows.map(sellFirstItem),
       },
+      // Only what names the order: no amounts, GSTINs or ID proofs.
+      toDispatch: toDispatchRows.map((row) => ({
+        id: row.id,
+        invoiceNumber: row.invoice_number,
+        customerName: row.bill_to_name,
+        customerPhone: row.bill_to_phone,
+      })),
     });
   } catch (error) {
     console.error('Failed to load stock dashboard:', error);
