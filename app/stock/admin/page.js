@@ -113,6 +113,9 @@ const correctionHref = (row) => (SOURCE_VIEWS[row.source_entity_type]
   ? `/stock?view=${SOURCE_VIEWS[row.source_entity_type]}&entityType=${row.source_entity_type}&entityId=${row.source_entity_id}`
   : null);
 
+/** Still waiting for someone, as the server sees it. */
+const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
+
 const requestSource = (row) => {
   const lines = row?.requested_changes?.lines;
   if (lines) return `Stock count · ${lines.length} item${lines.length === 1 ? '' : 's'}`;
@@ -536,6 +539,24 @@ export default function AdminDashboard() {
         canViewDashboard: false,
       },
       `${user.full_name || user.email} access was set to inactive.`
+    );
+  }
+
+  const markFixed = (row) => { closePreview(); handleShipmentAction('change-requests', row.id, 'approve'); };
+
+  // On the row itself: a stock count is read before it is approved, so that one opens it.
+  function requestButton(row) {
+    if (!isOpenRequest(row)) return null;
+    const isCount = Boolean(row.requested_changes?.lines);
+    return (
+      <button
+        type="button"
+        disabled={Boolean(actionLoading)}
+        onClick={(event) => { event.stopPropagation(); (isCount ? openChangeRequestPreview : markFixed)(row); }}
+        className={PILL_BUTTON_CLASS}
+      >
+        {isCount ? <Eye className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />} {t(isCount ? 'review' : 'markFixed')}
+      </button>
     );
   }
 
@@ -1298,7 +1319,8 @@ export default function AdminDashboard() {
                     <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('source')}</th>
                     <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('type')}</th>
                     <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('status')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('requestedBy')}</th>
+                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('requestedBy')}</th>
+                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1323,11 +1345,12 @@ export default function AdminDashboard() {
                           {requestRow.status}
                         </span>
                       </td>
-                      <td className="px-4 py-2 text-right text-slate-500 dark:text-slate-400 font-medium text-xs">{requestRow.requested_by_name || '—'}</td>
+                      <td className="px-4 py-2 text-slate-500 dark:text-slate-400 font-medium text-xs">{requestRow.requested_by_name || '—'}</td>
+                      <td className="px-4 py-2 text-right">{requestButton(requestRow)}</td>
                     </tr>
                   ))}
                   {changeRequestPagination.total === 0 && (
-                    <tr><td colSpan="5" className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('noChangeRequests')}</td></tr>
+                    <tr><td colSpan="6" className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('noChangeRequests')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1370,6 +1393,7 @@ export default function AdminDashboard() {
                     <p className="text-xs font-medium text-slate-400 mb-1">{t('source')}</p>
                     <p className="text-xs font-semibold text-slate-900 dark:text-white">{requestSource(item)}</p>
                   </div>
+                  {isOpenRequest(item) ? <div className="mt-4 flex justify-end">{requestButton(item)}</div> : null}
                 </div>
               ))}
               {changeRequestPagination.total === 0 && (
@@ -1763,7 +1787,7 @@ export default function AdminDashboard() {
             <div className="text-xs font-semibold text-rose-500">{previewState.error}</div>
           ) : null
         }
-        footer={previewState.kind === 'change-request' && previewState.record?.status === 'pending' ? (
+        footer={previewState.kind === 'change-request' && isOpenRequest(previewState.record) ? (
           <div className="flex flex-wrap justify-end gap-2">
             {previewState.record.requested_changes?.lines ? (
               <>
@@ -1782,7 +1806,7 @@ export default function AdminDashboard() {
                     <Eye className="h-3.5 w-3.5" /> {t(previewState.record.source_entity_type === 'inbound_shipment' ? 'openPurchase' : 'openDispatch')}
                   </Link>
                 ) : null}
-                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => markFixed(previewState.record)}>
                   <ShieldCheck className="h-3.5 w-3.5" /> {t('markFixed')}
                 </button>
               </>

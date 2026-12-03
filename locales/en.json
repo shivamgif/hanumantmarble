@@ -633,7 +633,8 @@
       "outflowAboveInflow": "Outflow is above inflow today",
       "openPurchase": "Open purchase",
       "openDispatch": "Open dispatch",
-      "markFixed": "Mark as fixed"
+      "markFixed": "Mark as fixed",
+      "review": "Review"
     },
     "analytics": {
       "executiveDashboard": "Analytics",

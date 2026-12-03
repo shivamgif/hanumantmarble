@@ -632,7 +632,8 @@
       "outflowAboveInflow": "आज जावक आवक से अधिक है",
       "openPurchase": "खरीद खोलें",
       "openDispatch": "डिस्पैच खोलें",
-      "markFixed": "ठीक हो गया"
+      "markFixed": "ठीक हो गया",
+      "review": "देखें"
     },
     "analytics": {
       "executiveDashboard": "विश्लेषण",
