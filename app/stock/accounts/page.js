@@ -6,7 +6,8 @@ import { BarChart3, BookOpen, HandCoins, Notebook, Plus, Receipt, Settings2 } fr
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
-import { CLASSES, ERROR_BOX_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
+import { CLASSES, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
+import { ErrorBox } from '../components/error-box';
 import { PageHeader } from '../components/page-header';
 import { SelectField } from '@/components/ui/select';
 import { StockToast } from '../components/stock-toast';
@@ -84,7 +85,7 @@ export default function AccountsPage() {
         )}
       />
 
-      {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
+      {error ? <ErrorBox error={error} /> : null}
 
       {tabs.length > 1 ? (
         <TabTrack role="tablist">

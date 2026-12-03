@@ -261,6 +261,10 @@ export default function BrandedLoginPage({ returnTo = '/', isInline = false }) {
                 <Button type="submit" size="sm" disabled={isSubmitting} className="w-full text-[13px] font-semibold">
                   {isSubmitting ? 'Please wait…' : 'Sign in'}
                 </Button>
+                {/* Staff only: managers reset passwords in Admin Hub → Users. */}
+                {isInline || returnTo.startsWith('/stock') ? (
+                  <p className="text-center text-xs text-muted-foreground">Forgot your password? Ask your manager to reset it.</p>
+                ) : null}
               </form>
 
               <div className="flex items-center gap-2 text-xs text-muted-foreground">

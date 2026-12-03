@@ -115,7 +115,8 @@ export function AttendanceMonth({ reloadKey }) {
             <div className="mt-2 flex flex-wrap gap-x-2 gap-y-2">
               {LEGEND.map(([status, labelKey]) => (
                 <span key={status} className="flex items-center gap-2 text-[11px] font-bold text-slate-500">
-                  <span className={`h-3 w-3 rounded-lg ${STATUS_STYLE[status]}`} />
+                  {/* The colour the day's number takes above. */}
+                  <span className={`h-3 w-3 rounded-lg ${STATUS_STYLE[status]} !bg-current`} />
                   {t(labelKey)}
                 </span>
               ))}

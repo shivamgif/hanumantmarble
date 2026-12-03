@@ -15,6 +15,7 @@ import { ERROR_BOX_CLASS, getJson, PILL_BUTTON_CLASS, tabButtonClass } from '../
 import { LayoutMenu, WidgetGrid } from './components/widget-grid';
 import { useLayoutPref } from '@/hooks/useLayoutPref';
 import { PageHeader } from '../components/page-header';
+import { ErrorBox } from '../components/error-box';
 import {
   SalesRevenueChart,
   TopDivisionsChart,
@@ -260,7 +261,7 @@ function AnalyticsDashboardInner() {
   // current figures up (dimmed, below) until the new ones arrive.
   const hasData = Boolean(adminAnalytics || salespersonAnalytics);
   if (loading && !hasData) return <PageSkeleton />;
-  if (error && !hasData) return <div className={CLASSES.contentWrap}><div role="alert" className={ERROR_BOX_CLASS}>{error}</div></div>;
+  if (error && !hasData) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
 
   if (isSalesperson) {
     return (

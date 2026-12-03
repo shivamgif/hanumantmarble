@@ -38,11 +38,11 @@ import {
   formatDateTime,
   PILL_BUTTON_CLASS,
   PILL_PRIMARY_BUTTON_CLASS,
-  ERROR_BOX_CLASS,
   FORM_INPUT_CLASS,
   FORM_LABEL_CLASS,
   tabButtonClass, KBD_ON_PRIMARY_CLASS
 } from '../lib/stock-utils';
+import { ErrorBox } from '../components/error-box';
 import { PageHeader } from '../components/page-header';
 
 const FILTERS = ['pending', 'needs_irn', 'approved', 'dispatched', 'all', 'creditNotes'];
@@ -678,7 +678,7 @@ export default function InvoicesPage() {
         {loading ? (
           <div className="p-4"><ListSkeleton rows={5} /></div>
         ) : error ? (
-          <div className="p-4"><p role="alert" className={ERROR_BOX_CLASS}>{error}</p></div>
+          <div className="p-4"><ErrorBox error={error} onRetry={() => setRefreshKey((k) => k + 1)} /></div>
         ) : filter === 'creditNotes' ? (
           <NotesList
             notes={notes}
@@ -778,7 +778,18 @@ export default function InvoicesPage() {
                     </Link>
                     {/* One primary action on the row; the rest live in the ⋯ menu. */}
                     {canApproveInvoice(invoice) ? (
-                      <button type="button" disabled={busy || bulkRunning} onClick={() => act(invoice, 'approve')} className={PILL_PRIMARY_BUTTON_CLASS}>
+                      <button
+                        type="button"
+                        disabled={busy || bulkRunning}
+                        onClick={() => setReasonDialog({
+                          title: t('approve'),
+                          description: t('approveConfirm', { customer: invoice.bill_to_name, total: formatRupees(invoice.grand_total) }),
+                          inputType: 'none',
+                          confirmText: t('approve'),
+                          onSubmit: () => act(invoice, 'approve'),
+                        })}
+                        className={PILL_PRIMARY_BUTTON_CLASS}
+                      >
                         <Check className="h-3.5 w-3.5" /> {t('approve')}
                       </button>
                     ) : canEdit(invoice) ? (

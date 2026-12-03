@@ -63,7 +63,6 @@ export const GET = stockRoute(async function GET(request) {
         OR si.invoice_number ILIKE ${sp}
         OR sos.status ILIKE ${sp}
         OR sos.approval_status ILIKE ${sp}
-        OR sos.payment_status ILIKE ${sp}
         OR sos.driver_name_snapshot ILIKE ${sp}
         OR sos.truck_license_plate_snapshot ILIKE ${sp}
         OR c.name ILIKE ${sp}
@@ -80,6 +79,19 @@ export const GET = stockRoute(async function GET(request) {
     // Same billable-quantity rule the invoice and the analytics pages use, so a
     // shipment shows one value everywhere it appears.
     const netRevenue = netRevenueExpr(await getStockSchemaCapabilities(), 'soi', 'i');
+
+    // ?days=7: from that many days back, in India's day; 0 is today.
+    const days = searchParams.get('days');
+    if (/^\d{1,4}$/.test(days ?? '')) {
+      params.push(Number(days));
+      searchFilter += ` AND sos.created_at >= (((NOW() AT TIME ZONE 'Asia/Kolkata')::date - $${pIdx++}::int)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+    }
+    // ?invoiceNumber=13421: exactly that bill, for the form's "already used" note.
+    const invoiceNumber = searchParams.get('invoiceNumber')?.trim();
+    if (invoiceNumber) {
+      params.push(invoiceNumber);
+      searchFilter += ` AND UPPER(sos.invoice_number) = UPPER($${pIdx++}) AND sos.status <> 'cancelled'`;
+    }
 
     params.push(pageSize);
     const limitParam = `$${pIdx++}`;

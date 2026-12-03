@@ -21,6 +21,7 @@ import StockSidebar from '@/components/stock/layout/StockSidebar';
 import StockTopbar, { ShortcutsSheet } from '@/components/stock/layout/StockTopbar';
 import StockNotificationsSheet from '@/components/stock/layout/StockNotificationsSheet';
 import ClockInReminder from '@/components/stock/layout/ClockInReminder';
+import OfflineBar from '@/components/stock/layout/OfflineBar';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { PRODUCT_NAME } from '@/lib/product';
 import { PageSkeleton } from '@/components/ui/skeleton';
@@ -53,11 +54,14 @@ export default function StockShell({ children }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const { accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants } = useStockAccess(user);
+  const notificationsState = useStockNotifications({ user, accessApproved });
+  const { waiting } = notificationsState;
   // Pages read these through useAuthUser/useStockAccess instead of refetching.
   const sharedSession = useMemo(() => ({
+    waiting,
     auth: { user, error, isLoading },
     access: { accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants },
-  }), [user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
+  }), [waiting, user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
 
   // The company's accent. On <body>, not the shell, so Radix sheets and menus
   // (portalled into <body>) pick it up too. globals.css reads these.
@@ -73,7 +77,6 @@ export default function StockShell({ children }) {
     };
   }, [accentKey]);
 
-  const notificationsState = useStockNotifications({ user, accessApproved });
   const { isApplePlatform, shortcutsOpen, setShortcutsOpen } = useStockShortcuts({ dashboardSearchRef, accessRole });
 
   const t = (key) => getTranslation(`stock.layout.${key}`, language);
@@ -113,21 +116,21 @@ export default function StockShell({ children }) {
     { href: '/stock', label: t('dashboard'), icon: Home },
     // Everyone punches, so this is not role-gated. The page itself hides the
     // team/payroll/settings tabs from those without the attendance flags.
-    { href: '/stock/attendance', label: t('attendance'), icon: Clock },
+    { href: '/stock/attendance', label: t('attendance'), icon: Clock, badge: waiting?.leave },
   ];
 
   // Sellers raise estimates, approvers issue them. Stock staff reach single
   // invoices by QR or the dispatch form's picker, so no list link for them.
   // read_only_admin can still open /stock/invoices directly.
   if (!['read_only_admin', 'stock_maintainer'].includes(accessRole)) {
-    navigationItems.push({ href: '/stock/invoices', label: t('invoices'), icon: FileText });
+    navigationItems.push({ href: '/stock/invoices', label: t('invoices'), icon: FileText, badge: waiting?.invoices });
   }
   // Books: approvers run them, read_only_admin reads. Salespeople never see them.
   if (['admin', 'manager', 'read_only_admin'].includes(accessRole)) {
     navigationItems.push({ href: '/stock/accounts', label: t('accounts'), icon: BookOpen });
   }
   if (accessRole === 'admin' || accessRole === 'manager') {
-    navigationItems.push({ href: '/stock/admin', label: t('adminDashboard'), icon: Users });
+    navigationItems.push({ href: '/stock/admin', label: t('adminDashboard'), icon: Users, badge: waiting ? waiting.shipments + waiting.requests : 0 });
     navigationItems.push({ href: '/stock/settings', label: language === 'hi' ? 'सेटिंग्स' : 'Settings', icon: Settings });
   }
   if (getRoleFlags(accessRole).canViewAllAnalytics || accessRole === 'salesperson') {
@@ -251,6 +254,7 @@ export default function StockShell({ children }) {
           tenant={accessTenant}
         />
         </div>
+        <OfflineBar language={language} />
 
         <main className="flex-1">
           <div className="mx-auto w-full max-w-[1600px]">

@@ -15,12 +15,21 @@ const navId = (item) => item.href;
 // Grip and hide show on hover or keyboard focus, and always on touch screens.
 const NAV_REVEAL = 'opacity-0 transition-opacity group-hover/nav:opacity-100 group-focus-within/nav:opacity-100 [@media(hover:none)]:opacity-100';
 
-function SidebarNavItem({ Icon, Label, Href, IsActive, Collapsed }) {
+/** How much is waiting behind a link. */
+export function NavBadge({ children, className = '' }) {
+  return (
+    <span aria-hidden="true" className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-lg bg-amber-500 px-1 text-[10px] font-semibold leading-none tabular-nums text-slate-950 ${className}`}>
+      {children > 99 ? '99+' : children}
+    </span>
+  );
+}
+
+function SidebarNavItem({ Icon, Label, Href, IsActive, Collapsed, Badge }) {
   return (
     <Link
       href={Href}
       title={Label}
-      aria-label={Label}
+      aria-label={Badge ? `${Label} (${Badge})` : Label}
       aria-current={IsActive ? 'page' : undefined}
       className={`group relative flex h-10 items-center gap-2 rounded-lg text-sm transition-colors duration-150 focus-ring ${
         Collapsed ? 'justify-center px-0' : 'px-4'
@@ -34,6 +43,8 @@ function SidebarNavItem({ Icon, Label, Href, IsActive, Collapsed }) {
       {IsActive && <span aria-hidden="true" className="absolute inset-y-2 -left-px w-[3px] rounded-r-lg bg-foreground" />}
       <Icon className={`h-[18px] w-[18px] shrink-0 ${IsActive ? 'text-brand-primary' : ''}`} strokeWidth={1.75} />
       {!Collapsed && <span className="truncate">{Label}</span>}
+      {/* Steps aside for the hide button, which shows on the same spot. */}
+      {Badge ? <NavBadge className={Collapsed ? 'absolute right-0.5 top-0.5' : 'ml-auto group-hover/nav:invisible'}>{Badge}</NavBadge> : null}
     </Link>
   );
 }
@@ -149,6 +160,7 @@ export default function StockSidebar({
                   Href={item.href}
                   IsActive={isActiveRoute(item.href)}
                   Collapsed={collapsed}
+                  Badge={item.badge}
                 />
                 {!collapsed && !pinned ? (
                   <button

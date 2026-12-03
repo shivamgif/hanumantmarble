@@ -49,6 +49,8 @@ export function useStockNotifications({ user, accessApproved }) {
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  // Approvers only: { invoices, shipments, requests, leave } waiting for them.
+  const [waiting, setWaiting] = useState(null);
   const [notificationLoading, setNotificationLoading] = useState(false);
   const [notificationError, setNotificationError] = useState(null);
   const [notificationUpdating, setNotificationUpdating] = useState(false);
@@ -70,6 +72,8 @@ export function useStockNotifications({ user, accessApproved }) {
 
       setNotifications(json.notifications || []);
       setUnreadCount(Number(json.unreadCount || 0));
+      // Same counts, same object: every page under the shell reads it.
+      setWaiting((now) => (JSON.stringify(now) === JSON.stringify(json.waiting || null) ? now : json.waiting || null));
       setNotificationError(null);
     } catch (err) {
       setNotificationError(err.message);
@@ -178,6 +182,7 @@ export function useStockNotifications({ user, accessApproved }) {
     setNotificationOpen,
     notifications,
     unreadCount,
+    waiting,
     notificationLoading,
     notificationError,
     notificationUpdating,

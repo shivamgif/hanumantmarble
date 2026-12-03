@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ImageUp, Save, Trash2 } from 'lucide-react';
 import { ACCENTS } from '@/lib/accent.mjs';
-import { CLASSES, ERROR_BOX_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { ErrorBox } from './error-box';
 import { CompanyMark } from '@/components/ui/brand-mark';
 
 const MAX_KB = 300;
@@ -56,7 +57,7 @@ export function CompanyPanel() {
   }
 
   if (!company) {
-    return <div className={CLASSES.card}>{state.error ? <p role="alert" className={ERROR_BOX_CLASS}>{state.error}</p> : <p className="text-sm text-muted-foreground">Loading…</p>}</div>;
+    return <div className={CLASSES.card}>{state.error ? <ErrorBox error={state.error} /> : <p className="text-sm text-muted-foreground">Loading…</p>}</div>;
   }
 
   return (

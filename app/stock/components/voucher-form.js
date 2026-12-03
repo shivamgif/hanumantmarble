@@ -9,6 +9,7 @@ import { getTranslation } from '@/lib/translations';
 import { istToday } from '@/lib/attendance.mjs';
 import { allocateFifo, CASH_BANK_GROUPS, PARTY_GROUPS } from '@/lib/accounts.mjs';
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
+import { SaveKey } from './stock-form-fields';
 import { formatRupees } from './invoice-form';
 
 /** stock.accounts.* in the current language, with {slots} filled from `vars`. */
@@ -282,7 +283,7 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
           {field(t('narration'), <textarea id="v-narr" rows={2} value={form.narration} onChange={(e) => set({ narration: e.target.value })} className={FORM_INPUT_CLASS} />, 'v-narr')}
           {error ? <p className="text-sm text-rose-600">{error}</p> : null}
           <button type="submit" disabled={saving} className={SUBMIT_BUTTON_CLASS}>
-            <span className="inline-flex items-center gap-2"><Send className="h-4 w-4" /> {t('save')} <kbd aria-hidden="true" className="ml-1 hidden rounded-lg bg-white/20 px-2 font-sans text-[11px] font-medium sm:inline">Ctrl ↵</kbd></span>
+            <span className="inline-flex items-center gap-2"><Send className="h-4 w-4" /> {t('save')} <SaveKey /></span>
           </button>
         </form>
       </SheetContent>

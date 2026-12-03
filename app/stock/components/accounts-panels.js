@@ -10,7 +10,8 @@ import { AGE_BUCKETS, GROUPS, PARTY_GROUPS, VOUCHER_TYPES } from '@/lib/accounts
 import { toCsv } from '@/lib/gst-returns.mjs';
 import { TDS_SECTIONS } from '@/lib/tds.mjs';
 import { GST_STATES } from '@/lib/gst-invoice.mjs';
-import { CLASSES, ERROR_BOX_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { ErrorBox } from './error-box';
 import { formatRupees } from './invoice-form';
 import { BillAllocator, drCr } from './voucher-form';
 
@@ -45,7 +46,7 @@ const monthStart = () => `${istToday().slice(0, 8)}01`;
 
 function Empty({ state, t }) {
   if (state.loading) return <div className="space-y-2 py-2" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-10 skeleton rounded-lg" />)}</div>;
-  if (state.error) return <p role="alert" className={ERROR_BOX_CLASS}>{state.error}</p>;
+  if (state.error) return <ErrorBox error={state.error} />;
   return <p className="py-8 text-center text-sm text-slate-400">{t('nothingHere')}</p>;
 }
 

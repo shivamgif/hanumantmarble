@@ -50,11 +50,12 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
   const [row] = await sql('SELECT * FROM stock_change_requests WHERE id = $1 FOR UPDATE', [id]);
   if (!row) return NextResponse.json({ error: 'Request not found' }, { status: 404 });
   if (!['pending', 'reviewed'].includes(row.status)) return NextResponse.json({ error: `Already ${row.status}.` }, { status: 409 });
-  if (Number(row.requested_by_user_id) === Number(appUser.id)) {
-    return NextResponse.json({ error: 'Another approver must review what you counted.' }, { status: 403 });
-  }
 
   const isCount = row.request_type === 'adjust' && row.source_entity_type === 'stock_item' && row.requested_changes?.lines;
+  // A correction moves no stock, so whoever asked for it may close it.
+  if (row.request_type !== 'correct' && Number(row.requested_by_user_id) === Number(appUser.id)) {
+    return NextResponse.json({ error: 'Another approver must review what you counted.' }, { status: 403 });
+  }
   let changes = row.requested_changes;
   if (action === 'approve' && isCount) {
     try {

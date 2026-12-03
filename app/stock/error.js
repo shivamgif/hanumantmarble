@@ -18,7 +18,7 @@ export default function StockError({ error, retry }) {
         </p>
         <div className="mt-6 flex justify-center gap-2">
           <button type="button" onClick={() => retry()} className={PILL_PRIMARY_BUTTON_CLASS}>{hi ? 'दोबारा कोशिश करें' : 'Try again'}</button>
-          <Link href="/stock" className={PILL_BUTTON_CLASS}>{hi ? 'डैशबोर्ड' : 'Dashboard'}</Link>
+          <Link href="/stock" className={PILL_BUTTON_CLASS}>{hi ? 'स्टॉक' : 'Stock'}</Link>
         </div>
         {error?.digest ? <p className="mt-4 text-xs text-muted-foreground">{error.digest}</p> : null}
       </div>

@@ -130,11 +130,6 @@ export function createInitialBagArrivalDraft() {
     invoiceDate: dateStr,
     originCity: '',
     destinationWarehouseName: '',
-    paymentStatus: 'unpaid',
-    paidAmount: '',
-    paymentDate: '',
-    paymentReference: '',
-    paymentMode: '',
     transporterName: '',
     transporterUnknown: false,
     tripId: '',
@@ -201,11 +196,6 @@ export function createInitialStoneArrivalDraft() {
     invoiceDate: dateStr,
     originCity: '',
     destinationWarehouseName: '',
-    paymentStatus: 'unpaid',
-    paidAmount: '',
-    paymentDate: '',
-    paymentReference: '',
-    paymentMode: '',
     transporterName: '',
     transporterUnknown: false,
     tripId: '',
@@ -237,11 +227,6 @@ export function createInitialArrivalDraft() {
     invoiceDate: dateStr,
     originCity: '',
     destinationWarehouseName: '',
-    paymentStatus: 'unpaid',
-    paidAmount: '',
-    paymentDate: '',
-    paymentReference: '',
-    paymentMode: '',
     transporterName: '',
     transporterUnknown: false,
     tripId: '',
@@ -440,7 +425,7 @@ export async function fetchDashboardData(onCached) {
   return getJson('/api/stock/dashboard', onCached);
 }
 
-export async function fetchArrivals({ page = 1, pageSize = 25, search = '', sortKey = 'datetime', sortDir = 'desc' } = {}, onCached) {
+export async function fetchArrivals({ page = 1, pageSize = 25, search = '', sortKey = 'datetime', sortDir = 'desc', days = '' } = {}, onCached) {
   const params = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
@@ -448,10 +433,11 @@ export async function fetchArrivals({ page = 1, pageSize = 25, search = '', sort
     sortDir,
   });
   if (search) params.set('search', search);
+  if (days) params.set('days', days);
   return getJson(`/api/stock/arrivals?${params}`, onCached);
 }
 
-export async function fetchDispatches({ page = 1, pageSize = 25, search = '', sortKey = 'datetime', sortDir = 'desc' } = {}, onCached) {
+export async function fetchDispatches({ page = 1, pageSize = 25, search = '', sortKey = 'datetime', sortDir = 'desc', days = '' } = {}, onCached) {
   const params = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
@@ -459,6 +445,7 @@ export async function fetchDispatches({ page = 1, pageSize = 25, search = '', so
     sortDir,
   });
   if (search) params.set('search', search);
+  if (days) params.set('days', days);
   return getJson(`/api/stock/dispatches?${params}`, onCached);
 }
 
@@ -598,6 +585,7 @@ export async function fetchShipmentDetails(kind, id) {
   const response = await fetch(endpoint);
   const json = await response.json();
   if (!response.ok) throw new Error(json.error || json.detail || 'Failed to load details');
+  if (!json.shipment) throw new Error(`This ${kind === 'arrival' ? 'purchase' : 'dispatch'} no longer exists.`);
 
   shipmentCache.set(cacheKey, { shipment: json.shipment, items: json.items, documents: json.documents });
   if (json.documents) documentCache.set(cacheKey, { documents: json.documents });
@@ -628,6 +616,9 @@ export function invalidateShipmentCache(kind, id) {
     documentCache.clear();
   }
 }
+
+// The dispatch and purchase lists' period filter: how many days back ('0' is today).
+export const LIST_PERIODS = ['', '0', '7', '30', '90', '365'];
 
 export const EXPORT_PERIOD_PRESETS = [
   { id: 'all', label: 'All time', months: null },

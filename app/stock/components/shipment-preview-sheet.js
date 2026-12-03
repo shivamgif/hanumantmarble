@@ -16,12 +16,11 @@ const money = (v, digits = 0) => `₹${num(v, digits)}`;
 // Secondary bits of a line ("HSN 6907", "12.5 sqm"), dropping the empty ones.
 const joinBits = (...bits) => bits.filter(Boolean).join(' · ');
 
-function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReject, onRequestChanges, onMarkPaid, onMarkDelivered }) {
+function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReject, onRequestChanges, onMarkDelivered }) {
   const canAct = ['admin', 'manager'].includes(userRole);
   if (!canAct || !record) return null;
 
   const approvalStatus = String(record.approval_status || '').toLowerCase();
-  const paymentStatus = String(record.payment_status || '').toLowerCase();
   const deliveredDate = record.delivered_date;
   const shipmentId = record.id;
   const actionType = kind === 'arrival' ? 'inbound-shipments' : 'outbound-shipments';
@@ -61,13 +60,6 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
   }
 
   if (approvalStatus === 'approved') {
-    if (paymentStatus && paymentStatus !== 'paid' && onMarkPaid) {
-      buttons.push(
-        <button key="paid" type="button" disabled={anyLoading} onClick={() => onMarkPaid(kind, record)} className={outline}>
-          {icon('mark_paid', IndianRupee)} Mark Paid
-        </button>
-      );
-    }
     if (kind === 'dispatch' && !deliveredDate && onMarkDelivered) {
       buttons.push(
         <button key="delivered" type="button" disabled={anyLoading} onClick={() => onMarkDelivered(kind, record)} className={primary}>
@@ -177,7 +169,7 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkPaid, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
@@ -296,18 +288,11 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         ) || null,
       }
       : { label: tc.qtySqft ?? 'Total sqft', value: num(stoneSqftTotal, 3) };
-    const paymentStat = r.payment_status ? {
-      label: tc.paymentStatus,
-      value: <span className="capitalize">{r.payment_status}</span>,
-      tone: r.payment_status === 'paid' ? 'text-emerald-700 dark:text-emerald-400' : undefined,
-      sub: r.paid_amount != null ? money(r.paid_amount) : null,
-    } : null;
 
     const stats = isInboundPreview
       ? [
         qtyStat,
         r.grand_total != null ? { label: tc.grandTotal ?? 'Total', value: money(r.grand_total) } : null,
-        paymentStat,
         { label: tc.itemsTitle, value: totalItems },
       ]
       : [
@@ -315,7 +300,6 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         canViewPricing && Number(r.total_selling_price_excl || 0) > 0
           ? { label: tc.totalSellingExcl ?? 'Total (excl. GST)', value: money(r.total_selling_price_excl), sub: `${money(Number(r.total_selling_price_excl) * 1.18)} incl. GST` }
           : null,
-        paymentStat,
         { label: tc.itemsTitle, value: totalItems },
       ];
 
@@ -459,7 +443,6 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             onApprove={onApprove}
             onReject={onReject}
             onRequestChanges={onRequestChanges}
-            onMarkPaid={onMarkPaid}
             onMarkDelivered={onMarkDelivered}
           />
           </div>
