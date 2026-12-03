@@ -536,7 +536,10 @@
       "toApproveStock": "Purchases and dispatches to approve",
       "toFix": "Requests to review",
       "outOfStock": "Items out of stock",
-      "needsYou": "Needs attention"
+      "needsYou": "Needs attention",
+      "moveToShowroom": "Move to showroom",
+      "pickToMove": "Open the item you want to move, then choose the quantity under Showroom.",
+      "addPhoto": "Add photo"
     },
     "admin": {
       "loading": "Loading admin dashboard...",
@@ -633,7 +636,9 @@
       "outflowAboveInflow": "Outflow is above inflow today",
       "openPurchase": "Open purchase",
       "openDispatch": "Open dispatch",
-      "markFixed": "Mark as fixed"
+      "markFixed": "Mark as fixed",
+      "review": "Review",
+      "delete": "Delete"
     },
     "analytics": {
       "executiveDashboard": "Analytics",

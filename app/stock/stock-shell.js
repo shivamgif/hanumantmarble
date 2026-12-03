@@ -55,13 +55,15 @@ export default function StockShell({ children }) {
 
   const { accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants } = useStockAccess(user);
   const notificationsState = useStockNotifications({ user, accessApproved });
-  const { waiting } = notificationsState;
+  const { waiting, loadNotifications } = notificationsState;
   // Pages read these through useAuthUser/useStockAccess instead of refetching.
   const sharedSession = useMemo(() => ({
     waiting,
+    // After approving something, so the counts don't wait for the next poll.
+    refreshWaiting: () => loadNotifications({ silent: true }),
     auth: { user, error, isLoading },
     access: { accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants },
-  }), [waiting, user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
+  }), [waiting, loadNotifications, user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
 
   // The company's accent. On <body>, not the shell, so Radix sheets and menus
   // (portalled into <body>) pick it up too. globals.css reads these.

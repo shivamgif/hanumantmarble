@@ -453,6 +453,11 @@ export const PATCH = stockRoute(async function PATCH(request) {
   }
 
   const body = await request.json();
+  // With one manager, locking yourself out would leave nobody to undo it.
+  if (Number(body.id) === Number(appUser.id)
+    && ((body.status && body.status !== 'active') || body.canViewDashboard === false || (body.role && normalizeStockRole(body.role) !== 'manager'))) {
+    return NextResponse.json({ error: 'You cannot suspend yourself or change your own role. Ask another manager.' }, { status: 400 });
+  }
   const hasRoleInPayload = Object.prototype.hasOwnProperty.call(body, 'role');
   const normalizedRole = hasRoleInPayload ? normalizeStockRole(body.role) : null;
   const roleFlags = hasRoleInPayload ? getRoleFlags(body.role) : null;

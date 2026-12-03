@@ -13,7 +13,7 @@ import {
   SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, invalidateShipmentCache,
 } from '../lib/stock-utils';
 
-const WRITE_ROLES = ['admin', 'manager', 'stock_maintainer'];
+export const WRITE_ROLES = ['admin', 'manager', 'stock_maintainer'];
 
 // Two moves, not three. Whether display stock is on a cassette or stuck down as
 // flooring is a STATE, picked with a radio and changeable afterwards, so it is

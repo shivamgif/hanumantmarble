@@ -3,8 +3,9 @@
 import { TabTrack } from '../components/tab-track';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
-import { useCallback, useEffect, useState } from 'react';
-import { useAuthUser } from '@/lib/auth-client';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
+import { useStockAccess } from '@/hooks/useStockAccess';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
@@ -113,6 +114,9 @@ const correctionHref = (row) => (SOURCE_VIEWS[row.source_entity_type]
   ? `/stock?view=${SOURCE_VIEWS[row.source_entity_type]}&entityType=${row.source_entity_type}&entityId=${row.source_entity_id}`
   : null);
 
+/** Still waiting for someone, as the server sees it. */
+const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
+
 const requestSource = (row) => {
   const lines = row?.requested_changes?.lines;
   if (lines) return `Stock count · ${lines.length} item${lines.length === 1 ? '' : 's'}`;
@@ -132,6 +136,10 @@ export default function AdminDashboard() {
   const router = useRouter();
   const editEntry = (view, row) => router.push(`/stock?view=${view}&edit=${row.id}`);
   const { user } = useAuthUser();
+  const { accessUser } = useStockAccess(user);
+  const { refreshWaiting } = useContext(StockSessionContext) || {};
+  // Nobody suspends themselves: with one manager, no one could let them back in.
+  const isMe = (row) => Number(row?.id) === Number(accessUser?.id);
   const [data, setData] = useState(null);
   const viewerRole = data?.viewerRole || user?.role;
   const viewerFlags = getRoleFlags(viewerRole);
@@ -201,9 +209,6 @@ export default function AdminDashboard() {
       role: 'stock_maintainer',
       divisions: ['Adhesive'],
       status: 'inactive',
-      canManageUsers: false,
-      canApproveChanges: false,
-      canViewDashboard: false,
       canSell: false,
       salary: '',
       monthlySalesGoal: '',
@@ -345,6 +350,7 @@ export default function AdminDashboard() {
         setActionNotice({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
       }
 
+      refreshWaiting?.();
       await refreshDashboard();
     } catch (err) {
       setError(err.message);
@@ -539,6 +545,24 @@ export default function AdminDashboard() {
     );
   }
 
+  const markFixed = (row) => { closePreview(); handleShipmentAction('change-requests', row.id, 'approve'); };
+
+  // On the row itself: a stock count is read before it is approved, so that one opens it.
+  function requestButton(row) {
+    if (!isOpenRequest(row)) return null;
+    const isCount = Boolean(row.requested_changes?.lines);
+    return (
+      <button
+        type="button"
+        disabled={Boolean(actionLoading)}
+        onClick={(event) => { event.stopPropagation(); (isCount ? openChangeRequestPreview : markFixed)(row); }}
+        className={PILL_BUTTON_CLASS}
+      >
+        {isCount ? <Eye className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />} {t(isCount ? 'review' : 'markFixed')}
+      </button>
+    );
+  }
+
   function openChangeRequestPreview(row) {
     setPreviewState({
       open: true,
@@ -619,12 +643,11 @@ export default function AdminDashboard() {
     }
 
     previewUserForm.reset({
+      name: previewState.record.full_name || '',
+      phone: previewState.record.phone_number || '',
       role: previewState.record.role || 'stock_maintainer',
       divisions: Array.isArray(previewState.record.division_names) && previewState.record.division_names.length ? previewState.record.division_names : ['Adhesive'],
       status: previewState.record.status || (previewState.record.is_active ? 'active' : 'inactive'),
-      canManageUsers: Boolean(previewState.record.can_manage_users),
-      canApproveChanges: Boolean(previewState.record.can_approve_changes),
-      canViewDashboard: Boolean(previewState.record.can_view_dashboard),
       canSell: Boolean(previewState.record.can_sell),
       salary: previewState.record.salary != null ? String(previewState.record.salary) : '',
       monthlySalesGoal: previewState.record.monthly_sales_goal != null ? String(previewState.record.monthly_sales_goal) : '',
@@ -724,7 +747,8 @@ export default function AdminDashboard() {
   const adminTabs = [
     { id: 'approvals', label: t('approvals'), icon: ShieldCheck, badge: pendingApprovals },
     { id: 'changes', label: t('changes'), icon: Clock, badge: pendingChangeRequests },
-    { id: 'users', label: t('users'), icon: UsersRound },
+    // Only managers are sent the staff list; for anyone else the tab was empty.
+    ...(canManageUsers ? [{ id: 'users', label: t('users'), icon: UsersRound }] : []),
     // Freight charged twice, and the same tile entered as two products.
     // Both are things to go and fix, which is what this page is for, and
     // they keep the names they had on the analytics page.
@@ -801,7 +825,7 @@ export default function AdminDashboard() {
 
       <div className="grid grid-cols-1 gap-4">
         <section id="approval-queue" className={`space-y-6 ${mobileSection === 'approvals' ? '' : 'hidden'}`}>
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-6">
             <AnalyticsCard
               title={t('pendingArrivals')}
               subtitle={t('inboundQueueSubtitle')}
@@ -855,10 +879,9 @@ export default function AdminDashboard() {
                                 event.stopPropagation();
                                 editEntry('purchases', item);
                               }}
-                              className="p-2 rounded-lg bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
-                              title="Edit"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              {td('edit')}
                             </button>
                             <button
                               type="button"
@@ -867,10 +890,9 @@ export default function AdminDashboard() {
                                 promptApproveShipment('inbound-shipments', item);
                               }}
                               disabled={actionLoading === `inbound-shipments-${item.id}-approve`}
-                              className="p-2 rounded-lg bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white transition disabled:opacity-50"
-                              title="Approve"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white transition disabled:opacity-50"
                             >
-                              <ShieldCheck className="h-3.5 w-3.5" />
+                              {t('approve')}
                             </button>
                             <button
                               type="button"
@@ -879,10 +901,9 @@ export default function AdminDashboard() {
                                 promptRejectShipment('inbound-shipments', item);
                               }}
                               disabled={actionLoading === `inbound-shipments-${item.id}-reject`}
-                              className="p-2 rounded-lg bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
-                              title="Reject"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
                             >
-                              <X className="h-3.5 w-3.5" />
+                              {t('reject')}
                             </button>
                           </div>
                         </td>
@@ -1033,10 +1054,9 @@ export default function AdminDashboard() {
                                 promptDeleteShipment('inbound-shipments', item);
                               }}
                               disabled={actionLoading === `inbound-shipments-${item.id}-delete`}
-                              className="p-2 rounded-lg bg-muted text-red-600 hover:bg-red-500 hover:text-white transition disabled:opacity-50"
-                              title="Delete"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-red-600 hover:bg-red-500 hover:text-white transition disabled:opacity-50"
                             >
-                              <X className="h-3.5 w-3.5" />
+                              {t('delete')}
                             </button>
                           </td>
                         </tr>
@@ -1156,10 +1176,9 @@ export default function AdminDashboard() {
                                 event.stopPropagation();
                                 editEntry('dispatches', item);
                               }}
-                              className="p-2 rounded-lg bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
-                              title="Edit"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              {td('edit')}
                             </button>
                             <button
                               type="button"
@@ -1168,10 +1187,9 @@ export default function AdminDashboard() {
                                 promptApproveShipment('outbound-shipments', item);
                               }}
                               disabled={actionLoading === `outbound-shipments-${item.id}-approve`}
-                              className="p-2 rounded-lg bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white transition disabled:opacity-50"
-                              title="Approve"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white transition disabled:opacity-50"
                             >
-                              <ShieldCheck className="h-3.5 w-3.5" />
+                              {t('approve')}
                             </button>
                             <button
                               type="button"
@@ -1180,10 +1198,9 @@ export default function AdminDashboard() {
                                 promptRejectShipment('outbound-shipments', item);
                               }}
                               disabled={actionLoading === `outbound-shipments-${item.id}-reject`}
-                              className="p-2 rounded-lg bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
-                              title="Reject"
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
                             >
-                              <X className="h-3.5 w-3.5" />
+                              {t('reject')}
                             </button>
                           </div>
                         </td>
@@ -1298,7 +1315,8 @@ export default function AdminDashboard() {
                     <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('source')}</th>
                     <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('type')}</th>
                     <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('status')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('requestedBy')}</th>
+                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('requestedBy')}</th>
+                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1323,11 +1341,12 @@ export default function AdminDashboard() {
                           {requestRow.status}
                         </span>
                       </td>
-                      <td className="px-4 py-2 text-right text-slate-500 dark:text-slate-400 font-medium text-xs">{requestRow.requested_by_name || '—'}</td>
+                      <td className="px-4 py-2 text-slate-500 dark:text-slate-400 font-medium text-xs">{requestRow.requested_by_name || '—'}</td>
+                      <td className="px-4 py-2 text-right">{requestButton(requestRow)}</td>
                     </tr>
                   ))}
                   {changeRequestPagination.total === 0 && (
-                    <tr><td colSpan="5" className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('noChangeRequests')}</td></tr>
+                    <tr><td colSpan="6" className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('noChangeRequests')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1370,6 +1389,7 @@ export default function AdminDashboard() {
                     <p className="text-xs font-medium text-slate-400 mb-1">{t('source')}</p>
                     <p className="text-xs font-semibold text-slate-900 dark:text-white">{requestSource(item)}</p>
                   </div>
+                  {isOpenRequest(item) ? <div className="mt-4 flex justify-end">{requestButton(item)}</div> : null}
                 </div>
               ))}
               {changeRequestPagination.total === 0 && (
@@ -1626,20 +1646,25 @@ export default function AdminDashboard() {
                       </td>
                       <td className="px-4 py-2 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              promptToggleUser(u);
-                            }}
-                            disabled={actionLoading === `user-${u.id}-update`}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${u.is_active
-                              ? 'bg-muted text-amber-600 hover:bg-amber-500 hover:text-white'
-                              : 'bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white'
-                              }`}
-                          >
-                            {u.is_active ? 'Suspend' : 'Restore'}
+                          <button type="button" onClick={(event) => { event.stopPropagation(); openUserPreview(u); }} className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-foreground transition hover:bg-muted">
+                            {td('edit')}
                           </button>
+                          {isMe(u) ? null : (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                promptToggleUser(u);
+                              }}
+                              disabled={actionLoading === `user-${u.id}-update`}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${u.is_active
+                                ? 'bg-muted text-amber-600 hover:bg-amber-500 hover:text-white'
+                                : 'bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white'
+                                }`}
+                            >
+                              {u.is_active ? 'Suspend' : 'Restore'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1680,21 +1705,26 @@ export default function AdminDashboard() {
                       <span className="text-xs font-medium text-slate-500">{u.is_active ? t('active') : t('inactive')}</span>
                     </div>
                     <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          promptToggleUser(u);
-                        }}
-                        disabled={actionLoading === `user-${u.id}-update`}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition text-[13px] font-semibold ${u.is_active
-                            ? 'bg-muted text-amber-600 border-border'
-                            : 'bg-muted text-emerald-600 border-border'
-                          }`}
-                      >
-                        {u.is_active ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-                        <span>{u.is_active ? 'Suspend' : 'Restore'}</span>
+                      <button type="button" onClick={(event) => { event.stopPropagation(); openUserPreview(u); }} className="px-4 py-2 rounded-lg border border-border text-[13px] font-semibold text-foreground">
+                        {td('edit')}
                       </button>
+                      {isMe(u) ? null : (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            promptToggleUser(u);
+                          }}
+                          disabled={actionLoading === `user-${u.id}-update`}
+                          className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition text-[13px] font-semibold ${u.is_active
+                              ? 'bg-muted text-amber-600 border-border'
+                              : 'bg-muted text-emerald-600 border-border'
+                            }`}
+                        >
+                          {u.is_active ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+                          <span>{u.is_active ? 'Suspend' : 'Restore'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1763,7 +1793,7 @@ export default function AdminDashboard() {
             <div className="text-xs font-semibold text-rose-500">{previewState.error}</div>
           ) : null
         }
-        footer={previewState.kind === 'change-request' && previewState.record?.status === 'pending' ? (
+        footer={previewState.kind === 'change-request' && isOpenRequest(previewState.record) ? (
           <div className="flex flex-wrap justify-end gap-2">
             {previewState.record.requested_changes?.lines ? (
               <>
@@ -1782,7 +1812,7 @@ export default function AdminDashboard() {
                     <Eye className="h-3.5 w-3.5" /> {t(previewState.record.source_entity_type === 'inbound_shipment' ? 'openPurchase' : 'openDispatch')}
                   </Link>
                 ) : null}
-                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => markFixed(previewState.record)}>
                   <ShieldCheck className="h-3.5 w-3.5" /> {t('markFixed')}
                 </button>
               </>
@@ -1850,7 +1880,7 @@ export default function AdminDashboard() {
                       />
 
                       <div>
-                        <h4 className="mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100">Role & permissions</h4>
+                        <h4 className="mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100">Edit details</h4>
                         <form onSubmit={(e) => {
                           e.preventDefault();
                           const sells = previewUserForm.watch('role') === 'salesperson' || previewUserForm.watch('canSell') === true;
@@ -1859,20 +1889,27 @@ export default function AdminDashboard() {
                           handleUpdateUser(
                             previewState.record?.id,
                             {
+                              name: previewUserForm.getValues('name').trim(),
+                              phone: previewUserForm.getValues('phone').trim(),
                               role: previewUserForm.watch('role'),
                               divisions: previewUserForm.getValues('divisions') || ['Adhesive'],
-                              canManageUsers: previewUserForm.watch('canManageUsers'),
-                              canApproveChanges: previewUserForm.watch('canApproveChanges'),
-                              canViewDashboard: previewUserForm.watch('canViewDashboard'),
                               canSell: previewUserForm.watch('canSell') === true,
                               defaultLocationId: previewUserForm.watch('defaultLocationId') || null,
                               ...(sells && { salary: salaryVal !== '' ? Number(salaryVal) : null }),
                               ...(sells && { monthlySalesGoal: goalVal !== '' ? Number(goalVal) : null }),
                             },
-                            'User permissions updated successfully.'
+                            'Saved.'
                           );
                         }} className="space-y-6">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                            <div className="space-y-2">
+                              <Label htmlFor="edit-user-name" className={FORM_LABEL_CLASS}>{t('name')}</Label>
+                              <Input id="edit-user-name" required {...previewUserForm.register('name')} />
+                            </div>
+                            <div className="space-y-2">
+                              <Label htmlFor="edit-user-phone" className={FORM_LABEL_CLASS}>{t('phone')}</Label>
+                              <Input id="edit-user-phone" type="tel" {...previewUserForm.register('phone')} />
+                            </div>
                             <div className="space-y-2">
                               <Label className={FORM_LABEL_CLASS}>System Role</Label>
                               <Select
@@ -1992,62 +2029,22 @@ export default function AdminDashboard() {
                             </div>
                           )}
 
-                          <div className="space-y-4">
-                            <p className="text-xs font-medium text-slate-400">Permission Flags</p>
-                            <div className="space-y-4">
-                              <div className="flex items-center gap-2 p-4 rounded-lg bg-white dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800/50">
-                                <Checkbox
-                                  checked={previewUserForm.watch('canViewDashboard') || false}
-                                  onChange={(e) => previewUserForm.setValue('canViewDashboard', e.target.checked, { shouldDirty: true })}
-                                  id="dashboard-flag"
-                                />
-                                <label htmlFor="dashboard-flag" className="flex-1 cursor-pointer">
-                                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Can See Dashboard</p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Access to analytics and dashboard features</p>
-                                </label>
-                              </div>
-                              <div className="flex items-center gap-2 p-4 rounded-lg bg-white dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800/50">
-                                <Checkbox
-                                  checked={previewUserForm.watch('canManageUsers') || false}
-                                  onChange={(e) => previewUserForm.setValue('canManageUsers', e.target.checked, { shouldDirty: true })}
-                                  id="manage-users-flag"
-                                />
-                                <label htmlFor="manage-users-flag" className="flex-1 cursor-pointer">
-                                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Can Manage Users</p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Create, edit, and manage user accounts</p>
-                                </label>
-                              </div>
-                              <div className="flex items-center gap-2 p-4 rounded-lg bg-white dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800/50">
-                                <Checkbox
-                                  checked={previewUserForm.watch('canApproveChanges') || false}
-                                  onChange={(e) => previewUserForm.setValue('canApproveChanges', e.target.checked, { shouldDirty: true })}
-                                  id="approve-changes-flag"
-                                />
-                                <label htmlFor="approve-changes-flag" className="flex-1 cursor-pointer">
-                                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Can Approve Changes</p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Approve shipments and change requests</p>
-                                </label>
-                              </div>
-                            </div>
-                          </div>
-
                           <div className="flex gap-2 pt-4 border-t border-slate-100 dark:border-slate-800/50">
                             <button
                               type="submit"
                               disabled={actionLoading === `user-${previewState.record?.id}-update`}
                               className={`flex-1 ${SUBMIT_BUTTON_CLASS}`}
                             >
-                              {actionLoading === `user-${previewState.record?.id}-update` ? 'Saving...' : 'Save Permissions'}
+                              {actionLoading === `user-${previewState.record?.id}-update` ? 'Saving...' : 'Save changes'}
                             </button>
                             <button
                               type="button"
                               onClick={() => previewUserForm.reset({
+                                name: previewState.record?.full_name || '',
+                                phone: previewState.record?.phone_number || '',
                                 role: previewState.record?.role || 'stock_maintainer',
                                 divisions: Array.isArray(previewState.record?.division_names) && previewState.record.division_names.length ? previewState.record.division_names : ['Adhesive'],
                                 status: previewState.record?.status || 'active',
-                                canManageUsers: Boolean(previewState.record?.can_manage_users),
-                                canApproveChanges: Boolean(previewState.record?.can_approve_changes),
-                                canViewDashboard: Boolean(previewState.record?.can_view_dashboard),
                                 canSell: Boolean(previewState.record?.can_sell),
                                 salary: previewState.record?.salary != null ? String(previewState.record.salary) : '',
                                 monthlySalesGoal: previewState.record?.monthly_sales_goal != null ? String(previewState.record.monthly_sales_goal) : '',
@@ -2077,7 +2074,7 @@ export default function AdminDashboard() {
                           <button
                             type="button"
                             onClick={() => promptToggleUser(previewState.record)}
-                            disabled={actionLoading === `user-${previewState.record?.id}-update` || !previewState.record?.is_active}
+                            disabled={actionLoading === `user-${previewState.record?.id}-update` || !previewState.record?.is_active || isMe(previewState.record)}
                             className="flex-1 py-4 rounded-lg bg-amber-600 text-white text-[13px] font-semibold disabled:opacity-50"
                           >
                             Suspend Access

@@ -54,6 +54,7 @@ import { PurchasesPanel } from './components/purchases-panel';
 import { DispatchesPanel } from './components/dispatches-panel';
 import { ShipmentPreviewSheet } from './components/shipment-preview-sheet';
 import { ShowroomPanel } from './components/showroom-panel';
+import { WRITE_ROLES } from './components/showroom-section';
 import { showroomSplit } from '@/lib/stock-showroom';
 import { StockToast } from './components/stock-toast';
 import { useInvoiceText } from './components/invoice-form';
@@ -80,7 +81,7 @@ export default function StockDashboard() {
 
   const { user, isLoading: userLoading } = useAuthUser();
   const { accessUser, accessTenant } = useStockAccess(user);
-  const { waiting } = useContext(StockSessionContext) || {};
+  const { waiting, refreshWaiting } = useContext(StockSessionContext) || {};
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -343,6 +344,20 @@ export default function StockDashboard() {
     return () => { mounted = false; };
   }, [user?.id, dispatchPage, pageSize, debouncedDispatchSearch, dispatchSort.key, dispatchSort.direction, dispatchDays, dispatchRefreshKey]);
 
+  const addPhoto = useCallback(async (kind, record, file) => {
+    const ok = await attachPhotos({
+      entry: { entityType: kind === 'arrival' ? 'inbound_shipment' : 'outbound_shipment', entityId: record.id, documentNumber: record.invoice_number },
+      photos: { [kind === 'arrival' ? 'purchase_invoice' : 'sales_invoice']: file },
+      onToast: setToast,
+      t,
+    });
+    invalidateShipmentCache(kind, record.id);
+    if (!ok) return;
+    setToast({ type: 'success', message: t('photoUploaded') });
+    const { documents = [] } = await fetchShipmentDocuments(kind, record.id).catch(() => ({}));
+    setPreviewState((current) => (current.record?.id === record.id && current.kind === kind ? { ...current, documents } : current));
+  }, [t]);
+
   const closePreview = useCallback(() => {
     setPreviewState((current) => ({ ...current, open: false }));
   }, []);
@@ -363,13 +378,14 @@ export default function StockDashboard() {
       const nextRecord = json.shipment ? { ...record, ...json.shipment } : record;
       setPreviewState((current) => current.record?.id === record.id ? { ...current, record: nextRecord } : current);
       setToast({ type: 'success', message: `${kind === 'arrival' ? 'Purchase' : 'Dispatch'} ${{ approve: 'approved', reject: 'rejected', request_changes: 'sent back for changes' }[action] || 'updated'}.` });
+      refreshWaiting?.();
       await refreshDashboard();
     } catch (err) {
       setToast({ type: 'error', message: err.message || 'Could not save. Try again.' });
     } finally {
       setShipmentActionLoading(null);
     }
-  }, [refreshDashboard]);
+  }, [refreshDashboard, refreshWaiting]);
 
   const onApproveShipment = useCallback((kind, record) => handleShipmentInlineAction(kind, record, 'approve'), [handleShipmentInlineAction]);
   const onRejectShipment = useCallback((kind, record) => {
@@ -1470,6 +1486,7 @@ export default function StockDashboard() {
       {activeTableView === 'showroom' && (
         <ShowroomPanel
           tabs={tabsBar}
+          onMove={WRITE_ROLES.includes(accessRole) ? () => { setActiveTableView('items'); setToast({ type: 'success', message: t('pickToMove') }); } : null}
           tc={tc}
           pageSize={pageSize}
           setPageSize={setPageSize}
@@ -1599,6 +1616,7 @@ export default function StockDashboard() {
         onRequestChanges={onRequestShipmentChanges}
         onShowroomChanged={handleShowroomChanged}
         onEditItem={editItemInList}
+        onAddPhoto={addPhoto}
       />
 
       <ReasonDialog request={reasonDialog} onClose={() => setReasonDialog(null)} />

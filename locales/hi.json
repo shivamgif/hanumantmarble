@@ -535,7 +535,10 @@
       "toApproveStock": "मंज़ूरी के लिए खरीद और डिस्पैच",
       "toFix": "देखने के लिए अनुरोध",
       "outOfStock": "स्टॉक में खत्म आइटम",
-      "needsYou": "ध्यान दें"
+      "needsYou": "ध्यान दें",
+      "moveToShowroom": "शोरूम भेजें",
+      "pickToMove": "जो आइटम भेजना है उसे खोलें, फिर शोरूम में मात्रा चुनें।",
+      "addPhoto": "फ़ोटो जोड़ें"
     },
     "admin": {
       "loading": "लोड हो रहा है...",
@@ -632,7 +635,9 @@
       "outflowAboveInflow": "आज जावक आवक से अधिक है",
       "openPurchase": "खरीद खोलें",
       "openDispatch": "डिस्पैच खोलें",
-      "markFixed": "ठीक हो गया"
+      "markFixed": "ठीक हो गया",
+      "review": "देखें",
+      "delete": "हटाएँ"
     },
     "analytics": {
       "executiveDashboard": "विश्लेषण",

@@ -4,13 +4,13 @@ import { ListSkeleton } from '@/components/ui/skeleton';
 import { TabTrack } from '../components/tab-track';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
 import { Ban, Check, CheckCircle2, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
-import { useAuthUser } from '@/lib/auth-client';
+import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -190,6 +190,7 @@ export default function InvoicesPage() {
   const td = useCallback((key) => getTranslation(`stock.dashboard.${key}`, language), [language]);
   const { user } = useAuthUser();
   const { accessRole, accessUser } = useStockAccess(user);
+  const { refreshWaiting } = useContext(StockSessionContext) || {};
   const isApprover = getRoleFlags(accessRole).canApprove;
   const canRaise = canSell(accessUser) || isApprover;
   // Mirrors the server: sellers withdraw their own pending estimate; another
@@ -378,6 +379,7 @@ export default function InvoicesPage() {
       }));
       setToast({ type: 'success', message: json.message || t(action === 'reject' ? 'rejected' : 'cancelled') });
       setRefreshKey((k) => k + 1);
+      refreshWaiting?.();
     } catch (err) {
       // Over the credit limit or under the minimum rate: the approver decides, with the numbers in front of them.
       const acknowledge = { credit_limit: 'acknowledgeCreditLimit', low_rate: 'acknowledgeLowRate' }[err.code];
@@ -395,7 +397,7 @@ export default function InvoicesPage() {
     } finally {
       setBusyId(null);
     }
-  }, [t]);
+  }, [t, refreshWaiting]);
 
   // Bulk approve: the one-invoice approval, one after another, so each keeps its
   // own number lock, credit-limit check and no-self-approval rule. Anything
