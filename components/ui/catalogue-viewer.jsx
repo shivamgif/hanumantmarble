@@ -13,6 +13,10 @@ import { cn } from "@/lib/utils"
 // Configure PDF.js worker
 pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.mjs`
 
+// Download only the pages on screen, not the whole file (up to 50 MB).
+// Module-level: react-pdf reloads the document when this object changes.
+const PDF_OPTIONS = { disableAutoFetch: true, disableStream: true }
+
 export function CatalogueViewer({ brand, defaultOpen = false }) {
   const { language } = useLanguage()
   const allCatalogues = [
@@ -66,23 +70,6 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
     return () => window.removeEventListener('resize', updateDimensions)
   }, [])
 
-  // Handle document loading
-  React.useEffect(() => {
-    if (!selectedCatalogue) return
-
-    setError(null)
-    setIsLoading(true)
-    
-    pdfjs.getDocument(selectedCatalogue.path).promise
-      .then(() => {
-        setError(null)
-      })
-      .catch((err) => {
-        setError(getTranslation('catalogue.error', language))
-        console.error("PDF loading error:", err)
-      })
-  }, [retry, selectedCatalogue])
-
   const onDocumentLoadSuccess = useCallback(({ numPages }) => {
     setNumPages(numPages)
     setIsLoading(false)
@@ -96,6 +83,8 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
   }, [])
 
   const handleRetry = useCallback(() => {
+    setError(null)
+    setIsLoading(true)
     setRetry(count => count + 1)
   }, [])
 
@@ -114,6 +103,7 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
               setSelectedCatalogue(cat)
               setPageNumber(1)
               setScale(1)
+              setError(null)
               setIsLoading(true)
             }}
             style={{ animationDelay: `${index * 100}ms` }}
@@ -122,6 +112,7 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
             <div className="absolute inset-0">
               <Document
                 file={cat.path}
+                options={PDF_OPTIONS}
                 loading={null}
                 error={null}
               >
@@ -253,7 +244,9 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
             </div>
           )}
           <Document
+            key={retry}
             file={selectedCatalogue.path}
+            options={PDF_OPTIONS}
             onLoadSuccess={onDocumentLoadSuccess}
             loading={null}
             className="mx-auto w-full py-4"
@@ -409,7 +402,9 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
               </Dialog.Close>
             </div>
             
-            {selectedCatalogue ? <PDFViewer /> : <CatalogueSelection />}
+            {/* Called, not rendered as components: they are redefined on every render,
+                so as components React would remount them and reload the PDF each time. */}
+            {selectedCatalogue ? PDFViewer() : CatalogueSelection()}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

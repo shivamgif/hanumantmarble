@@ -19,12 +19,16 @@ export default function ClockInReminder({ t, onAttendancePage }) {
   useEffect(() => {
     if (onAttendancePage) return undefined;
     let cancelled = false;
+    let lastCheck = 0;
 
     const check = () => {
       if (document.visibilityState !== 'visible') return;
       try {
         if (localStorage.getItem(DISMISS_KEY) === istToday()) return setShow(false);
       } catch {}
+      // Switching back and forth between apps asks at most every 5 minutes.
+      if (Date.now() - lastCheck < 5 * 60_000) return;
+      lastCheck = Date.now();
       fetch('/api/stock/attendance/punch', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
