@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { NavBadge } from '@/components/stock/layout/StockSidebar';
 
 // ─── Command catalogue ────────────────────────────────────────────────────────
 // `show` hides a command the viewer's role cannot use; it mirrors the nav
@@ -27,7 +28,7 @@ export function keyLabels(spec, isApple) {
 
 // `shortcut`: Tally's voucher keys, handled in hooks/useStockShortcuts.js.
 export const COMMANDS = [
-  { id: 'dashboard', label: 'Dashboard', description: 'Go to the dashboard', icon: Home,
+  { id: 'dashboard', label: 'Stock', description: 'Dispatches, purchases and current stock', icon: Home,
     keywords: ['home', 'dashboard', 'main', 'overview'], href: '/stock' },
   { id: 'new-purchase', label: 'New Purchase', description: 'Log a new inbound shipment', icon: PlusCircle,
     keywords: ['new purchase', 'new arrival', 'np', 'purchase', 'buy', 'inbound', 'arrival'],
@@ -51,8 +52,6 @@ export const COMMANDS = [
     keywords: ['attendance', 'punch', 'timesheet', 'payroll'], href: '/stock/attendance' },
   { id: 'leave', label: 'Leave', description: 'Apply for or review leave', icon: CalendarOff,
     keywords: ['leave', 'holiday', 'off'], href: '/stock/attendance?view=leave' },
-  { id: 'documents', label: 'Documents', description: 'Attached files and bills', icon: FileText,
-    keywords: ['documents', 'files', 'docs'], href: '/stock/documents' },
   { id: 'approvals', label: 'Approvals', description: 'Review pending change requests', icon: CheckCheck,
     keywords: ['approvals', 'change request', 'pending', 'review'],
     href: '/stock/admin?focus=change-requests', show: isApprover },
@@ -64,6 +63,7 @@ export const COMMANDS = [
 ];
 
 const QUICK_ACTION_IDS = ['new-estimate', 'new-dispatch', 'new-purchase'];
+const QUICK_ACTIONS_HI = { 'new-estimate': 'एस्टिमेट', 'new-dispatch': 'डिस्पैच', 'new-purchase': 'खरीद' };
 
 const DEFAULT_COMMAND_IDS = ['new-dispatch', 'new-purchase', 'new-estimate', 'dispatches', 'purchases', 'inventory', 'invoices'];
 
@@ -383,7 +383,9 @@ function TabLink({ item, active }) {
       {/* Saffron rule under the current page, same cue as the desktop rail. */}
       {active && <span aria-hidden="true" className="absolute inset-x-4 -bottom-1 h-0.5 rounded-full bg-foreground" />}
       <item.icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-brand-primary' : ''}`} strokeWidth={active ? 2 : 1.75} />
+      {item.badge ? <NavBadge className="absolute left-1/2 top-0.5 ml-1.5">{item.badge}</NavBadge> : null}
       <span className="w-full truncate text-center">{item.label}</span>
+      {item.badge ? <span className="sr-only">({item.badge})</span> : null}
     </Link>
   );
 }
@@ -468,13 +470,14 @@ export default function StockTopbar({
   const tabs = navigationItems.slice(0, MOBILE_TABS);
   const overflow = navigationItems.slice(MOBILE_TABS);
   const overflowActive = overflow.some((item) => isActiveRoute(item.href));
+  const overflowBadge = overflow.reduce((sum, item) => sum + (item.badge || 0), 0);
   // The F-key vouchers, from COMMANDS so the buttons, the keys and the role
   // gating can't drift apart (an estimate is open to more roles than a dispatch).
   const flags = getRoleFlags(accessRole);
   const quickActions = QUICK_ACTION_IDS
     .map((id) => COMMANDS.find((c) => c.id === id))
     .filter((c) => !c.show || c.show(flags, accessRole))
-    .map((c) => ({ label: c.label.replace(/^New /, ''), href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
+    .map((c) => ({ label: hi ? QUICK_ACTIONS_HI[c.id] : c.label.replace(/^New /, ''), href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
 
   return (
     <header className="glass-bar sticky top-0 z-20">
@@ -574,6 +577,7 @@ export default function StockTopbar({
             >
               {overflowActive && <span aria-hidden="true" className="absolute inset-x-4 -bottom-1 h-0.5 rounded-full bg-foreground" />}
               <MoreHorizontal className={`h-[18px] w-[18px] shrink-0 ${overflowActive ? 'text-brand-primary' : ''}`} strokeWidth={overflowActive ? 2 : 1.75} />
+              {overflowBadge ? <NavBadge className="absolute left-1/2 top-0.5 ml-1.5">{overflowBadge}</NavBadge> : null}
               <span className="w-full truncate text-center">{hi ? 'और' : 'More'}</span>
             </button>
           </nav>
@@ -599,7 +603,7 @@ export default function StockTopbar({
                         }`}
                       >
                         <item.icon className={`h-5 w-5 ${active ? 'text-brand-primary' : ''}`} strokeWidth={1.75} />
-                        <span className="w-full truncate">{item.label}</span>
+                        <span className="w-full truncate">{item.label}{item.badge ? ` (${item.badge})` : ''}</span>
                       </Link>
                     );
                   })}

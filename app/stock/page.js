@@ -3,17 +3,18 @@
 import { TabTrack } from './components/tab-track';
 import Link from 'next/link';
 import { PageSkeleton } from '@/components/ui/skeleton';
-import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { useContext, useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { useAuthUser } from '@/lib/auth-client';
+import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BarChart3, Boxes, PackageCheck, ChevronRight, Send, Store } from 'lucide-react';
+import { Boxes, PackageCheck, ChevronRight, Send, Store } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { DEFAULT_PAGE_SIZE, paginateRows } from '@/lib/pagination';
 import { usePageSize } from '@/hooks/usePageSize';
 import { useFormDraft } from '@/hooks/useFormDraft';
+import { attachPhotos } from '@/lib/stock-document-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { goalTier } from './analytics/lib/streak.mjs';
@@ -42,10 +43,12 @@ import {
   fetchShipmentDocuments,
   invalidateShipmentCache,
   shipmentCache,
-  tabButtonClass, ERROR_BOX_CLASS,
+  tabButtonClass,
 } from './lib/stock-utils';
+import { ErrorBox } from './components/error-box';
 import { PageHeader } from './components/page-header';
 import { StockStatsGrid } from './components/stock-stats-grid';
+import { NeedsYou } from './components/needs-you';
 import { StockItemsTable } from './components/stock-items-table';
 import { PurchasesPanel } from './components/purchases-panel';
 import { DispatchesPanel } from './components/dispatches-panel';
@@ -56,6 +59,12 @@ import { StockToast } from './components/stock-toast';
 import { useInvoiceText } from './components/invoice-form';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 
+/** The number people know an entry by, for the edit form's title. */
+const entryLabel = (rows, id) => {
+  const row = rows.find((entry) => Number(entry.id) === Number(id));
+  return row?.invoice_number || row?.shipment_number || '';
+};
+
 export default function StockDashboard() {
   const { language } = useLanguage();
   const t = useCallback(
@@ -63,162 +72,15 @@ export default function StockDashboard() {
     [language]
   );
   
+  // The whole section, so a label used anywhere below is never missing.
   const tc = useMemo(() => ({
-    inventoryHub: t('inventoryHub'),
-    stockLedger: t('stockLedger'),
-    dispatches: t('dispatches'),
-    purchases: t('purchases'),
-    filter: t('filter'),
-    sort: t('sort'),
-    search: t('search'),
-    submitting: t('submitting'),
-    date: t('date'),
-    invoiceDate: t('invoiceDate'),
-    transporter: t('transporter'),
-    amountInInr: t('amountInInr'),
-    invoicePhoto: t('invoicePhoto'),
-    invoicePhotoHint: t('invoicePhotoHint'),
-    transporterBillPhoto: t('transporterBillPhoto'),
-    transporterBillHint: t('transporterBillHint'),
-    originCity: t('originCity'),
-    destinationWarehouse: t('destinationWarehouse'),
-    purchaseBasics: t('purchaseBasics'),
-    purchaseBasicsDesc: t('purchaseBasicsDesc'),
-    transportInvoice: t('transportInvoice'),
-    itemLabel: t('itemLabel'),
-    autofilledCatalog: t('autofilledCatalog'),
-    newTileEntry: t('newTileEntry'),
-    typeTileName: t('typeTileName'),
-    wholeBox: t('wholeBox'),
-    brokenTiles: t('brokenTiles'),
-    orderedSqm: t('orderedSqm'),
-    wholeSqm: t('wholeSqm'),
-    brokenSqm: t('brokenSqm'),
-    catalogIntelligence: t('catalogIntelligence'),
-    technicalEntry: t('technicalEntry'),
-    brand: t('brand'),
-    division: t('division'),
-    finish: t('finish'),
-    quality: t('quality'),
-    width: t('width'),
-    length: t('length'),
-    mm: t('mm'),
-    thickness: t('thickness'),
-    description: t('description'),
-    ordered: t('ordered'),
-    piecesPerBox: t('piecesPerBox'),
-    hsn: t('hsn'),
-    handlingCost: t('handlingCost'),
-    fuelCost: t('fuelCost'),
-    gst: t('gst'),
-    weightKg: t('weightKg'),
-    inventoryHub: t('inventoryHub'),
-    assets: t('assets'),
-    submitPurchase: t('submitPurchase'),
-    submitDispatch: t('submitDispatch'),
-    replaceFile: t('replaceFile'),
-    chooseFile: t('chooseFile'),
-    attachHint: t('attachHint'),
-    formSection: t('formSection'),
-    controlLabel: t('controlLabel'),
-    costsAndFreight: t('costsAndFreight'),
-    dispatchBasics: t('dispatchBasics'),
-    dispatchBasicsDesc: t('dispatchBasicsDesc'),
-    transportAndVehicle: t('transportAndVehicle'),
-    shipments: t('shipments'),
-    retWhole: t('retWhole'),
-    retBrok: t('retBrok'),
-    customerPhone: t('customerPhone'),
-    salesInvoicePhoto: t('salesInvoicePhoto'),
-    salesInvoiceHint: t('salesInvoiceHint'),
-    gatepassPhoto: t('gatepassPhoto'),
-    gatepassHint: t('gatepassHint'),
-    status: t('status'),
-    approval: t('approval'),
-    driver: t('driver'),
-    paymentStatus: t('paymentStatus'),
-    totalWhole: t('totalWhole'),
-    totalBroken: t('totalBroken'),
-    noPreview: t('noPreview'),
-    visualVerificationHub: t('visualVerificationHub'),
-    intelligenceCase: t('intelligenceCase'),
-    linkedDocuments: t('linkedDocuments'),
-    itemDetails: t('itemDetails'),
-    sku: t('sku'),
-    logNewPurchase: t('logNewPurchase'),
-    logNewDispatch: t('logNewDispatch'),
-    purchaseSheetDesc: t('purchaseSheetDesc'),
-    insufficientNewPurchase: t('insufficientNewPurchase'),
-    datetime: t('datetime'),
-    today: t('today'),
-    yesterday: t('yesterday'),
-    newestFirst: t('newestFirst'),
-    oldestFirst: t('oldestFirst'),
+    ...getTranslation('stock.dashboard', language),
     dateLocale: language === 'hi' ? 'hi-IN' : 'en-IN',
-    invoice: t('invoice'),
-    route: t('route'),
-    payment: t('payment'),
-    products: t('products'),
-    quantities: t('quantities'),
-    grandTotal: t('grandTotal'),
-    freight: t('freight'),
-    edit: t('edit'),
-    generatedBy: t('generatedBy'),
-    approvedBy: t('approvedBy'),
-    expand: t('expand'),
-    collapse: t('collapse'),
-    noPurchases: t('noPurchases'),
-    noDispatches: t('noDispatches'),
-    clearFilters: t('clearFilters'),
-    searchPurchases: t('searchPurchases'),
-    searchDispatches: t('searchDispatches'),
-    customer: t('customer'),
-    supplier: t('supplier'),
-    return: t('return'),
-    by: t('by'),
-    paginationShowing: t('paginationShowing'),
-    paginationOf: t('paginationOf'),
-    paginationPrevious: t('paginationPrevious'),
-    paginationNext: t('paginationNext'),
-    paginationPage: t('paginationPage'),
-    showroom: t('showroom'),
-    atShowroom: t('atShowroom'),
-    showroomMovements: t('showroomMovements'),
-    noTransporterDetails: t('noTransporterDetails'),
-    size: t('size'),
-    name: t('name'),
-    salesperson: t('salesperson'),
-    notes: t('notes'),
-    details: t('details'),
-    itemsTitle: t('itemsTitle'),
-    line: t('line'),
-    loadedWhole: t('loadedWhole'),
-    loadedBroken: t('loadedBroken'),
-    returnWhole: t('returnWhole'),
-    raiseCreditNote: t('raiseCreditNote'),
-    raiseDebitNote: t('raiseDebitNote'),
-    returnBroken: t('returnBroken'),
-    totalSqmQty: t('totalSqmQty'),
-    logisticsOrigin: t('logisticsOrigin'),
-    node: t('node'),
-    targetEntity: t('targetEntity'),
-    terminal: t('terminal'),
-    invoiceNoLabel: t('invoiceNoLabel'),
-    vehicleNo: t('vehicleNo'),
-    wholeQty: t('wholeQty'),
-    brokenQty: t('brokenQty'),
-    reorderLevel: t('reorderLevel'),
-    loadingPreview: t('loadingPreview'),
-    qtyBags: t('qtyBags'),
-    returnQtyBags: t('returnQtyBags'),
-    weightPerBag: t('weightPerBag'),
-    editRates: t('editRates'),
-    countStock: t('countStock'),
-    challan: t('challan'),
-  }), [t, language]);
+  }), [language]);
 
   const { user, isLoading: userLoading } = useAuthUser();
   const { accessUser, accessTenant } = useStockAccess(user);
+  const { waiting } = useContext(StockSessionContext) || {};
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -256,12 +118,16 @@ export default function StockDashboard() {
   const [arrivals, setArrivals] = useState([]);
   const [arrivalTotal, setArrivalTotal] = useState(0);
   const [arrivalFetching, setArrivalFetching] = useState(false);
+  const [arrivalError, setArrivalError] = useState('');
+  const [arrivalDays, setArrivalDays] = useState('');
   const [debouncedArrivalSearch, setDebouncedArrivalSearch] = useState('');
   const [arrivalRefreshKey, setArrivalRefreshKey] = useState(0);
   const [showroomRefreshKey, setShowroomRefreshKey] = useState(0);
   const [dispatches, setDispatches] = useState([]);
   const [dispatchTotal, setDispatchTotal] = useState(0);
   const [dispatchFetching, setDispatchFetching] = useState(false);
+  const [dispatchError, setDispatchError] = useState('');
+  const [dispatchDays, setDispatchDays] = useState('');
   const [debouncedDispatchSearch, setDebouncedDispatchSearch] = useState('');
   const [dispatchRefreshKey, setDispatchRefreshKey] = useState(0);
   const [editingArrivalId, setEditingArrivalId] = useState(null);
@@ -393,10 +259,10 @@ export default function StockDashboard() {
     return () => clearTimeout(timer);
   }, [arrivalSearch]);
 
-  // Reset arrival page when sort changes
+  // Reset arrival page when the sort or period changes
   useEffect(() => {
     setArrivalPage(1);
-  }, [arrivalSort.key, arrivalSort.direction]);
+  }, [arrivalSort.key, arrivalSort.direction, arrivalDays]);
 
   // Fetch arrivals from server whenever page/pageSize/search/sort/refreshKey changes
   useEffect(() => {
@@ -409,6 +275,7 @@ export default function StockDashboard() {
       search: debouncedArrivalSearch,
       sortKey: arrivalSort.key,
       sortDir: arrivalSort.direction,
+      days: arrivalDays,
     }, arrivalRefreshKey ? undefined : (cached) => {
       // Not after a save (refreshKey > 0): the cached rows predate it.
       if (!mounted) return;
@@ -419,15 +286,16 @@ export default function StockDashboard() {
         if (!mounted) return;
         setArrivals(result.arrivals || []);
         setArrivalTotal(result.total || 0);
+        setArrivalError('');
       })
       .catch((err) => {
-        console.error('Failed to fetch arrivals:', err);
+        if (mounted) setArrivalError(err.message);
       })
       .finally(() => {
         if (mounted) setArrivalFetching(false);
       });
     return () => { mounted = false; };
-  }, [user?.id, arrivalPage, pageSize, debouncedArrivalSearch, arrivalSort.key, arrivalSort.direction, arrivalRefreshKey]);
+  }, [user?.id, arrivalPage, pageSize, debouncedArrivalSearch, arrivalSort.key, arrivalSort.direction, arrivalDays, arrivalRefreshKey]);
 
   // Debounce dispatch search — reset to page 1 when search text changes
   useEffect(() => {
@@ -438,10 +306,10 @@ export default function StockDashboard() {
     return () => clearTimeout(timer);
   }, [dispatchSearch]);
 
-  // Reset dispatch page when sort changes
+  // Reset dispatch page when the sort or period changes
   useEffect(() => {
     setDispatchPage(1);
-  }, [dispatchSort.key, dispatchSort.direction]);
+  }, [dispatchSort.key, dispatchSort.direction, dispatchDays]);
 
   // Fetch dispatches from server whenever page/pageSize/search/sort/refreshKey changes
   useEffect(() => {
@@ -454,6 +322,7 @@ export default function StockDashboard() {
       search: debouncedDispatchSearch,
       sortKey: dispatchSort.key,
       sortDir: dispatchSort.direction,
+      days: dispatchDays,
     }, dispatchRefreshKey ? undefined : (cached) => {
       if (!mounted) return;
       setDispatches(cached.dispatches || []);
@@ -463,32 +332,16 @@ export default function StockDashboard() {
         if (!mounted) return;
         setDispatches(result.dispatches || []);
         setDispatchTotal(result.total || 0);
+        setDispatchError('');
       })
       .catch((err) => {
-        console.error('Failed to fetch dispatches:', err);
+        if (mounted) setDispatchError(err.message);
       })
       .finally(() => {
         if (mounted) setDispatchFetching(false);
       });
     return () => { mounted = false; };
-  }, [user?.id, dispatchPage, pageSize, debouncedDispatchSearch, dispatchSort.key, dispatchSort.direction, dispatchRefreshKey]);
-
-  async function uploadShipmentDocument({ entityType, entityId, documentType, file, documentNumber, notes }) {
-    if (!file) return null;
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('entityType', entityType);
-    formData.append('entityId', String(entityId));
-    formData.append('documentType', documentType);
-    if (documentNumber) formData.append('documentNumber', documentNumber);
-    if (notes) formData.append('notes', notes);
-
-    const response = await fetch('/api/stock/documents', { method: 'POST', body: formData });
-    const json = await response.json();
-    if (!response.ok) throw new Error(json.error || json.detail || `Failed to upload ${documentType}`);
-    return json.document;
-  }
+  }, [user?.id, dispatchPage, pageSize, debouncedDispatchSearch, dispatchSort.key, dispatchSort.direction, dispatchDays, dispatchRefreshKey]);
 
   const closePreview = useCallback(() => {
     setPreviewState((current) => ({ ...current, open: false }));
@@ -506,13 +359,13 @@ export default function StockDashboard() {
         body: JSON.stringify({ action, ...body }),
       });
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || json.detail || 'Action failed');
+      if (!response.ok) throw new Error(json.error || json.detail || 'Could not save. Try again.');
       const nextRecord = json.shipment ? { ...record, ...json.shipment } : record;
       setPreviewState((current) => current.record?.id === record.id ? { ...current, record: nextRecord } : current);
-      setToast({ type: 'success', message: `${kind === 'arrival' ? 'Arrival' : 'Dispatch'} ${action.replace(/_/g, ' ')} succeeded` });
+      setToast({ type: 'success', message: `${kind === 'arrival' ? 'Purchase' : 'Dispatch'} ${{ approve: 'approved', reject: 'rejected', request_changes: 'sent back for changes' }[action] || 'updated'}.` });
       await refreshDashboard();
     } catch (err) {
-      setToast({ type: 'error', message: err.message || 'Action failed' });
+      setToast({ type: 'error', message: err.message || 'Could not save. Try again.' });
     } finally {
       setShipmentActionLoading(null);
     }
@@ -541,10 +394,6 @@ export default function StockDashboard() {
       confirmText: 'Send request',
       onSubmit: (reason) => handleShipmentInlineAction(kind, record, 'request_changes', { notes: reason, reason }),
     });
-  }, [handleShipmentInlineAction]);
-  const onMarkShipmentPaid = useCallback((kind, record) => {
-    if (kind !== 'dispatch') return;
-    return handleShipmentInlineAction(kind, record, 'update_payment', { paymentStatus: 'paid' });
   }, [handleShipmentInlineAction]);
 
   const openShipmentPreview = useCallback(async (kind, row) => {
@@ -755,11 +604,6 @@ export default function StockDashboard() {
           invoiceDate: values.invoiceDate || undefined,
           originCity: trimText(values.originCity) || undefined,
           destinationWarehouseName: trimText(values.destinationWarehouseName) || undefined,
-          paymentStatus: trimText(values.paymentStatus) || 'unpaid',
-          paidAmount: values.paidAmount === '' ? undefined : toNumber(values.paidAmount),
-          paymentDate: values.paymentDate || undefined,
-          paymentReference: trimText(values.paymentReference) || undefined,
-          paymentMode: trimText(values.paymentMode) || undefined,
           transporterName: trimText(values.transporterName) || undefined,
           // Always sent, null included: null means "a delivery of its own",
           // while a missing key would keep the purchase on its current trip.
@@ -823,34 +667,17 @@ export default function StockDashboard() {
       setToast({ type: 'success', message: arrivalSuccessMsg });
       setEditingArrivalId(null);
 
-      try {
-        const linkedInvoice = await uploadShipmentDocument({
-          entityType: 'inbound_shipment',
-          entityId: json.shipment?.id,
-          documentType: 'purchase_invoice',
-          file: arrivalAttachments.purchaseInvoice,
-          documentNumber: trimText(values.invoiceNumber) || undefined,
-          notes: trimText(values.notes) || undefined,
-        });
-        if (linkedInvoice) setArrivalNotice({ type: 'success', message: `${language === 'hi' ? 'खरीद' : 'Purchase'} ${json.shipment?.shipment_number || ''} ${t('sentForReview')} ${language === 'hi' ? 'और इनवॉइस जोड़ा गया।' : 'and invoice attached.'}` });
-
-        const linkedBill = await uploadShipmentDocument({
-          entityType: 'inbound_shipment',
-          entityId: json.shipment?.id,
-          documentType: 'transporter_bill',
-          file: arrivalAttachments.transporterBill,
-          documentNumber: trimText(values.invoiceNumber) || undefined,
-          notes: trimText(values.notes) || undefined,
-        });
-        if (linkedBill) setArrivalNotice({ type: 'success', message: `${language === 'hi' ? 'खरीद' : 'Purchase'} ${json.shipment?.shipment_number || ''} ${t('sentForReview')} ${language === 'hi' ? 'और दस्तावेज़ जोड़े गए।' : 'and documents attached.'}` });
-      } catch (uploadError) {
-        setArrivalNotice({ type: 'warning', message: `${t('docUploadFailed')} ${uploadError.message}` });
-      }
+      await attachPhotos({
+        entry: { entityType: 'inbound_shipment', entityId: json.shipment?.id, documentNumber: trimText(values.invoiceNumber) },
+        photos: { purchase_invoice: arrivalAttachments.purchaseInvoice, transporter_bill: arrivalAttachments.transporterBill },
+        onToast: setToast,
+        t,
+      });
 
       try {
         await refreshDashboard();
       } catch (refreshError) {
-        setArrivalNotice({ type: 'warning', message: `${t('refreshFailed')} ${refreshError.message}` });
+        setToast({ type: 'warning', message: `${t('refreshFailed')} ${refreshError.message}` });
       }
     } catch (submitError) {
       setArrivalNotice({ type: 'error', message: submitError.message });
@@ -889,7 +716,10 @@ export default function StockDashboard() {
   useEffect(() => { if (!arrivalSheetOpen) setReceivingOrder(null); }, [arrivalSheetOpen]);
 
   const handleEditArrival = useCallback(async (row) => {
-    setArrivalNotice({ type: 'info', message: t('loadingPurchaseDetails') });
+    // Blank and locked until the right purchase is in: a half-typed one must
+    // never be there to save over it.
+    arrivalForm.reset(createInitialArrivalDraft());
+    setArrivalNotice({ type: 'loading', message: t('loadingPurchaseDetails') });
     setArrivalSheetOpen(true);
     setEditingArrivalId(row.id);
 
@@ -916,11 +746,6 @@ export default function StockDashboard() {
         invoiceDate: s.invoice_date ? s.invoice_date.split('T')[0] : '',
         originCity: s.origin_city || '',
         destinationWarehouseName: s.destination_warehouse_name || '',
-        paymentStatus: s.payment_status || 'unpaid',
-        paidAmount: s.paid_amount ?? '',
-        paymentDate: s.payment_date ? s.payment_date.split('T')[0] : '',
-        paymentReference: s.payment_reference || '',
-        paymentMode: s.payment_mode || '',
         transporterName: s.transporter_name || '',
         transporterUnknown: !(s.transporter_name || s.truck_license_plate || s.driver_name),
         // Freight lives on the truck trip; the shipment's own columns are 0.
@@ -966,9 +791,11 @@ export default function StockDashboard() {
       });
       setArrivalNotice(null);
     } catch (err) {
-      setArrivalNotice({ type: 'error', message: err.message });
+      setArrivalSheetOpen(false);
+      setEditingArrivalId(null);
+      setToast({ type: 'error', message: err.message });
     }
-  }, [arrivalForm, setArrivalSheetOpen]);
+  }, [arrivalForm, setArrivalSheetOpen, t]);
 
   const handleNewDispatch = useCallback(() => {
     prefillRef.current = null;
@@ -982,7 +809,8 @@ export default function StockDashboard() {
 
   const handleEditDispatch = useCallback(async (row) => {
     prefillRef.current = null;
-    setDispatchNotice({ type: 'info', message: t('loadingDispatchDetails') });
+    dispatchForm.reset(createInitialDispatchDraft()); // as for purchases, above
+    setDispatchNotice({ type: 'loading', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
     setEditingDispatchId(row.id);
     setSalesInvoiceId(null);
@@ -1034,9 +862,11 @@ export default function StockDashboard() {
       });
       setDispatchNotice(null);
     } catch (err) {
-      setDispatchNotice({ type: 'error', message: err.message });
+      setDispatchSheetOpen(false);
+      setEditingDispatchId(null);
+      setToast({ type: 'error', message: err.message });
     }
-  }, [dispatchForm, setDispatchSheetOpen]);
+  }, [dispatchForm, setDispatchSheetOpen, t]);
 
   const handleDispatchSubmit = useCallback(async (values) => {
     setDispatchNotice(null);
@@ -1135,17 +965,17 @@ export default function StockDashboard() {
       setEditingDispatchId(null);
       setSalesInvoiceId(null);
 
-      try {
-        await uploadShipmentDocument({ entityType: 'outbound_shipment', entityId: json.shipment?.id, documentType: 'sales_invoice', file: dispatchAttachments.salesInvoice, documentNumber: trimText(values.invoiceNumber) || undefined, notes: trimText(values.notes) || undefined });
-        await uploadShipmentDocument({ entityType: 'outbound_shipment', entityId: json.shipment?.id, documentType: 'gatepass', file: dispatchAttachments.gatepass, documentNumber: trimText(values.invoiceNumber) || undefined, notes: trimText(values.notes) || undefined });
-      } catch (uploadError) {
-        setDispatchNotice({ type: 'warning', message: `${t('docUploadFailed')} ${uploadError.message}` });
-      }
+      await attachPhotos({
+        entry: { entityType: 'outbound_shipment', entityId: json.shipment?.id, documentNumber: trimText(values.invoiceNumber) },
+        photos: { sales_invoice: dispatchAttachments.salesInvoice, gatepass: dispatchAttachments.gatepass },
+        onToast: setToast,
+        t,
+      });
 
       try {
         await refreshDashboard();
       } catch (refreshError) {
-        setDispatchNotice({ type: 'warning', message: `${t('refreshFailed')} ${refreshError.message}` });
+        setToast({ type: 'warning', message: `${t('refreshFailed')} ${refreshError.message}` });
       }
     } catch (submitError) {
       setDispatchNotice({ type: 'error', message: submitError.message });
@@ -1300,6 +1130,15 @@ export default function StockDashboard() {
       router.replace('/stock?view=purchases');
       return;
     }
+    // ?view=purchases&edit=12, from an approval in Admin Hub.
+    const editId = Number(searchParams.get('edit'));
+    if (editId) {
+      const view = searchParams.get('view') === 'purchases' ? 'purchases' : 'dispatches';
+      setActiveTableView(view);
+      (view === 'purchases' ? handleEditArrival : handleEditDispatch)({ id: editId });
+      router.replace(`/stock?view=${view}`);
+      return;
+    }
     const requestedNewForm = searchParams.get('new');
     if (!requestedNewForm) return;
 
@@ -1335,7 +1174,7 @@ export default function StockDashboard() {
     setSalesInvoiceId(null);
     setFromInvoice(true);
     dispatchForm.reset(createInitialDispatchDraft());
-    setDispatchNotice({ type: 'info', message: t('loadingDispatchDetails') });
+    setDispatchNotice({ type: 'loading', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
     prefillRef.current = invoiceId;
 
@@ -1413,11 +1252,8 @@ export default function StockDashboard() {
     return () => clearTimeout(timeoutId);
   }, [highlightedShipmentKey]);
 
-  const { totalWholeStock, totalBrokenStock, totalStockUnits, pendingArrivals, pendingDispatches, divisionBreakdown } = useMemo(() => {
+  const { outOfStock, pendingArrivals, pendingDispatches, divisionBreakdown } = useMemo(() => {
     const items = data?.activeItems || [];
-    const whole = items.reduce((sum, item) => sum + Number(item.current_whole_qty || 0), 0);
-    const broken = items.reduce((sum, item) => sum + Number(item.current_broken_qty || 0), 0);
-    const total = whole + broken;
     const pending = data?.pendingArrivalCount ?? 0;
     const dispatchPending = data?.pendingDispatchCount ?? 0;
     // Stone is stocked in sqft, so its on-hand level is current_sqft — using the
@@ -1441,14 +1277,16 @@ export default function StockDashboard() {
       byDivision.set(name, entry);
     }
     const breakdown = Array.from(byDivision.values()).sort((a, b) => b.value - a.value);
-    return { totalWholeStock: whole, totalBrokenStock: broken, totalStockUnits: total, pendingArrivals: pending, pendingDispatches: dispatchPending, divisionBreakdown: breakdown };
+    return { outOfStock: items.filter((item) => onHand(item) <= 0).length, pendingArrivals: pending, pendingDispatches: dispatchPending, divisionBreakdown: breakdown };
   }, [data?.activeItems, data?.pendingArrivalCount, data?.pendingDispatchCount]);
 
-  const stockStats = useMemo(() => [
-    { label: t('totalStock'), value: totalStockUnits, trend: totalStockUnits ? Math.round((totalWholeStock / totalStockUnits) * 100) : 0, trendLabel: t('wholeRatio'), icon: Boxes, isNeutral: true, breakdown: divisionBreakdown },
-    { label: t('pendingPurchases'), value: pendingArrivals, trend: pendingArrivals === 0 ? 100 : -Math.min(pendingArrivals * 10, 100), trendLabel: t('queueHealth'), icon: PackageCheck, isNeutral: true },
-    { label: t('pendingDispatches'), value: pendingDispatches, trend: pendingDispatches === 0 ? 100 : -Math.min(pendingDispatches * 10, 100), trendLabel: t('dispatchReadiness'), icon: BarChart3, isNeutral: true },
-  ], [totalStockUnits, totalWholeStock, pendingArrivals, pendingDispatches, divisionBreakdown, t]);
+  const stockStats = useMemo(() => ({
+    divisions: divisionBreakdown,
+    pending: [
+      { label: t('pendingPurchases'), value: pendingArrivals, icon: PackageCheck },
+      { label: t('pendingDispatches'), value: pendingDispatches, icon: Send },
+    ],
+  }), [pendingArrivals, pendingDispatches, divisionBreakdown, t]);
 
   // From an item's panel: the same list, narrowed to that item.
   const editItemInList = useCallback((mode, item) => {
@@ -1461,13 +1299,19 @@ export default function StockDashboard() {
   const stockPaginationWithPage = useMemo(() => ({ ...stockPagination, setPage: setStockPage }), [stockPagination]);
 
   if (loading) return <PageSkeleton />;
-  if (error) return <div className={CLASSES.contentWrap}><div role="alert" className={ERROR_BOX_CLASS}>{error}</div></div>;
+  if (error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
   if (!data) return <PageSkeleton />;
 
   return (
     <div className={`${CLASSES.contentWrap} overflow-x-hidden`}>
-      <PageHeader icon={Boxes} crumbs={[{ label: t('inventory') }, { label: t('operationalNode') }]} title={t('stockControl')} />
+      <PageHeader icon={Boxes} title={t('stockControl')} />
 
+      <NeedsYou
+        waiting={waiting}
+        outOfStock={outOfStock}
+        onOutOfStock={() => { setStockSort({ key: 'whole', direction: 'asc' }); setActiveTableView('items'); }}
+        t={t}
+      />
 
       {canSell(accessUser) && accessUser?.monthly_sales_goal != null && (() => {
         const goal = Number(accessUser.monthly_sales_goal);
@@ -1601,7 +1445,7 @@ export default function StockDashboard() {
         <div className="space-y-6">
           <StockItemsTable
             tabs={tabsBar}
-            kpis={<StockStatsGrid stats={stockStats} language={language} t={t} />}
+            kpis={<StockStatsGrid {...stockStats} />}
             pagination={stockPaginationWithPage}
             sort={stockSort}
             setSort={setStockSort}
@@ -1683,6 +1527,10 @@ export default function StockDashboard() {
           onRefreshData={refreshDashboard}
           onToast={setToast}
           arrivalFetching={arrivalFetching}
+          arrivalError={arrivalError}
+          arrivalDays={arrivalDays}
+          setArrivalDays={setArrivalDays}
+          editingLabel={editingArrivalId || editingBagArrivalId ? entryLabel(arrivals, editingArrivalId || editingBagArrivalId) : null}
         />
       )}
 
@@ -1704,6 +1552,12 @@ export default function StockDashboard() {
           dispatchPagination={dispatchPagination}
           setDispatchPage={setDispatchPage}
           dispatchFetching={dispatchFetching}
+          dispatchError={dispatchError}
+          dispatchDays={dispatchDays}
+          setDispatchDays={setDispatchDays}
+          editingId={editingDispatchId}
+          editingLabel={editingDispatchId ? entryLabel(dispatches, editingDispatchId) : null}
+          onToast={setToast}
           dispatchExpandedId={dispatchExpandedId}
           setDispatchExpandedId={setDispatchExpandedId}
           highlightedShipmentKey={highlightedShipmentKey}
@@ -1743,7 +1597,6 @@ export default function StockDashboard() {
         onApprove={onApproveShipment}
         onReject={onRejectShipment}
         onRequestChanges={onRequestShipmentChanges}
-        onMarkPaid={onMarkShipmentPaid}
         onShowroomChanged={handleShowroomChanged}
         onEditItem={editItemInList}
       />

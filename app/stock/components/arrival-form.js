@@ -16,6 +16,7 @@ import {
   StockMoneyField,
   SuggestCombobox,
   SuggestComboboxField,
+  SaveKey,
 } from './stock-form-fields';
 import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_INPUT_CLASS, FORM_ITEM_HEAD_CLASS, FORM_ITEM_ROW_CLASS, FORM_LABEL_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_BASE, SUBMIT_BUTTON_CLASS, parseSizeLabelSqm, round3, toNumber } from '../lib/stock-utils';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -692,7 +693,7 @@ export function FlatRateArrivalFormContent({
             {[...new Set(values || [])].map((v, idx) => <option key={`${key}-${idx}`} value={v} />)}
           </datalist>
         ))}
-        <fieldset disabled={submitting} className="space-y-6 border-0 p-0 m-0 min-w-0">
+        <fieldset disabled={submitting || notice?.type === 'loading'} className="space-y-6 border-0 p-0 m-0 min-w-0">
         <section className={FORM_SECTION_CLASS}>
           <FormSectionTitle icon={FileText} title={tc?.purchaseBasics ?? 'Purchase Basics'} description={v.arrivalDescription} />
           <div className={FORM_GRID_CLASS}>
@@ -771,10 +772,10 @@ export function FlatRateArrivalFormContent({
         <InlineNotice notice={notice} />
         </fieldset>
         <div className={FORM_FOOTER_CLASS}>
-          <button type="submit" disabled={submitting} className={`${SUBMIT_BUTTON_BASE} text-white hover:brightness-110 ${v.accentSubmitBtn} sm:w-auto sm:min-w-48`}>
+          <button type="submit" disabled={submitting || notice?.type === 'loading'} className={`${SUBMIT_BUTTON_BASE} text-white hover:brightness-110 ${v.accentSubmitBtn} sm:w-auto sm:min-w-48`}>
             <Package className="h-5 w-5" />
             {submitting ? (tc?.submitting ?? 'Submitting...') : v.submitArrivalLabel}
-            <kbd aria-hidden="true" className="hidden rounded-lg bg-white/20 px-2 font-sans text-[11px] font-medium sm:inline">Ctrl ↵</kbd>
+            <SaveKey />
           </button>
         </div>
       </form>
@@ -821,7 +822,7 @@ export function ArrivalFormContent({
             {[...new Set(values || [])].map((v, idx) => <option key={`${key}-${idx}`} value={v} />)}
           </datalist>
         ))}
-        <fieldset disabled={submitting} className="space-y-6 border-0 p-0 m-0 min-w-0">
+        <fieldset disabled={submitting || notice?.type === 'loading'} className="space-y-6 border-0 p-0 m-0 min-w-0">
         <section className={FORM_SECTION_CLASS}>
           <FormSectionTitle icon={FileText} title={tc.purchaseBasics} description={tc.purchaseBasicsDesc} />
           <div className={FORM_GRID_CLASS}>
@@ -902,10 +903,10 @@ export function ArrivalFormContent({
         <InlineNotice notice={notice} />
         </fieldset>
         <div className={FORM_FOOTER_CLASS}>
-          <button type="submit" disabled={submitting} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>
+          <button type="submit" disabled={submitting || notice?.type === 'loading'} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>
             <ReceiptText className="h-5 w-5" />
             {submitting ? tc.submitting : tc.submitPurchase}
-            <kbd aria-hidden="true" className="hidden rounded-lg bg-white/20 px-2 font-sans text-[11px] font-medium sm:inline">Ctrl ↵</kbd>
+            <SaveKey />
           </button>
         </div>
       </form>

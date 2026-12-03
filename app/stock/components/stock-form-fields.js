@@ -21,6 +21,7 @@ import { useWatch } from 'react-hook-form';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
+import { plainError } from '@/lib/plain-error.mjs';
 import { FORM_LABEL_CLASS, FORM_INPUT_CLASS } from '../lib/stock-utils';
 
 const MAX_RESULTS = 200;
@@ -132,6 +133,7 @@ function MobilePickerSheet({ open, onOpenChange, title, placeholder, searchValue
 }
 
 export function InlineNotice({ notice }) {
+  const { language } = useLanguage();
   if (!notice) return null;
 
   const toneClasses =
@@ -144,7 +146,7 @@ export function InlineNotice({ notice }) {
   return (
     <div className={`flex items-start gap-2 rounded-lg border px-4 py-4 text-[11px] font-bold leading-relaxed shadow-card animate-scale-in ${toneClasses}`}>
       <span className="mt-1 inline-block shrink-0 h-1.5 w-1.5 rounded-full bg-current opacity-80" />
-      {notice.message}
+      {notice.type === 'error' ? plainError(notice.message, language) : notice.message}
     </div>
   );
 }
@@ -162,12 +164,12 @@ export function DraftNotice({ draft }) {
   );
 }
 
- export function AttachmentField({ label, accept = 'image/*,.pdf', onChange, file, hint, tc }) {
+export function AttachmentField({ label, accept = 'image/*,.pdf', onChange, file, hint, tc }) {
   const id = useId();
   // Same label and 36px row as the text inputs beside it, so the grid lines up.
   return (
     <div className="min-w-0">
-      <Label htmlFor={id} className={FORM_LABEL_CLASS}>{label}</Label>
+      <Label htmlFor={id} className={FORM_LABEL_CLASS}>{label}{tc?.optional ? ` (${tc.optional})` : ''}</Label>
       <label className="flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-input bg-card px-4 text-sm transition-[border-color,box-shadow] focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-brand-primary/15 dark:focus-within:border-slate-500">
         <input
           id={id}
@@ -356,7 +358,7 @@ function itemLabel(item) {
 // SKUs (same name, different stock) at selection time. Display-only.
 const promised = (item) => (Number(item.promised_qty) > 0 ? ` · ${Number(item.promised_qty).toLocaleString('en-IN')} promised` : '');
 
-function itemStockSummary(item) {
+export function itemStockSummary(item) {
   // Stone is stocked in sqft; reading the box columns would tell a salesperson
   // "0 whole" for an item that has thousands of sqft on hand.
   if (item.unit_of_measure === 'sqft') {
@@ -589,7 +591,7 @@ export function SuggestComboboxField({ control, name, label, placeholder, option
   );
 }
 
-export function StockFormField({ control, name, label, placeholder, type = 'text', className, digitsOnly, invoiceChars, ...props }) {
+export function StockFormField({ control, name, label, placeholder, type = 'text', className, digitsOnly, invoiceChars, hint, ...props }) {
   return (
     <FormField
       control={control}
@@ -618,11 +620,19 @@ export function StockFormField({ control, name, label, placeholder, type = 'text
               {...props}
             />
           </FormControl>
+          {hint ? <p role="status" className="text-xs text-amber-700 dark:text-amber-400">{hint}</p> : null}
           <FormMessage className="text-xs" />
         </FormItem>
       )}
     />
   );
+}
+
+/** The save key on a submit button, as this device's keyboard names it. */
+export function SaveKey() {
+  const [mod, setMod] = useState('Ctrl');
+  useEffect(() => { if (/mac|iphone|ipad/i.test(navigator.platform)) setMod('⌘'); }, []);
+  return <kbd aria-hidden="true" className="hidden rounded-lg bg-white/20 px-2 font-sans text-[11px] font-medium sm:inline">{mod} ↵</kbd>;
 }
 
 // Saved customers from /api/stock/form-suggestions for `query` (a query

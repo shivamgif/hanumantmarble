@@ -7,6 +7,7 @@ import { ArrowRight, Building2, MapPin, Ruler, Settings, Users } from 'lucide-re
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { CLASSES, tabButtonClass } from '../lib/stock-utils';
 import { CompanyPanel } from '../components/company-panel';
 import { PageHeader } from '../components/page-header';
@@ -14,10 +15,10 @@ import { BranchesPanel } from '../components/branches-panel';
 import { ItemTypesPanel } from '../components/item-types-panel';
 
 const TABS = [
-  { key: 'company', label: 'Company', icon: Building2 },
-  { key: 'gst', label: 'GST & branches', icon: MapPin },
-  { key: 'units', label: 'Item units', icon: Ruler },
-  { key: 'more', label: 'Users & attendance', icon: Users },
+  { key: 'company', label: 'Company', hi: 'कंपनी', icon: Building2 },
+  { key: 'gst', label: 'GST & branches', hi: 'GST और शाखाएँ', icon: MapPin },
+  { key: 'units', label: 'Item units', hi: 'आइटम की इकाइयाँ', icon: Ruler },
+  { key: 'more', label: 'Users & attendance', hi: 'उपयोगकर्ता और हाज़िरी', icon: Users },
 ];
 
 /**
@@ -26,6 +27,7 @@ const TABS = [
  * permissions with their own APIs.
  */
 export default function SettingsPage() {
+  const hi = useLanguage().language === 'hi';
   const { user } = useAuthUser();
   const { accessRole } = useStockAccess(user);
   const [tab, setTab] = useState('company');
@@ -40,13 +42,13 @@ export default function SettingsPage() {
 
   return (
     <div className={CLASSES.contentWrap}>
-      <PageHeader icon={Settings} title="Settings" subtitle="Your company's name, logo and colour, GST registrations, branches and units." />
+      <PageHeader icon={Settings} title={hi ? 'सेटिंग्स' : 'Settings'} subtitle={hi ? 'कंपनी का नाम, लोगो और रंग, GST पंजीकरण, शाखाएँ और इकाइयाँ।' : "Your company's name, logo and colour, GST registrations, branches and units."} />
 
       <TabTrack role="tablist">
-        {TABS.map(({ key, label, icon: Icon }) => (
+        {TABS.map(({ key, label, hi: labelHi, icon: Icon }) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tabButtonClass(tab === key, TABS.length)}>
             <Icon className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate">{label}</span>
+            <span className="min-w-0 truncate">{hi ? labelHi : label}</span>
           </button>
         ))}
       </TabTrack>
@@ -57,8 +59,8 @@ export default function SettingsPage() {
       {tab === 'more' ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {[
-            { href: '/stock/admin', title: 'Users & roles', text: 'Add staff by email, set their role, divisions and home branch.' },
-            { href: '/stock/attendance?view=settings', title: 'Attendance rules', text: 'Shift timings, weekly off, holidays, selfies and kiosks.' },
+            { href: '/stock/admin', title: hi ? 'उपयोगकर्ता और भूमिकाएँ' : 'Users & roles', text: hi ? 'ईमेल से स्टाफ़ जोड़ें, उनकी भूमिका, डिवीज़न और शाखा तय करें।' : 'Add staff by email, set their role, divisions and home branch.' },
+            { href: '/stock/attendance?view=settings', title: hi ? 'हाज़िरी के नियम' : 'Attendance rules', text: hi ? 'शिफ्ट का समय, साप्ताहिक अवकाश, छुट्टियाँ, सेल्फ़ी और कियोस्क।' : 'Shift timings, weekly off, holidays, selfies and kiosks.' },
           ].map(({ href, title, text }) => (
             <Link key={href} href={href} className={`${CLASSES.card} group block transition-colors hover:border-foreground/30`}>
               <h2 className={`${CLASSES.title} flex items-center justify-between`}>

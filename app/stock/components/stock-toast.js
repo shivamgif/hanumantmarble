@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { plainError } from '@/lib/plain-error.mjs';
 
 const ICONS = {
   success: <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />,
@@ -14,14 +16,15 @@ const MAX_STACK = 4;
 let nextId = 0;
 
 function ToastItem({ toast, onDismiss }) {
+  const { language } = useLanguage();
   const dismiss = useCallback(() => onDismiss(toast.id), [onDismiss, toast.id]);
   // Errors stay until dismissed. Auto-hiding the one message someone has to
-  // act on is how a failed save goes unnoticed.
+  // act on is how a failed save goes unnoticed. So does one with an action.
   useEffect(() => {
-    if (toast.type === 'error') return undefined;
+    if (toast.type === 'error' || toast.action) return undefined;
     const timer = setTimeout(dismiss, 4000);
     return () => clearTimeout(timer);
-  }, [toast.type, dismiss]);
+  }, [toast.type, toast.action, dismiss]);
 
   return (
     <div
@@ -29,7 +32,14 @@ function ToastItem({ toast, onDismiss }) {
       role={toast.type === 'error' ? 'alert' : 'status'}
     >
       <span className="flex h-5 items-center">{ICONS[toast.type] ?? ICONS.success}</span>
-      <p className="flex-1 text-sm font-medium leading-5">{toast.message}</p>
+      <p className="flex-1 text-sm font-medium leading-5">
+        {toast.type === 'error' ? plainError(toast.message, language) : toast.message}
+        {toast.action ? (
+          <button type="button" onClick={() => { dismiss(); toast.action.onClick(); }} className="ml-2 rounded-lg font-semibold text-brand-primary underline-offset-4 hover:underline focus-ring">
+            {toast.action.label}
+          </button>
+        ) : null}
+      </p>
       <button
         type="button"
         onClick={dismiss}
@@ -42,6 +52,7 @@ function ToastItem({ toast, onDismiss }) {
   );
 }
 
+// `action: { label, onClick }` adds one button, for a failure worth retrying.
 // Pass each new message as a fresh `toast` object; they stack, newest at the
 // bottom, and each one leaves on its own.
 export function StockToast({ toast }) {

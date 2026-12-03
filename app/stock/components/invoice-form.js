@@ -11,7 +11,7 @@ import { SelectField } from '@/components/ui/select';
 import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, saleGstRate } from '@/lib/gst-invoice.mjs';
 import { customerFill } from '@/lib/customer-fill.mjs';
 import { useInvoiceText } from './invoice-document';
-import { CustomerPhoneNameFields, FormSectionTitle, InlineNotice, StockDateField, StockFormField, SuggestComboboxField } from './stock-form-fields';
+import { CustomerPhoneNameFields, FormSectionTitle, InlineNotice, StockDateField, StockFormField, SuggestComboboxField, SaveKey } from './stock-form-fields';
 import { DispatchItemRow } from './dispatch-form';
 import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '../lib/stock-utils';
 
@@ -199,6 +199,10 @@ export function InvoiceFormContent({
 }) {
   const [items, charges, locationId, billToStateCode, advanceAmount, customerId] = useWatch({ control: form.control, name: ['items', 'charges', 'locationId', 'billToStateCode', 'advanceAmount', 'customerId'] });
   const chargesFieldArray = useFieldArray({ control: form.control, name: 'charges' });
+  // Phones start with who and what; these fields open on a press, or when one needs fixing.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { errors } = form.formState;
+  const detailsOpen = moreOpen || Boolean(errors.billToStateCode || errors.billToGstin || errors.referredByPhone);
   // Billing address = delivery address (the default): kept in step as the
   // delivery address is typed or picked, so the billing boxes stay hidden.
   const [sameAddress, shipToAddress, shipToPincode] = useWatch({ control: form.control, name: ['sameAddress', 'shipToAddress', 'shipToPincode'] });
@@ -270,18 +274,12 @@ export function InvoiceFormContent({
           <section className={FORM_SECTION_CLASS}>
             <FormSectionTitle icon={FileText} title={t('customerDetails')} description={t('branchHint')} />
             <div className={FORM_GRID_CLASS}>
+              <CustomerPhoneNameFields form={form} phoneLabel={t('phone')} nameLabel={t('customer')} />
               <SelectFormField control={form.control} name="locationId" label={t('branch')} placeholder={t('selectBranch')}>
                 {branches.map((branch) => (
                   <option key={branch.id} value={String(branch.id)}>{branch.name}</option>
                 ))}
               </SelectFormField>
-              <CustomerPhoneNameFields form={form} phoneLabel={t('phone')} nameLabel={t('customer')} />
-              <SelectFormField control={form.control} name="billToStateCode" label={t('billToState')} placeholder="State…">
-                {Object.entries(GST_STATES).map(([code, name]) => (
-                  <option key={code} value={code}>{code} · {name}</option>
-                ))}
-              </SelectFormField>
-              <StockFormField control={form.control} name="billToGstin" label={t('billToGstin')} placeholder="Optional" maxLength={15} />
               {canPickSeller ? (
                 <SuggestComboboxField
                   control={form.control}
@@ -299,14 +297,25 @@ export function InvoiceFormContent({
                   }}
                 />
               ) : null}
-              <SuggestComboboxField
-                control={form.control}
-                name="referredByName"
-                label={t('referredBy')}
-                placeholder={t('referredByPlaceholder')}
-                options={suggestions?.referredByName || []}
-              />
-              <StockFormField control={form.control} name="referredByPhone" label={t('referredByPhone')} placeholder="Optional" type="tel" />
+              <button type="button" onClick={() => setMoreOpen(!detailsOpen)} aria-expanded={detailsOpen} className="text-left text-sm font-semibold text-brand-primary sm:hidden">
+                {t(detailsOpen ? 'fewerDetails' : 'moreDetails')}
+              </button>
+              <div className={detailsOpen ? 'contents' : 'hidden sm:contents'}>
+                <SelectFormField control={form.control} name="billToStateCode" label={t('billToState')} placeholder="State…">
+                  {Object.entries(GST_STATES).map(([code, name]) => (
+                    <option key={code} value={code}>{code} · {name}</option>
+                  ))}
+                </SelectFormField>
+                <StockFormField control={form.control} name="billToGstin" label={t('billToGstin')} placeholder="Optional" maxLength={15} />
+                <SuggestComboboxField
+                  control={form.control}
+                  name="referredByName"
+                  label={t('referredBy')}
+                  placeholder={t('referredByPlaceholder')}
+                  options={suggestions?.referredByName || []}
+                />
+                <StockFormField control={form.control} name="referredByPhone" label={t('referredByPhone')} placeholder="Optional" type="tel" />
+              </div>
             </div>
           </section>
 
@@ -456,7 +465,7 @@ export function InvoiceFormContent({
           <button type="submit" disabled={submitting} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>
             <Send className="h-4 w-4" />
             {submitting ? t('submitting') : submitLabel || t('submitEstimate')}
-            <kbd aria-hidden="true" className="hidden rounded-lg bg-white/20 px-2 font-sans text-[11px] font-medium sm:inline">Ctrl ↵</kbd>
+            <SaveKey />
           </button>
         </div>
       </form>

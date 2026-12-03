@@ -12,7 +12,8 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { formatRupees, invoiceStatus, useInvoiceText } from '../../components/invoice-form';
 import { PageHeader } from '../../components/page-header';
 import { STATUS_TONE } from '../../components/credit-notes';
-import { CLASSES, ERROR_BOX_CLASS, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib/stock-utils';
+import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib/stock-utils';
+import { ErrorBox } from '../../components/error-box';
 
 const shortDate = (iso) => (iso ? iso.split('-').reverse().join('-') : '');
 
@@ -45,7 +46,7 @@ export default function CustomerPage() {
       .catch((err) => setError(err.message));
   }, [id]);
 
-  if (error) return <div className={CLASSES.contentWrap}><p role="alert" className={ERROR_BOX_CLASS}>{error}</p></div>;
+  if (error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
   if (!data) return <PageSkeleton />;
   const { customer, invoices, dispatches, items } = data;
   const phone = phoneKey(customer.phone);

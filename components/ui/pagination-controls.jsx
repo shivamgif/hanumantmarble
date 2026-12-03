@@ -1,4 +1,5 @@
 import { SelectField } from '@/components/ui/select';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 export default function PaginationControls({
   page,
@@ -10,13 +11,14 @@ export default function PaginationControls({
   pageSizeOptions = [10, 25, 50, 100],
   labels,
 }) {
+  const { language } = useLanguage();
   const copy = {
     showing: labels?.showing || 'Showing',
     of: labels?.of || 'of',
     previous: labels?.previous || 'Previous',
     next: labels?.next || 'Next',
     page: labels?.page || 'Page',
-    rowsPerPage: labels?.rowsPerPage || 'Rows per page:',
+    rowsPerPage: labels?.rowsPerPage || (language === 'hi' ? 'प्रति पेज:' : 'Rows per page:'),
   };
 
   if (total <= 0) {

@@ -5,22 +5,19 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuthUser } from '@/lib/auth-client';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { useFieldArray, useForm, useWatch } from 'react-hook-form';
-import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { useStockFormStore } from '@/lib/stores/stock-form-store';
-import { createArrivalItemRow, createBagArrivalItemRow, createDispatchItemRow, createInitialArrivalDraft, createInitialBagArrivalDraft, createInitialDispatchDraft, formatLineVolume, formatShipmentVolume, toNumber, trimText, parseSizeLabelDimensions, tabButtonClass, CLASSES, ERROR_BOX_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '@/app/stock/lib/stock-utils';
+import { useForm } from 'react-hook-form';
+import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '@/app/stock/lib/stock-utils';
 import { PageHeader } from '@/app/stock/components/page-header';
-import { ArrivalFormContent, BagArrivalFormContent } from '@/app/stock/components/arrival-form';
-import { DispatchFormContent } from '@/app/stock/components/dispatch-form';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { ErrorBox } from '@/app/stock/components/error-box';
 import EntryPreviewSheet, { PreviewKeyValueGrid } from '@/components/ui/entry-preview-sheet';
 import { DEFAULT_PAGE_SIZE, paginateRows } from '@/lib/pagination';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { usePageSize } from '@/hooks/usePageSize';
 import { validateStockPassword } from '@/lib/password-policy';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { plainError } from '@/lib/plain-error.mjs';
 import { Badge } from '@/components/ui/badge';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
@@ -35,14 +32,13 @@ import {
   UsersRound,
   Activity,
   ArrowLeft,
-  FileText,
+  RefreshCw,
   ShieldCheck,
   AlertCircle,
   Package,
   X,
   Clock,
   Pencil,
-  Building2,
   Truck,
   Copy
 } from 'lucide-react';
@@ -55,24 +51,9 @@ import { DuplicateItemsWidget, FreightTripsWidget } from '@/app/stock/analytics/
 // date-ranged at all, so this does not narrow them.
 const REVIEW_MONTHS = 6;
 
-function formatDateTime(value) {
-  if (!value) {
-    return '—';
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '—';
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-}
+const formatDateTime = (value) => (value
+  ? `${formatDate(value)}, ${new Date(value).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
+  : '—');
 
 
 const FORM_LABEL_CLASS = 'block text-xs font-medium tracking-[0.08em] text-foreground/75';
@@ -125,10 +106,17 @@ function getStatusVariant(status) {
 }
 
 // What a change request is about, in words: a stock count says how many items differ.
+const SOURCE_VIEWS = { inbound_shipment: 'purchases', outbound_shipment: 'dispatches' };
+const SOURCE_NAMES = { inbound_shipment: 'Purchase', outbound_shipment: 'Dispatch' };
+/** The purchase or dispatch a correction request is about. */
+const correctionHref = (row) => (SOURCE_VIEWS[row.source_entity_type]
+  ? `/stock?view=${SOURCE_VIEWS[row.source_entity_type]}&entityType=${row.source_entity_type}&entityId=${row.source_entity_id}`
+  : null);
+
 const requestSource = (row) => {
   const lines = row?.requested_changes?.lines;
   if (lines) return `Stock count · ${lines.length} item${lines.length === 1 ? '' : 's'}`;
-  return `${String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
+  return `${SOURCE_NAMES[row?.source_entity_type] || String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
 };
 
 export default function AdminDashboard() {
@@ -140,39 +128,9 @@ export default function AdminDashboard() {
   // stock.analytics, so their tab labels come from there too rather than being
   // translated a second time under stock.admin and left to drift.
   const ta = (key) => getTranslation(`stock.analytics.${key}`, language);
-  const tc = {
-    inventoryHub: td('inventoryHub'), stockLedger: td('stockLedger'), dispatches: td('dispatches'),
-    purchases: td('purchases'), filter: td('filter'), sort: td('sort'), search: td('search'),
-    submitting: td('submitting'), date: td('date'), invoiceDate: td('invoiceDate'),
-    transporter: td('transporter'), amountInInr: td('amountInInr'), invoicePhoto: td('invoicePhoto'),
-    invoicePhotoHint: td('invoicePhotoHint'), transporterBillPhoto: td('transporterBillPhoto'),
-    transporterBillHint: td('transporterBillHint'), originCity: td('originCity'),
-    destinationWarehouse: td('destinationWarehouse'), purchaseBasics: td('purchaseBasics'),
-    purchaseBasicsDesc: td('purchaseBasicsDesc'), transportInvoice: td('transportInvoice'),
-    itemLabel: td('itemLabel'), autofilledCatalog: td('autofilledCatalog'), newTileEntry: td('newTileEntry'),
-    typeTileName: td('typeTileName'), wholeBox: td('wholeBox'), brokenTiles: td('brokenTiles'),
-    orderedSqm: td('orderedSqm'), wholeSqm: td('wholeSqm'), brokenSqm: td('brokenSqm'),
-    catalogIntelligence: td('catalogIntelligence'), technicalEntry: td('technicalEntry'),
-    brand: td('brand'), division: td('division'), finish: td('finish'), quality: td('quality'),
-    width: td('width'), length: td('length'), mm: td('mm'), thickness: td('thickness'),
-    description: td('description'), ordered: td('ordered'), piecesPerBox: td('piecesPerBox'),
-    hsn: td('hsn'), handlingCost: td('handlingCost'), fuelCost: td('fuelCost'), gst: td('gst'),
-    weightKg: td('weightKg'), assets: td('assets'), submitPurchase: td('submitPurchase'),
-    submitDispatch: td('submitDispatch'), replaceFile: td('replaceFile'), chooseFile: td('chooseFile'),
-    attachHint: td('attachHint'), formSection: td('formSection'), controlLabel: td('controlLabel'), costsAndFreight: td('costsAndFreight'),
-    dispatchBasics: td('dispatchBasics'), dispatchBasicsDesc: td('dispatchBasicsDesc'),
-    transportAndVehicle: td('transportAndVehicle'), shipments: td('shipments'),
-    retWhole: td('retWhole'), retBrok: td('retBrok'), customerPhone: td('customerPhone'),
-    salesInvoicePhoto: td('salesInvoicePhoto'), salesInvoiceHint: td('salesInvoiceHint'),
-    gatepassPhoto: td('gatepassPhoto'), gatepassHint: td('gatepassHint'), status: td('status'),
-    approval: td('approval'), driver: td('driver'), paymentStatus: td('paymentStatus'),
-    totalWhole: td('totalWhole'), totalBroken: td('totalBroken'), noPreview: td('noPreview'),
-    visualVerificationHub: td('visualVerificationHub'), intelligenceCase: td('intelligenceCase'),
-    linkedDocuments: td('linkedDocuments'), itemDetails: td('itemDetails'), sku: td('sku'),
-    logNewPurchase: td('logNewPurchase'), logNewDispatch: td('logNewDispatch'),
-    purchaseSheetDesc: td('purchaseSheetDesc'), insufficientNewPurchase: td('insufficientNewPurchase'),
-    qtyBags: td('qtyBags'), returnQtyBags: td('returnQtyBags'), weightPerBag: td('weightPerBag'),
-  };
+  // The Stock page has the entry forms; Edit opens them there.
+  const router = useRouter();
+  const editEntry = (view, row) => router.push(`/stock?view=${view}&edit=${row.id}`);
   const { user } = useAuthUser();
   const [data, setData] = useState(null);
   const viewerRole = data?.viewerRole || user?.role;
@@ -185,7 +143,7 @@ export default function AdminDashboard() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
   const [showUserForm, setShowUserForm] = useState(false);
-  const [mobileSection, setMobileSection] = useState('approvals');
+  const [mobileSection, setMobileSection] = useState(searchParams.get('focus') === 'change-requests' ? 'changes' : 'approvals');
   const [showPrimaryPassword, setShowPrimaryPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -253,45 +211,8 @@ export default function AdminDashboard() {
   });
 
   const [resetPasswordModal, setResetPasswordModal] = useState({ open: false, email: '', newPassword: '', confirm: '', loading: false, error: null, success: false });
-  const [confirmModal, setConfirmModal] = useState({ open: false, title: '', message: '', confirmText: 'Confirm', confirmVariant: 'emerald', onConfirm: () => {} });
-  const [editingArrivalId, setEditingArrivalId] = useState(null);
-  const [editingBagArrivalId, setEditingBagArrivalId] = useState(null);
-  const [editingDispatchId, setEditingDispatchId] = useState(null);
-  const [arrivalNotice, setArrivalNotice] = useState(null);
-  const [dispatchNotice, setDispatchNotice] = useState(null);
-  const [arrivalSubmitting, setArrivalSubmitting] = useState(false);
-  const [dispatchSubmitting, setDispatchSubmitting] = useState(false);
   const [suggestions, setSuggestions] = useState({});
-
-  const arrivalSheetOpen = useStockFormStore((state) => state.arrivalSheetOpen);
-  const dispatchSheetOpen = useStockFormStore((state) => state.dispatchSheetOpen);
-  const setArrivalSheetOpen = useStockFormStore((state) => state.setArrivalSheetOpen);
-  const setDispatchSheetOpen = useStockFormStore((state) => state.setDispatchSheetOpen);
-  const arrivalAttachments = useStockFormStore((state) => state.arrivalAttachments);
-  const dispatchAttachments = useStockFormStore((state) => state.dispatchAttachments);
-  const setArrivalAttachment = useStockFormStore((state) => state.setArrivalAttachment);
-  const setDispatchAttachment = useStockFormStore((state) => state.setDispatchAttachment);
-  const resetArrivalAttachments = useStockFormStore((state) => state.resetArrivalAttachments);
-  const resetDispatchAttachments = useStockFormStore((state) => state.resetDispatchAttachments);
-
-  const arrivalForm = useForm({
-    resolver: lazyZodResolver('arrivalFormSchema'),
-    defaultValues: createInitialArrivalDraft(),
-  });
-  const bagArrivalForm = useForm({
-    resolver: lazyZodResolver('bagArrivalFormSchema'),
-    defaultValues: createInitialBagArrivalDraft(),
-  });
-  const bagArrivalItemsFieldArray = useFieldArray({ control: bagArrivalForm.control, name: 'items' });
-  const [bagArrivalNotice, setBagArrivalNotice] = useState(null);
-  const [bagArrivalSubmitting, setBagArrivalSubmitting] = useState(false);
-  const dispatchForm = useForm({
-    resolver: lazyZodResolver('dispatchFormSchema'),
-    defaultValues: createInitialDispatchDraft(),
-  });
-  const arrivalItemsFieldArray = useFieldArray({ control: arrivalForm.control, name: 'items' });
-  const dispatchItemsFieldArray = useFieldArray({ control: dispatchForm.control, name: 'items' });
-  const arrivalItems = useWatch({ control: arrivalForm.control, name: 'items' }) || [];
+  const [confirmModal, setConfirmModal] = useState({ open: false, title: '', message: '', confirmText: 'Confirm', confirmVariant: 'emerald', onConfirm: () => {} });
 
   async function handleResetPassword() {
     const { email, newPassword, confirm } = resetPasswordModal;
@@ -394,10 +315,6 @@ export default function AdminDashboard() {
     setConfirmModal({ open: true, title: isSuspending ? 'Suspend Access' : 'Restore Access', message: isSuspending ? `Revoke system access for ${user.full_name || user.email}?` : `Grant system access to ${user.full_name || user.email}?`, confirmText: isSuspending ? 'Suspend' : 'Restore', confirmVariant: isSuspending ? 'amber' : 'emerald', onConfirm: () => isSuspending ? handleRejectUser(user) : handleApproveUser(user) });
   }
 
-  function promptDeleteUser(user) {
-    setConfirmModal({ open: true, title: 'Remove User', message: `Are you sure you want to permanently remove ${user.full_name || user.email}?`, confirmText: 'Remove', confirmVariant: 'rose', onConfirm: () => handleDeleteUser(user.id) });
-  }
-
   async function handleShipmentAction(type, id, action, notes = null, additionalData = {}) {
     setActionLoading(`${type}-${id}-${action}`);
     setActionNotice(null);
@@ -422,7 +339,7 @@ export default function AdminDashboard() {
         if (json?.idempotent) {
           setActionNotice({ type: 'success', message: 'Already approved; no duplicate stock movement applied' });
         } else {
-          setActionNotice({ type: 'success', message: 'Shipment approved successfully.' });
+          setActionNotice({ type: 'success', message: type === 'change-requests' ? 'Request closed.' : 'Approved. Stock is updated.' });
         }
       } else if (action === 'delete') {
         setActionNotice({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
@@ -463,365 +380,6 @@ export default function AdminDashboard() {
 
   function closePreview() {
     setPreviewState((current) => ({ ...current, open: false }));
-  }
-
-  async function handleEditArrival(row) {
-    setArrivalNotice({ type: 'info', message: 'Loading purchase details…' });
-    setArrivalSheetOpen(true);
-    setEditingArrivalId(row.id);
-    try {
-      const response = await fetch(`/api/stock/inbound-shipments/${row.id}`);
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to load purchase details');
-      const s = json.shipment;
-      const items = json.items || [];
-      const isBagPurchase = items.some((i) => i.unit_of_measure === 'bag');
-      if (isBagPurchase) {
-        setArrivalSheetOpen(false);
-        setEditingArrivalId(null);
-        setArrivalNotice(null);
-        setEditingBagArrivalId(row.id);
-        return;
-      }
-      arrivalForm.reset({
-        shipmentNumber: s.shipment_number || '',
-        supplierName: s.supplier_name || '',
-        truckLicensePlate: s.truck_license_plate || s.truck_license_plate_snapshot || '',
-        driverName: s.driver_name || s.driver_name_snapshot || '',
-        invoiceNumber: s.invoice_number || '',
-        invoiceDate: s.invoice_date ? s.invoice_date.split('T')[0] : '',
-        originCity: s.origin_city || '',
-        destinationWarehouseName: s.destination_warehouse_name || '',
-        paymentStatus: s.payment_status || 'unpaid',
-        paidAmount: s.paid_amount ?? '',
-        paymentDate: s.payment_date ? s.payment_date.split('T')[0] : '',
-        paymentReference: s.payment_reference || '',
-        paymentMode: s.payment_mode || '',
-        transporterName: s.transporter_name || '',
-        transporterUnknown: !(s.transporter_name || s.truck_license_plate || s.driver_name),
-        // Freight lives on the truck trip; the shipment's own columns are 0.
-        tripId: s.trip_id ? String(s.trip_id) : '',
-        transportCost: s.trip_delivery_cost ?? s.delivery_cost ?? '',
-        laborCost: s.trip_unloading_labour_cost ?? s.unloading_labour_cost ?? '',
-        handlingCostPercent: s.handling_cost_percent != null ? String(s.handling_cost_percent) : '1.0',
-        fuelCostPercent: s.fuel_cost_percent != null ? String(s.fuel_cost_percent) : '5.0',
-        gstPercent: s.gst_percent != null ? String(s.gst_percent) : '18.0',
-        freightWeightKg: s.freight_weight_kg != null ? String(s.freight_weight_kg) : '',
-        discountAmount: s.discount_amount != null && Number(s.discount_amount) !== 0 ? String(s.discount_amount) : '',
-        notes: s.notes || '',
-        items: items.length > 0 ? items.map((item) => {
-          const parsedDims = parseSizeLabelDimensions(item.size_label);
-          return ({
-          itemId: String(item.item_id),
-          itemName: item.item_name || '',
-          brandName: item.brand_name || '',
-          divisionName: item.division_name || '',
-          finish: item.finish || '',
-          grade: item.grade || '',
-          sizeLabel: item.size_label || '',
-          sizeWidthMm: item.size_width_mm != null ? String(item.size_width_mm) : (parsedDims?.widthMm != null ? String(parsedDims.widthMm) : ''),
-          sizeLengthMm: item.size_length_mm != null ? String(item.size_length_mm) : (parsedDims?.lengthMm != null ? String(parsedDims.lengthMm) : ''),
-          sizeUnit: item.size_unit || 'mm',
-          hsnCode: item.hsn_code || '',
-          thicknessMm: item.thickness_mm != null ? String(item.thickness_mm) : '',
-          piecesPerBox: item.pieces_per_box != null ? String(item.pieces_per_box) : '',
-          reorderLevel: '',
-          description: item.description || '',
-          orderedBoxes: item.ordered_qty != null ? String(item.ordered_qty) : '',
-          wholeQty: String(item.received_whole_qty ?? 0),
-          brokenQty: String(item.received_broken_qty ?? 0),
-          costPerSqm: item.cost_per_sqm != null ? String(item.cost_per_sqm) : '',
-          qtySqm: item.qty_sqm != null ? String(item.qty_sqm) : '',
-          discountAmount: item.discount_amount != null && Number(item.discount_amount) !== 0 ? String(item.discount_amount) : '',
-          notes: item.notes || '',
-        });}) : [createArrivalItemRow()],
-      });
-      setArrivalNotice(null);
-    } catch (err) {
-      setArrivalNotice({ type: 'error', message: err.message });
-    }
-  }
-
-  useEffect(() => {
-    if (!editingBagArrivalId) return;
-    setArrivalSheetOpen(false);
-    setBagArrivalNotice({ type: 'info', message: 'Loading purchase details…' });
-    fetch(`/api/stock/inbound-shipments/${editingBagArrivalId}`)
-      .then((r) => r.json())
-      .then((json) => {
-        const s = json.shipment;
-        const items = json.items || [];
-        bagArrivalForm.reset({
-          supplierName: s.supplier_name || '',
-          truckLicensePlate: s.truck_license_plate || s.truck_license_plate_snapshot || '',
-          driverName: s.driver_name || s.driver_name_snapshot || '',
-          invoiceNumber: s.invoice_number || '',
-          invoiceDate: s.invoice_date ? s.invoice_date.split('T')[0] : '',
-          originCity: s.origin_city || '',
-          destinationWarehouseName: s.destination_warehouse_name || '',
-          paymentStatus: s.payment_status || 'unpaid',
-          paidAmount: s.paid_amount ?? '',
-          paymentDate: s.payment_date ? s.payment_date.split('T')[0] : '',
-          paymentReference: s.payment_reference || '',
-          paymentMode: s.payment_mode || '',
-          transporterName: s.transporter_name || '',
-          transporterUnknown: !(s.transporter_name || s.truck_license_plate || s.driver_name),
-          // Freight lives on the truck trip; the shipment's own columns are 0.
-          tripId: s.trip_id ? String(s.trip_id) : '',
-          transportCost: s.trip_delivery_cost ?? s.delivery_cost ?? '',
-          laborCost: s.trip_unloading_labour_cost ?? s.unloading_labour_cost ?? '',
-          handlingCostPercent: s.handling_cost_percent != null ? String(s.handling_cost_percent) : '1.0',
-          fuelCostPercent: s.fuel_cost_percent != null ? String(s.fuel_cost_percent) : '5.0',
-          gstPercent: s.gst_percent != null ? String(s.gst_percent) : '18.0',
-          freightWeightKg: s.freight_weight_kg != null ? String(s.freight_weight_kg) : '',
-          discountAmount: s.discount_amount != null && Number(s.discount_amount) !== 0 ? String(s.discount_amount) : '',
-          notes: s.notes || '',
-          items: items.length > 0 ? items.map((item) => ({
-            itemCategory: 'bag',
-            itemId: String(item.item_id),
-            itemName: item.item_name || '',
-            brandName: item.brand_name || '',
-            typeName: item.type_name || '',
-            qtyBags: item.ordered_qty != null ? String(item.ordered_qty) : '',
-            weightPerUnitKg: item.weight_per_unit_kg != null ? String(item.weight_per_unit_kg) : '',
-            ratePerBag: item.cost_per_bag != null ? String(item.cost_per_bag) : '',
-            hsnCode: item.hsn_code || '',
-            description: item.description || '',
-            discountAmount: item.discount_amount != null && Number(item.discount_amount) !== 0 ? String(item.discount_amount) : '',
-            notes: item.notes || '',
-          })) : [createBagArrivalItemRow()],
-        });
-        setBagArrivalNotice(null);
-      })
-      .catch((err) => setBagArrivalNotice({ type: 'error', message: err.message }));
-  }, [editingBagArrivalId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function handleBagArrivalSubmit(values) {
-    if (!editingBagArrivalId) return;
-    setBagArrivalSubmitting(true);
-    try {
-      const items = (values.items || []).map((item) => ({
-        itemId: item.itemId ? Number(item.itemId) : undefined,
-        itemCategory: 'bag',
-        qtyBags: toNumber(item.qtyBags),
-        weightPerUnitKg: item.weightPerUnitKg === '' ? null : toNumber(item.weightPerUnitKg),
-        ratePerBag: toNumber(item.ratePerBag),
-        itemName: trimText(item.itemName),
-        brandName: trimText(item.brandName),
-        typeName: trimText(item.typeName),
-        hsnCode: trimText(item.hsnCode),
-        description: trimText(item.description),
-        notes: trimText(item.notes),
-        discountAmount: toNumber(item.discountAmount),
-      })).filter((item) => item.itemId || item.qtyBags > 0);
-      const payload = {
-        ...values,
-        items,
-        action: 'update',
-        transportCost: values.transportCost === '' ? 0 : toNumber(values.transportCost),
-        laborCost: values.laborCost === '' ? 0 : toNumber(values.laborCost),
-        handlingCostPercent: values.handlingCostPercent === '' ? 1.0 : toNumber(values.handlingCostPercent),
-        fuelCostPercent: values.fuelCostPercent === '' ? 5.0 : toNumber(values.fuelCostPercent),
-        gstPercent: values.gstPercent === '' ? 18.0 : toNumber(values.gstPercent),
-        freightWeightKg: values.freightWeightKg === '' ? null : toNumber(values.freightWeightKg),
-        discountAmount: values.discountAmount === '' ? 0 : toNumber(values.discountAmount),
-      };
-      const response = await fetch(`/api/stock/inbound-shipments/${editingBagArrivalId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to update bag purchase');
-      setBagArrivalNotice({ type: 'success', message: 'Bag purchase updated.' });
-      bagArrivalForm.reset(createInitialBagArrivalDraft());
-      setTimeout(() => setEditingBagArrivalId(null), 1200);
-    } catch (err) {
-      setBagArrivalNotice({ type: 'error', message: err.message });
-    } finally {
-      setBagArrivalSubmitting(false);
-    }
-  }
-
-  async function handleArrivalSubmit(values) {
-    if (!editingArrivalId) return;
-    setArrivalSubmitting(true);
-    try {
-      const items = (values.items || [])
-        .map((item) => ({
-          itemId: item.itemId ? Number(item.itemId) : undefined,
-          itemName: trimText(item.itemName),
-          brandName: trimText(item.brandName),
-          sizeLabel: trimText(item.sizeLabel),
-          hsnCode: trimText(item.hsnCode),
-          wholeQty: toNumber(item.wholeQty),
-          brokenQty: toNumber(item.brokenQty),
-          orderedBoxes: item.orderedBoxes || undefined,
-          costPerSqm: item.costPerSqm ?? undefined,
-          discountAmount: toNumber(item.discountAmount),
-          notes: trimText(item.notes),
-        }))
-        .filter((item) => item.itemId || item.wholeQty > 0 || item.brokenQty > 0);
-
-      const response = await fetch(`/api/stock/inbound-shipments/${editingArrivalId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'update',
-          shipmentNumber: trimText(values.shipmentNumber) || undefined,
-          supplierName: trimText(values.supplierName) || undefined,
-          truckLicensePlate: trimText(values.truckLicensePlate) || undefined,
-          driverName: trimText(values.driverName) || undefined,
-          invoiceNumber: trimText(values.invoiceNumber) || undefined,
-          invoiceDate: values.invoiceDate || undefined,
-          originCity: trimText(values.originCity) || undefined,
-          destinationWarehouseName: trimText(values.destinationWarehouseName) || undefined,
-          paymentStatus: trimText(values.paymentStatus) || 'unpaid',
-          paidAmount: values.paidAmount === '' ? undefined : toNumber(values.paidAmount),
-          paymentDate: values.paymentDate || undefined,
-          paymentReference: trimText(values.paymentReference) || undefined,
-          paymentMode: trimText(values.paymentMode) || undefined,
-          transporterName: trimText(values.transporterName) || undefined,
-          // Always sent, null included: null means "a delivery of its own",
-          // while a missing key would keep the purchase on its current trip.
-          tripId: values.tripId || null,
-          // The operator's answer, which the server needs before it will start
-          // a second trip for a lorry already charged that day.
-          tripChoice: values.tripChoice || undefined,
-          deliveryCost: toNumber(values.transportCost),
-          unloadingLabourCost: toNumber(values.laborCost),
-          handlingCostPercent: values.handlingCostPercent === '' ? undefined : toNumber(values.handlingCostPercent),
-          fuelCostPercent: values.fuelCostPercent === '' ? undefined : toNumber(values.fuelCostPercent),
-          gstPercent: values.gstPercent === '' ? undefined : toNumber(values.gstPercent),
-          freightWeightKg: values.freightWeightKg === '' ? undefined : toNumber(values.freightWeightKg),
-          discountAmount: values.discountAmount === '' ? 0 : toNumber(values.discountAmount),
-          notes: trimText(values.notes) || undefined,
-          items,
-        }),
-      });
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to update purchase');
-      arrivalForm.reset(createInitialArrivalDraft());
-      resetArrivalAttachments();
-      setArrivalSheetOpen(false);
-      setEditingArrivalId(null);
-      setActionNotice({ type: 'success', message: `Purchase ${json.shipment?.shipment_number || ''} updated.` });
-      await refreshDashboard();
-    } catch (err) {
-      setArrivalNotice({ type: 'error', message: err.message });
-    } finally {
-      setArrivalSubmitting(false);
-    }
-  }
-
-  async function handleEditDispatch(row) {
-    setDispatchNotice({ type: 'info', message: 'Loading dispatch details…' });
-    setDispatchSheetOpen(true);
-    setEditingDispatchId(row.id);
-    try {
-      const response = await fetch(`/api/stock/outbound-shipments/${row.id}`);
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to load dispatch details');
-      const shipment = json.shipment;
-      const items = json.items || [];
-      dispatchForm.reset({
-        customerName: shipment.customer_name || '',
-        customerPhoneNumber: shipment.customer_phone_number || '',
-        truckLicensePlate: shipment.truck_license_plate_snapshot || shipment.truck_number_snapshot || '',
-        driverName: shipment.driver_name_snapshot || '',
-        invoiceNumber: shipment.invoice_number || '',
-        salespersonName: shipment.salesperson_name || '',
-        salespersonUserId: shipment.salesperson_user_id != null ? String(shipment.salesperson_user_id) : '',
-        dispatchDate: (shipment.dispatch_date || shipment.created_at) ? (() => {
-          const d = new Date(shipment.dispatch_date || shipment.created_at);
-          const pad = (n) => String(n).padStart(2, '0');
-          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        })() : '',
-        transportCost: shipment.transport_cost ?? '',
-        laborCost: shipment.loading_labour_cost ?? '',
-        notes: shipment.notes || '',
-        items: items.map((item) => {
-          const isBag = item.unit_of_measure === 'bag';
-          return {
-            itemId: String(item.item_id),
-            itemLabel: item.sku ? `${item.sku} - ${item.item_name}` : (item.item_name || ''),
-            itemCategory: isBag ? 'bag' : 'tile',
-            loadedWholeQty: isBag ? '' : String(item.loaded_whole_qty ?? 0),
-            qtyBags: isBag ? String(item.loaded_whole_qty ?? 0) : '',
-            sellUnit: isBag ? 'bag' : (item.sell_unit || 'box'),
-            ratePerUnit: item.rate_per_unit != null
-              ? String(item.rate_per_unit)
-              : (item.rate_per_box != null ? String(item.rate_per_box) : (item.rate_per_bag != null ? String(item.rate_per_bag) : '')),
-            returnWholeQty: isBag ? '' : (item.returned_whole_qty != null ? String(item.returned_whole_qty) : ''),
-            returnBrokenQty: isBag ? '' : (item.returned_broken_qty != null ? String(item.returned_broken_qty) : ''),
-            returnQtyBags: isBag ? (item.returned_whole_qty != null ? String(item.returned_whole_qty) : '') : '',
-            notes: item.notes || '',
-          };
-        }),
-      });
-      setDispatchNotice(null);
-    } catch (err) {
-      setDispatchNotice({ type: 'error', message: err.message });
-    }
-  }
-
-  async function handleDispatchSubmit(values) {
-    if (!editingDispatchId) return;
-    setDispatchSubmitting(true);
-    try {
-      const items = (values.items || [])
-        .map((item) => {
-          const isBag = item.itemCategory === 'bag';
-          return {
-            itemId: Number(item.itemId),
-            itemCategory: item.itemCategory || 'tile',
-            loadedWholeQty: isBag ? toNumber(item.qtyBags) : (item.fromBroken ? 0 : toNumber(item.loadedWholeQty)),
-            loadedBrokenQty: isBag ? 0 : (item.fromBroken ? toNumber(item.loadedBrokenQty) : 0),
-            fromBroken: Boolean(item.fromBroken),
-            sellUnit: isBag ? 'bag' : (item.sellUnit || 'box'),
-            ratePerUnit: item.ratePerUnit == null || item.ratePerUnit === '' ? null : toNumber(item.ratePerUnit),
-            returnWholeQty: isBag
-              ? (item.returnQtyBags === '' ? null : toNumber(item.returnQtyBags))
-              : (item.returnWholeQty === '' ? null : toNumber(item.returnWholeQty)),
-            returnBrokenQty: isBag ? 0 : (item.returnBrokenQty === '' ? null : toNumber(item.returnBrokenQty)),
-            notes: trimText(item.notes),
-          };
-        })
-        .filter((item) => item.itemId);
-
-      const response = await fetch(`/api/stock/outbound-shipments/${editingDispatchId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'update',
-          customerName: trimText(values.customerName) || undefined,
-          customerId: values.customerId || undefined,
-          customerPhoneNumber: trimText(values.customerPhoneNumber) || undefined,
-          truckLicensePlate: trimText(values.truckLicensePlate) || undefined,
-          driverName: trimText(values.driverName) || undefined,
-          invoiceNumber: trimText(values.invoiceNumber) || undefined,
-          salespersonName: trimText(values.salespersonName) || undefined,
-          salespersonUserId: values.salespersonUserId ? Number(values.salespersonUserId) : undefined,
-          dispatchDate: values.dispatchDate || undefined,
-          transportCost: toNumber(values.transportCost),
-          loadingLabourCost: toNumber(values.laborCost),
-          notes: trimText(values.notes) || undefined,
-          items,
-        }),
-      });
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to update dispatch');
-      dispatchForm.reset(createInitialDispatchDraft());
-      resetDispatchAttachments();
-      setDispatchSheetOpen(false);
-      setEditingDispatchId(null);
-      setActionNotice({ type: 'success', message: `Dispatch ${json.shipment?.shipment_number || ''} updated.` });
-      await refreshDashboard();
-    } catch (err) {
-      setDispatchNotice({ type: 'error', message: err.message });
-    } finally {
-      setDispatchSubmitting(false);
-    }
   }
 
   async function openShipmentPreview(kind, row) {
@@ -987,7 +545,7 @@ export default function AdminDashboard() {
       loading: false,
       kind: 'change-request',
       title: row.request_number || `Change Request #${row.id}`,
-      description: 'Change request details and lifecycle context',
+      description: row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
       record: row,
       items: [],
       documents: [],
@@ -1047,25 +605,6 @@ export default function AdminDashboard() {
       setActionLoading(null);
     }
   });
-
-  async function handleDeleteUser(id) {
-    setActionLoading(`user-${id}-delete`);
-    setError(null);
-
-    try {
-      const response = await fetch(`/api/stock/users?id=${id}`, { method: 'DELETE' });
-      const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Failed to remove user');
-      }
-
-      await refreshDashboard();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setActionLoading(null);
-    }
-  }
 
   const arrivalPagination = paginateRows(data?.pendingArrivals || [], arrivalPage, pageSize);
   const dispatchPagination = paginateRows(data?.pendingDispatches || [], dispatchPage, pageSize);
@@ -1179,7 +718,7 @@ export default function AdminDashboard() {
       </div>
     );
   }
-  if (!data && error) return <div className={CLASSES.contentWrap}><div role="alert" className={ERROR_BOX_CLASS}>{error}</div></div>;
+  if (!data && error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
   if (!data) return <PageSkeleton />;
 
   const adminTabs = [
@@ -1193,16 +732,13 @@ export default function AdminDashboard() {
       { id: 'freight', label: ta('tabFreight'), icon: Truck },
       { id: 'duplicates', label: ta('tabDuplicates'), icon: Copy },
     ] : []),
-    // Branches are company setup, not user admin — its own tab rather
-    // than buried in the users section.
-    ...(canManageUsers ? [{ id: 'branches', label: language === 'hi' ? 'शाखाएँ' : 'Branches', icon: Building2 }] : []),
   ];
 
   return (
     <div className={`${CLASSES.contentWrap} overflow-x-hidden`}>
       <PageHeader
         icon={UsersRound}
-        crumbs={[{ label: language === 'hi' ? 'डैशबोर्ड' : 'Dashboard', href: '/stock' }, { label: t('adminTitle') }]}
+        crumbs={[{ label: language === 'hi' ? 'स्टॉक' : 'Stock', href: '/stock' }, { label: t('adminTitle') }]}
         title={t('adminTitle')}
         actions={(
           <>
@@ -1210,14 +746,13 @@ export default function AdminDashboard() {
               type="button"
               onClick={() => setShowInsights(!showInsights)}
               className={`${PILL_BUTTON_CLASS} ${showInsights ? '!text-brand-primary' : ''}`}
-              title={t('toggleInsights')}
-              aria-label={t('toggleInsights')}
               aria-pressed={showInsights}
             >
               <Activity />
+              {t('toggleInsights')}
             </button>
             <button type="button" onClick={() => refreshDashboard()} className={PILL_BUTTON_CLASS}>
-              <FileText />
+              <RefreshCw />
               {t('syncLogs')}
             </button>
           </>
@@ -1231,14 +766,10 @@ export default function AdminDashboard() {
             : 'border-border bg-muted text-red-700'
             }`}
         >
-          {actionNotice.message}
+          {actionNotice.type === 'error' ? plainError(actionNotice.message, language) : actionNotice.message}
         </div>
       ) : null}
-      {error && (
-        <div className="rounded-lg border border-border bg-muted px-4 py-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error ? <ErrorBox error={error} /> : null}
 
       {/* Same strip as every other page (see TabTrack). */}
       <TabTrack>
@@ -1282,9 +813,9 @@ export default function AdminDashboard() {
                   <thead className="sticky top-0 z-20 bg-muted">
                     <tr className="border-b border-border">
                       <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('date')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Shipment & Maintainer</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Supplier & Transport</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Quantities</th>
+                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('purchases')}</th>
+                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('supplier')}</th>
+                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('quantities')}</th>
                       <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                     </tr>
                   </thead>
@@ -1322,7 +853,7 @@ export default function AdminDashboard() {
                               type="button"
                               onClick={(event) => {
                                 event.stopPropagation();
-                                handleEditArrival(item);
+                                editEntry('purchases', item);
                               }}
                               className="p-2 rounded-lg bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
                               title="Edit"
@@ -1389,7 +920,7 @@ export default function AdminDashboard() {
                         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.maintainer_name || '-'}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-xs font-medium text-slate-400 mb-1">Quantities</p>
+                        <p className="text-xs font-medium text-slate-400 mb-1">{td('quantities')}</p>
                         {Number(item.total_bag_qty) > 0 && <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">{item.total_bag_qty} Bags</p>}
                         {Number(item.total_sqft_qty) > 0 && <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft</p>}
                         {Number(item.total_whole_qty) > 0 && <p className="text-xs font-semibold text-slate-900 dark:text-white">{item.total_whole_qty} Whole</p>}
@@ -1401,7 +932,7 @@ export default function AdminDashboard() {
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          handleEditArrival(item);
+                          editEntry('purchases', item);
                         }}
                         className="h-10 px-4 rounded-lg bg-muted text-blue-600"
                         title="Edit"
@@ -1460,9 +991,9 @@ export default function AdminDashboard() {
                     <thead className="sticky top-0 z-20 bg-muted">
                       <tr className="border-b border-border">
                         <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('date')}</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Shipment & Maintainer</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Supplier & Transport</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Quantities</th>
+                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('purchases')}</th>
+                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('supplier')}</th>
+                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('quantities')}</th>
                         <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                       </tr>
                     </thead>
@@ -1583,9 +1114,9 @@ export default function AdminDashboard() {
                   <thead className="sticky top-0 z-20 bg-muted">
                     <tr className="border-b border-border">
                       <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('date')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Dispatch & Driver</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Customer & Value</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Quantities</th>
+                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('dispatches')}</th>
+                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('customer')}</th>
+                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('quantities')}</th>
                       <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                     </tr>
                   </thead>
@@ -1623,7 +1154,7 @@ export default function AdminDashboard() {
                               type="button"
                               onClick={(event) => {
                                 event.stopPropagation();
-                                handleEditDispatch(item);
+                                editEntry('dispatches', item);
                               }}
                               className="p-2 rounded-lg bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
                               title="Edit"
@@ -1690,7 +1221,7 @@ export default function AdminDashboard() {
                         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.driver_name || '-'}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-xs font-medium text-slate-400 mb-1">Quantities</p>
+                        <p className="text-xs font-medium text-slate-400 mb-1">{td('quantities')}</p>
                         {Number(item.total_sqft_qty || 0) > 0
                           ? <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft</p>
                           : <p className="text-xs font-semibold text-slate-900 dark:text-white">{item.total_whole_qty} Whole</p>}
@@ -1702,7 +1233,7 @@ export default function AdminDashboard() {
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          handleEditDispatch(item);
+                          editEntry('dispatches', item);
                         }}
                         className="h-10 px-4 rounded-lg bg-muted text-blue-600"
                         title="Edit"
@@ -1883,14 +1414,6 @@ export default function AdminDashboard() {
           )}
         </section>
 
-        <section id="branches" className={`space-y-6 ${mobileSection === 'branches' ? '' : 'hidden'}`}>
-          {/* Branches, GST businesses and item units moved to Settings with the company profile. */}
-          <Link href="/stock/settings" className={`${CLASSES.card} group block transition-colors hover:border-foreground/30`}>
-            <h2 className={CLASSES.title}>Branches, GST and units are in Settings →</h2>
-            <p className="mt-1 text-sm text-slate-500">Company name and logo, GST registrations, branches and item units now live together in Settings.</p>
-          </Link>
-        </section>
-
         <section id="users-contacts" className={`space-y-6 ${mobileSection === 'users' ? '' : 'hidden'}`}>
           <AnalyticsCard
             title={t('usersSalespersons')}
@@ -1914,7 +1437,7 @@ export default function AdminDashboard() {
                 <form onSubmit={handleSaveUser} className="space-y-8">
                   <div className="flex items-center gap-4 mb-6">
                     <div className="w-10 h-px bg-muted" />
-                    <h4 className="text-xs font-semibold text-foreground">{language === 'hi' ? 'ऑनबोर्डिंग प्रोटोकॉल' : 'Onboarding Protocol'}</h4>
+                    <h4 className="text-xs font-semibold text-foreground">{language === 'hi' ? 'नया उपयोगकर्ता' : 'New user'}</h4>
                   </div>
 
                   {userFormNotice && (
@@ -2092,7 +1615,7 @@ export default function AdminDashboard() {
                           u.role === 'manager' ? 'bg-card text-slate-800 border-slate-400 dark:text-slate-200 dark:border-slate-500' :
                             'bg-card text-slate-600 border-border dark:text-slate-300'
                           }`}>
-                          {u.role}
+                          {u.role.replace(/_/g, ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-2">
@@ -2110,28 +1633,13 @@ export default function AdminDashboard() {
                               promptToggleUser(u);
                             }}
                             disabled={actionLoading === `user-${u.id}-update`}
-                            title={u.is_active ? 'Suspend Access' : 'Restore Access'}
-                            className={`p-2 rounded-lg transition disabled:opacity-50 ${u.is_active
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${u.is_active
                               ? 'bg-muted text-amber-600 hover:bg-amber-500 hover:text-white'
                               : 'bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white'
                               }`}
                           >
-                            {u.is_active ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                            {u.is_active ? 'Suspend' : 'Restore'}
                           </button>
-                          {canViewAnalytics && (
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                promptDeleteUser(u);
-                              }}
-                              disabled={actionLoading === `user-${u.id}-delete`}
-                              title="Remove User"
-                              className="p-2 rounded-lg bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -2187,20 +1695,6 @@ export default function AdminDashboard() {
                         {u.is_active ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
                         <span>{u.is_active ? 'Suspend' : 'Restore'}</span>
                       </button>
-                      {canViewAnalytics && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleDeleteUser(u.id);
-                          }}
-                          disabled={actionLoading === `user-${u.id}-delete`}
-                          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-muted text-rose-600 border border-border text-[13px] font-semibold"
-                        >
-                          <X className="h-4 w-4" />
-                          <span>Remove</span>
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -2270,13 +1764,29 @@ export default function AdminDashboard() {
           ) : null
         }
         footer={previewState.kind === 'change-request' && previewState.record?.status === 'pending' ? (
-          <div className="flex justify-end gap-2">
-            <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
-              <X className="h-3.5 w-3.5" /> {td('rejectCount')}
-            </button>
-            <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
-              <ShieldCheck className="h-3.5 w-3.5" /> {td('approveCount')}
-            </button>
+          <div className="flex flex-wrap justify-end gap-2">
+            {previewState.record.requested_changes?.lines ? (
+              <>
+                <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
+                  <X className="h-3.5 w-3.5" /> {td('rejectCount')}
+                </button>
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
+                  <ShieldCheck className="h-3.5 w-3.5" /> {td('approveCount')}
+                </button>
+              </>
+            ) : (
+              // A correction: someone edits the entry itself, then closes the request.
+              <>
+                {correctionHref(previewState.record) ? (
+                  <Link href={correctionHref(previewState.record)} className={PILL_BUTTON_CLASS}>
+                    <Eye className="h-3.5 w-3.5" /> {t(previewState.record.source_entity_type === 'inbound_shipment' ? 'openPurchase' : 'openDispatch')}
+                  </Link>
+                ) : null}
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
+                  <ShieldCheck className="h-3.5 w-3.5" /> {t('markFixed')}
+                </button>
+              </>
+            )}
           </div>
         ) : null}
         sections={
@@ -2289,7 +1799,7 @@ export default function AdminDashboard() {
                     items={[
                       { label: 'Request ID', value: previewState.record?.request_number || `CR-${previewState.record?.id}`, isBold: true },
                       { label: 'Status', value: previewState.record?.status, isStatus: true },
-                      { label: 'Entity', value: requestSource(previewState.record) },
+                      { label: 'About', value: requestSource(previewState.record) },
                       { label: 'Priority', value: previewState.record?.priority || 'normal' },
                       { label: 'Requested by', value: previewState.record?.requested_by_name },
                       { label: 'Created', value: formatDateTime(previewState.record?.created_at) },
@@ -2553,7 +2063,7 @@ export default function AdminDashboard() {
                       <div className="p-6 rounded-lg border border-border bg-muted">
                         <div className="flex items-center gap-2 mb-4">
                           <ShieldCheck className="h-5 w-5 text-brand-primary" />
-                          <h4 className="text-xs font-semibold text-foreground">Governance Override</h4>
+                          <h4 className="text-xs font-semibold text-foreground">Access and password</h4>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -2570,7 +2080,7 @@ export default function AdminDashboard() {
                             disabled={actionLoading === `user-${previewState.record?.id}-update` || !previewState.record?.is_active}
                             className="flex-1 py-4 rounded-lg bg-amber-600 text-white text-[13px] font-semibold disabled:opacity-50"
                           >
-                            Suspend Identity
+                            Suspend Access
                           </button>
                         </div>
                         <div className="mt-2">
@@ -2589,16 +2099,16 @@ export default function AdminDashboard() {
               ]
               : [
                 {
-                  title: 'Logistics Parameters',
+                  title: td('details'),
                   children: (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {[
-                        { label: 'Protocol ID', value: previewState.record?.shipment_number, isBold: true },
-                        { label: 'Time Registry', value: formatDateTime(previewState.record?.arrival_date || previewState.record?.dispatch_date || previewState.record?.created_at) },
-                        { label: 'Fleet ID', value: previewState.record?.truck_license_plate },
-                        { label: 'Operator', value: previewState.record?.driver_name },
-                        { label: 'Approval State', value: previewState.record?.status || previewState.record?.approval_status },
-                        { label: 'Net Volume', value: formatShipmentVolume(previewState.items) },
+                        { label: td('shipmentNo'), value: previewState.record?.shipment_number, isBold: true },
+                        { label: td('date'), value: formatDateTime(previewState.record?.arrival_date || previewState.record?.dispatch_date || previewState.record?.created_at) },
+                        { label: td('truck'), value: previewState.record?.truck_license_plate },
+                        { label: td('driver'), value: previewState.record?.driver_name },
+                        { label: td('status'), value: previewState.record?.status || previewState.record?.approval_status },
+                        { label: td('quantities'), value: formatShipmentVolume(previewState.items) },
                       ].map((item) => (
                         <div key={item.label} className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800/50">
                           <p className="text-xs font-medium text-slate-400 mb-1">{item.label}</p>
@@ -2612,7 +2122,7 @@ export default function AdminDashboard() {
                 },
                 previewState.items?.length
                   ? {
-                    title: 'Inventory Delta',
+                    title: td('itemsTitle'),
                     children: (
                       <div className="space-y-4">
                         <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
@@ -2620,8 +2130,8 @@ export default function AdminDashboard() {
                             <thead>
                               <tr className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800">
                                 <th className="px-4 py-2 font-semibold uppercase tracking-wider text-slate-400">SKU</th>
-                                <th className="px-4 py-2 font-semibold uppercase tracking-wider text-slate-400">Label</th>
-                                <th className="px-4 py-2 text-right font-semibold uppercase tracking-wider text-slate-400">Volume</th>
+                                <th className="px-4 py-2 font-semibold uppercase tracking-wider text-slate-400">{td('name')}</th>
+                                <th className="px-4 py-2 text-right font-semibold uppercase tracking-wider text-slate-400">{td('quantities')}</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2721,82 +2231,6 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
-
-      <Sheet open={arrivalSheetOpen} onOpenChange={(open) => { setArrivalSheetOpen(open); if (!open) { setEditingArrivalId(null); setArrivalNotice(null); arrivalForm.reset(createInitialArrivalDraft()); } }}>
-        <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[50vw]">
-          <SheetHeader className="border-b border-border pb-4">
-            <SheetTitle className="text-base">{editingArrivalId ? 'Edit Purchase' : tc.logNewPurchase}</SheetTitle>
-            <SheetDescription className="text-xs">{tc.purchaseSheetDesc}</SheetDescription>
-          </SheetHeader>
-          <ArrivalFormContent
-            form={arrivalForm}
-            itemsFieldArray={arrivalItemsFieldArray}
-            watchedItems={arrivalItems}
-            attachments={arrivalAttachments}
-            setAttachment={setArrivalAttachment}
-            onSubmit={handleArrivalSubmit}
-            onInvalid={() => setArrivalNotice({ type: 'error', message: 'Please fix the highlighted fields.' })}
-            notice={arrivalNotice}
-            submitting={arrivalSubmitting}
-            onAddItem={() => arrivalItemsFieldArray.append(createArrivalItemRow())}
-            onItemNameChange={() => {}}
-            suggestions={suggestions}
-            activeItems={data?.activeItems}
-            t={td}
-            tc={tc}
-            language={language}
-          />
-        </SheetContent>
-      </Sheet>
-
-      <Sheet open={dispatchSheetOpen} onOpenChange={(open) => { setDispatchSheetOpen(open); if (!open) { setEditingDispatchId(null); setDispatchNotice(null); dispatchForm.reset(createInitialDispatchDraft()); } }}>
-        <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[50vw]">
-          <SheetHeader className="border-b border-border pb-4">
-            <SheetTitle className="text-base">{editingDispatchId ? 'Edit Dispatch' : tc.logNewDispatch}</SheetTitle>
-            <SheetDescription className="text-xs">{tc.purchaseSheetDesc}</SheetDescription>
-          </SheetHeader>
-          <DispatchFormContent
-            form={dispatchForm}
-            itemsFieldArray={dispatchItemsFieldArray}
-            attachments={dispatchAttachments}
-            setAttachment={setDispatchAttachment}
-            onSubmit={handleDispatchSubmit}
-            onInvalid={() => setDispatchNotice({ type: 'error', message: 'Please fix the highlighted fields.' })}
-            notice={dispatchNotice}
-            submitting={dispatchSubmitting}
-            onAddItem={() => dispatchItemsFieldArray.append(createDispatchItemRow())}
-            activeItems={data?.activeItems}
-            suggestions={suggestions}
-            t={td}
-            tc={tc}
-            language={language}
-          />
-        </SheetContent>
-      </Sheet>
-
-      <Sheet open={!!editingBagArrivalId} onOpenChange={(open) => { if (!open) { setEditingBagArrivalId(null); setBagArrivalNotice(null); bagArrivalForm.reset(createInitialBagArrivalDraft()); } }}>
-        <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[50vw]">
-          <SheetHeader className="border-b border-border pb-4">
-            <SheetTitle className="text-base">Edit Bag Purchase</SheetTitle>
-            <SheetDescription className="text-xs">{tc.purchaseSheetDesc}</SheetDescription>
-          </SheetHeader>
-          <BagArrivalFormContent
-            form={bagArrivalForm}
-            itemsFieldArray={bagArrivalItemsFieldArray}
-            onSubmit={handleBagArrivalSubmit}
-            onInvalid={() => setBagArrivalNotice({ type: 'error', message: 'Please fix the highlighted fields.' })}
-            notice={bagArrivalNotice}
-            submitting={bagArrivalSubmitting}
-            onAddItem={() => bagArrivalItemsFieldArray.append(createBagArrivalItemRow())}
-            onItemNameChange={() => {}}
-            suggestions={suggestions}
-            activeItems={data?.activeItems}
-            t={td}
-            tc={tc}
-            language={language}
-          />
-        </SheetContent>
-      </Sheet>
     </div>
   );
 }

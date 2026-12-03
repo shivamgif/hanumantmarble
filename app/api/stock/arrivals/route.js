@@ -62,7 +62,6 @@ export const GET = stockRoute(async function GET(request) {
         s.shipment_number ILIKE ${sp}
         OR s.status ILIKE ${sp}
         OR s.approval_status ILIKE ${sp}
-        OR s.payment_status ILIKE ${sp}
         OR s.driver_name_snapshot ILIKE ${sp}
         OR s.truck_license_plate_snapshot ILIKE ${sp}
         OR s.invoice_number ILIKE ${sp}
@@ -76,6 +75,13 @@ export const GET = stockRoute(async function GET(request) {
           WHERE i3.name ILIKE ${sp} OR i3.sku ILIKE ${sp}
         )
       )`;
+    }
+
+    // ?days=7: from that many days back, in India's day; 0 is today.
+    const days = searchParams.get('days');
+    if (/^\d{1,4}$/.test(days ?? '')) {
+      params.push(Number(days));
+      searchFilter += ` AND s.arrival_date >= (((NOW() AT TIME ZONE 'Asia/Kolkata')::date - $${pIdx++}::int)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
     }
 
     params.push(pageSize);
