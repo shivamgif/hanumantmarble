@@ -13,6 +13,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { DEFAULT_PAGE_SIZE, paginateRows } from '@/lib/pagination';
 import { usePageSize } from '@/hooks/usePageSize';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { goalTier } from './analytics/lib/streak.mjs';
@@ -260,6 +261,8 @@ export default function StockDashboard() {
   // Set when the dispatch form was prefilled by scanning an invoice QR; sent with
   // the dispatch so the server links them and checks the items still match.
   const [salesInvoiceId, setSalesInvoiceId] = useState(null);
+  // The dispatch form was opened for an invoice, so no unsaved draft belongs in it.
+  const [fromInvoice, setFromInvoice] = useState(false);
   const processedInvoiceRef = useRef('');
   // The invoice being loaded into the dispatch form; cleared when the form is
   // opened for something else, so a slow response cannot overwrite it.
@@ -304,6 +307,12 @@ export default function StockDashboard() {
   const arrivalItemsFieldArray = useFieldArray({ control: arrivalForm.control, name: 'items' });
   const dispatchItemsFieldArray = useFieldArray({ control: dispatchForm.control, name: 'items' });
   const arrivalItems = useWatch({ control: arrivalForm.control, name: 'items' }) || [];
+  const arrivalDraft = useFormDraft(arrivalForm, 'purchase-tile', {
+    userId: accessUser?.id, active: arrivalSheetOpen && !editingArrivalId && !editingBagArrivalId,
+  });
+  const dispatchDraft = useFormDraft(dispatchForm, 'dispatch', {
+    userId: accessUser?.id, active: dispatchSheetOpen && !editingDispatchId && !fromInvoice,
+  });
 
   const activeTableView = pickedTableView ?? (accessRole === 'salesperson' ? 'items' : 'dispatches');
   const canCreateArrival = !getRoleFlags(accessRole).isReadOnly;
@@ -793,6 +802,7 @@ export default function StockDashboard() {
         invalidateShipmentCache('arrival', json.shipment.id);
       }
 
+      if (!editingArrivalId) arrivalDraft.clear();
       arrivalForm.reset(createInitialArrivalDraft());
       resetArrivalAttachments();
       setArrivalSheetOpen(false);
@@ -838,7 +848,7 @@ export default function StockDashboard() {
     } finally {
       setArrivalSubmitting(false);
     }
-  }, [canCreateArrival, arrivalForm, arrivalAttachments, resetArrivalAttachments, setArrivalSheetOpen, refreshDashboard, editingArrivalId, language, t]);
+  }, [canCreateArrival, arrivalForm, arrivalAttachments, resetArrivalAttachments, setArrivalSheetOpen, refreshDashboard, editingArrivalId, language, t, arrivalDraft]);
 
   const handleNewArrival = useCallback(() => {
     setEditingArrivalId(null);
@@ -933,6 +943,7 @@ export default function StockDashboard() {
     prefillRef.current = null;
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
+    setFromInvoice(false);
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice(null);
     setDispatchSheetOpen(true);
@@ -1083,6 +1094,7 @@ export default function StockDashboard() {
         invalidateShipmentCache('dispatch', json.shipment.id);
       }
 
+      if (!editingDispatchId) dispatchDraft.clear();
       dispatchForm.reset(createInitialDispatchDraft());
       resetDispatchAttachments();
       setDispatchSheetOpen(false);
@@ -1110,7 +1122,7 @@ export default function StockDashboard() {
     } finally {
       setDispatchSubmitting(false);
     }
-  }, [dispatchForm, dispatchAttachments, resetDispatchAttachments, setDispatchSheetOpen, refreshDashboard, editingDispatchId, salesInvoiceId]);
+  }, [dispatchForm, dispatchAttachments, resetDispatchAttachments, setDispatchSheetOpen, refreshDashboard, editingDispatchId, salesInvoiceId, dispatchDraft]);
 
   const handleArrivalInvalid = useCallback(() => {
     setArrivalNotice({ type: 'error', message: t('fixPurchaseFields') });
@@ -1255,13 +1267,13 @@ export default function StockDashboard() {
     if (requestedNewForm === 'purchase') {
       setActiveTableView('purchases');
       setDispatchSheetOpen(false);
-      setArrivalSheetOpen(true);
+      handleNewArrival(); // blank, never the last one edited
     } else if (requestedNewForm === 'dispatch') {
       setActiveTableView('dispatches');
-      setEditingDispatchId(null);
-      if (!searchParams.get('invoice')) setSalesInvoiceId(null);
       setArrivalSheetOpen(false);
-      setDispatchSheetOpen(true);
+      // With ?invoice= the effect below fills the form itself.
+      if (searchParams.get('invoice')) setDispatchSheetOpen(true);
+      else handleNewDispatch();
     }
 
     const params = new URLSearchParams(searchParams.toString());
@@ -1282,6 +1294,7 @@ export default function StockDashboard() {
     setActiveTableView('dispatches');
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
+    setFromInvoice(true);
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice({ type: 'info', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
@@ -1600,6 +1613,8 @@ export default function StockDashboard() {
           language={language}
           userRole={accessRole}
           onNewArrival={handleNewArrival}
+          arrivalDraft={arrivalDraft}
+          userId={accessUser?.id}
           onEdit={handleEditArrival}
           editingBagArrivalId={editingBagArrivalId}
           setEditingBagArrivalId={setEditingBagArrivalId}
@@ -1643,6 +1658,7 @@ export default function StockDashboard() {
           language={language}
           userRole={accessRole}
           onNewDispatch={handleNewDispatch}
+          dispatchDraft={dispatchDraft}
           salesInvoiceId={salesInvoiceId}
           toDispatch={data?.toDispatch}
           onPickInvoice={editingDispatchId ? null : fillDispatchFromInvoice}

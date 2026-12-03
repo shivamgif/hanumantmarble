@@ -6,6 +6,7 @@ import { Check, X } from 'lucide-react';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
+import { ReasonDialog } from '@/components/ui/reason-dialog';
 
 const LEAVE_TYPES = ['paid', 'unpaid', 'sick', 'casual'];
 
@@ -21,6 +22,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirm, setConfirm] = useState(null);
   const [form, setForm] = useState({ userId: '', fromDate: '', toDate: '', leaveType: 'paid', reason: '' });
 
   const load = useCallback(() => {
@@ -78,7 +80,6 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
   }
 
   async function withdraw(req) {
-    if (!window.confirm(t('withdrawConfirm', { date: req.from_date }))) return;
     setError('');
     try {
       const res = await fetch(`/api/stock/attendance/leave/${req.id}`, { method: 'DELETE' });
@@ -92,6 +93,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
 
   return (
     <div className="space-y-4">
+      <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />
       <form onSubmit={submit} className={CLASSES.card}>
         <h2 className={CLASSES.title}>{canManage ? t('recordLeave') : t('requestLeave')}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -204,7 +206,13 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                   {req.status === 'pending' && currentUserId != null && Number(req.user_id) === Number(currentUserId) ? (
                     <button
                       type="button"
-                      onClick={() => withdraw(req)}
+                      onClick={() => setConfirm({
+                        title: t('withdrawConfirm', { date: req.from_date }),
+                        inputType: 'none',
+                        confirmText: t('withdraw'),
+                        tone: 'rose',
+                        onSubmit: () => withdraw(req),
+                      })}
                       className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 transition hover:text-rose-600"
                     >
                       {t('withdraw')}

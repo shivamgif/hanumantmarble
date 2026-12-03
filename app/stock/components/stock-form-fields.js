@@ -18,6 +18,8 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useWatch } from 'react-hook-form';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { getTranslation } from '@/lib/translations';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { FORM_LABEL_CLASS, FORM_INPUT_CLASS } from '../lib/stock-utils';
 
@@ -143,6 +145,19 @@ export function InlineNotice({ notice }) {
     <div className={`flex items-start gap-2 rounded-lg border px-4 py-4 text-[11px] font-bold leading-relaxed shadow-card animate-scale-in ${toneClasses}`}>
       <span className="mt-1 inline-block shrink-0 h-1.5 w-1.5 rounded-full bg-current opacity-80" />
       {notice.message}
+    </div>
+  );
+}
+
+/** Above a new-entry form that came back with what was typed before (useFormDraft). */
+export function DraftNotice({ draft }) {
+  const { language } = useLanguage();
+  if (!draft?.restored) return null;
+  const t = (key) => getTranslation(`stock.dashboard.${key}`, language);
+  return (
+    <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted px-4 py-2 text-sm text-foreground">
+      <span>{t('draftRestored')}</span>
+      <button type="button" onClick={draft.startFresh} className="rounded-lg font-semibold text-brand-primary underline-offset-4 hover:underline focus-ring">{t('startFresh')}</button>
     </div>
   );
 }

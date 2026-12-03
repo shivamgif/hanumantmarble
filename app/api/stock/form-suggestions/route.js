@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { customerSuggestions, ensureDatabaseAvailable, getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
+import { canSell, customerSuggestions, ensureDatabaseAvailable, getRoleFlags, getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
+import { lastBilling } from '@/lib/sales-invoices';
 
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
@@ -21,6 +22,13 @@ export const GET = stockRoute(async function GET(request) {
     // ?phone=… or ?customerName=…: saved customers for the dispatch and
     // estimate forms to suggest (see CustomerPhoneNameFields).
     const params = new URL(request.url).searchParams;
+    if (params.has('customerId')) {
+      // Where they were last billed, for whoever can raise an estimate.
+      if (!canSell(appUser) && !getRoleFlags(appUser.role).canApprove) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      return NextResponse.json({ billing: await lastBilling(Number(params.get('customerId')) || 0) });
+    }
     if (params.has('phone') || params.has('customerName')) {
       const customers = await customerSuggestions(params.has('phone') ? { phone: params.get('phone') } : { name: params.get('customerName') });
       return NextResponse.json({ customers });

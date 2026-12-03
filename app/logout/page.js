@@ -1,6 +1,7 @@
 'use client';
 
 import { authClient } from '@/lib/auth-client';
+import { forgetDrafts } from '@/lib/form-draft.mjs';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -20,6 +21,7 @@ export default function LogoutPage() {
         }
       })();
 
+      forgetDrafts();
       try {
         await authClient.signOut();
       } finally {

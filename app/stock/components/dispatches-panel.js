@@ -11,6 +11,7 @@ import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { SelectField } from '@/components/ui/select';
 import { DispatchFormContent } from './dispatch-form';
 import { useInvoiceText } from './invoice-form';
+import { DraftNotice } from './stock-form-fields';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
 import { ProductSalesReport } from './product-sales-report';
 import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod, invalidateShipmentCache, fetchAllPages, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
@@ -73,6 +74,7 @@ export function DispatchesPanel({
   language,
   userRole,
   onNewDispatch,
+  dispatchDraft,
   salesInvoiceId,
   toDispatch,
   onPickInvoice,
@@ -229,6 +231,7 @@ export function DispatchesPanel({
             {onPickInvoice ? (
               <InvoicePicker invoices={toDispatch} value={salesInvoiceId} onPick={onPickInvoice} onClear={onNewDispatch} disabled={dispatchSubmitting} />
             ) : null}
+            <DraftNotice draft={dispatchDraft} />
             <DispatchFormContent
               form={dispatchForm}
               itemsFieldArray={dispatchItemsFieldArray}

@@ -9,6 +9,10 @@ import {
 import { sql, withTransaction } from '@/lib/db';
 import { estimateSql, listSalesInvoices, readEstimate, salesInvoiceGuard } from '@/lib/sales-invoices';
 
+// A real calendar day: Postgres would reject 2026-02-31.
+const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
+  && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+
 export const GET = stockRoute(async function GET(request) {
   const gate = await salesInvoiceGuard(request);
   if (gate.error) return gate.error;
@@ -24,12 +28,18 @@ export const GET = stockRoute(async function GET(request) {
     // ?page=: the invoices list, a page at a time. Without it: the topbar's
     // quick search (top 5) or the newest 100.
     const paged = searchParams.has('page');
-    const pageSize = Math.min(Math.max(Number(searchParams.get('pageSize')) || 25, 1), 100);
+    // 200: the page size exports ask for (fetchAllPages).
+    const pageSize = Math.min(Math.max(Number(searchParams.get('pageSize')) || 25, 1), 200);
     const page = Math.max(Number(searchParams.get('page')) || 1, 1);
+    const day = (key) => (isDay(searchParams.get(key)) ? searchParams.get(key) : null);
     const rows = await listSalesInvoices({
       status: searchParams.get('status') || null,
       ownerUserId: normalizeStockRole(appUser.role) === 'salesperson' ? Number(appUser.id) : null,
       search,
+      from: day('from'),
+      to: day('to'),
+      sellerId: Number(searchParams.get('sellerId')) || null,
+      locationId: Number(searchParams.get('locationId')) || null,
       ...(paged ? { limit: pageSize, offset: (page - 1) * pageSize } : search ? { limit: 5 } : {}),
     });
     const total = Number(rows[0]?.total_count ?? 0);

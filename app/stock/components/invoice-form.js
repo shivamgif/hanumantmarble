@@ -9,6 +9,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Textarea } from '@/components/ui/textarea';
 import { SelectField } from '@/components/ui/select';
 import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, saleGstRate } from '@/lib/gst-invoice.mjs';
+import { customerFill } from '@/lib/customer-fill.mjs';
 import { useInvoiceText } from './invoice-document';
 import { CustomerPhoneNameFields, FormSectionTitle, InlineNotice, StockDateField, StockFormField, SuggestComboboxField } from './stock-form-fields';
 import { DispatchItemRow } from './dispatch-form';
@@ -195,7 +196,7 @@ export function InvoiceFormContent({
   td,
   userRole,
 }) {
-  const [items, charges, locationId, billToStateCode, advanceAmount] = useWatch({ control: form.control, name: ['items', 'charges', 'locationId', 'billToStateCode', 'advanceAmount'] });
+  const [items, charges, locationId, billToStateCode, advanceAmount, customerId] = useWatch({ control: form.control, name: ['items', 'charges', 'locationId', 'billToStateCode', 'advanceAmount', 'customerId'] });
   const chargesFieldArray = useFieldArray({ control: form.control, name: 'charges' });
   // Billing address = delivery address (the default): kept in step as the
   // delivery address is typed or picked, so the billing boxes stay hidden.
@@ -206,7 +207,39 @@ export function InvoiceFormContent({
     form.setValue('billToAddress', shipToAddress ?? '', opts);
     form.setValue('billToPincode', shipToPincode ?? '', opts);
   }, [form, sameAddress, shipToAddress, shipToPincode]);
-  const sellerState = branches.find((branch) => String(branch.id) === String(locationId))?.stateCode;
+  const branch = branches.find((option) => String(option.id) === String(locationId));
+  const sellerState = branch?.stateCode;
+
+  // Picking a saved customer brings their GSTIN and address from their last
+  // invoice. `autofill` rides in the form, so it survives a draft: which
+  // customer was filled in, and with what.
+  const [filledFromLast, setFilledFromLast] = useState(false);
+  useEffect(() => {
+    const id = String(customerId || '');
+    if (id === (form.getValues('autofill')?.for || '')) return undefined;
+    const fill = (details) => {
+      const next = customerFill({
+        current: form.getValues(),
+        defaults: { billToStateCode: branch?.stateCode, billToCity: branch?.city },
+        filled: form.getValues('autofill')?.values,
+        details,
+      });
+      for (const [name, value] of Object.entries(next)) {
+        form.setValue(name, value, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+      }
+      form.setValue('autofill', { for: id, values: next });
+      setFilledFromLast(Boolean(details && next.shipToAddress));
+    };
+    fill(null); // the previous customer's details go at once, before the new ones arrive
+    if (!id) return undefined;
+    const controller = new AbortController();
+    fetch(`/api/stock/form-suggestions?customerId=${id}`, { cache: 'no-store', signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : {}))
+      .then(({ billing }) => { if (billing) fill(billing); })
+      .catch(() => {}); // offline or superseded: the boxes stay typeable
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of customer refills
+  }, [customerId, form]);
   // Each item's GST comes from its purchase bill, as the server will apply it.
   const gstById = useMemo(() => new Map((allItems || []).map((item) => [String(item.id), saleGstRate(item.purchase_gst)])), [allItems]);
   const totals = useMemo(
@@ -275,7 +308,7 @@ export function InvoiceFormContent({
           </section>
 
           <section className={FORM_SECTION_CLASS}>
-            <FormSectionTitle icon={MapPin} title={t('shipToAddress')} />
+            <FormSectionTitle icon={MapPin} title={t('shipToAddress')} description={filledFromLast ? t('filledFromLast') : undefined} />
             {/* Delivery first: it's where the goods go, and usually the billing address too. */}
             <div className={FORM_GRID_CLASS}>
               <AddressSearch

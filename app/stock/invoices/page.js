@@ -7,25 +7,32 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { Ban, Check, CheckCircle2, Clock, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, Search, Truck, Upload, X } from 'lucide-react';
+import { Ban, Check, CheckCircle2, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
+import { billingFields } from '@/lib/customer-fill.mjs';
 import { useAuthUser } from '@/lib/auth-client';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { DEFAULT_PAGE_SIZE, getPageCount } from '@/lib/pagination';
 import { InvoiceFormContent, formatRupees, invoiceStatus, useInvoiceText } from '../components/invoice-form';
+import { DraftNotice } from '../components/stock-form-fields';
 import { StockToast } from '../components/stock-toast';
 import { NoteSheet, NotesList, STATUS_TONE } from '../components/credit-notes';
 import {
   CLASSES,
   createDispatchItemRow,
+  exportToCSV,
+  fetchAllPages,
   fetchDashboardData,
   getJson,
   formatDateTime,
@@ -33,6 +40,7 @@ import {
   PILL_PRIMARY_BUTTON_CLASS,
   ERROR_BOX_CLASS,
   FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
   tabButtonClass, KBD_ON_PRIMARY_CLASS
 } from '../lib/stock-utils';
 import { PageHeader } from '../components/page-header';
@@ -74,16 +82,9 @@ const estimateToForm = (invoice) => ({
   locationId: String(invoice.location_id),
   customerName: invoice.bill_to_name,
   customerPhoneNumber: invoice.bill_to_phone || '',
-  billToAddress: invoice.bill_to_address || '',
-  billToGstin: invoice.bill_to_gstin || '',
-  billToStateCode: invoice.bill_to_state_code,
-  billToCity: invoice.bill_to_city || '',
-  billToPincode: invoice.bill_to_pincode || '',
-  // No delivery address saved = delivered to the billing address.
-  shipToAddress: invoice.ship_to_address || invoice.bill_to_address || '',
-  shipToPincode: invoice.ship_to_pincode || invoice.bill_to_pincode || '',
-  sameAddress: !invoice.ship_to_address
-    || (invoice.ship_to_address === invoice.bill_to_address && (invoice.ship_to_pincode || invoice.bill_to_pincode) === invoice.bill_to_pincode),
+  ...billingFields(invoice),
+  // These belong to this customer: picking another saved one replaces them.
+  autofill: { for: '', values: billingFields(invoice) },
   salespersonName: invoice.salesperson_name || '',
   salespersonUserId: invoice.salesperson_user_id != null ? String(invoice.salesperson_user_id) : '',
   referredByName: invoice.referred_by_name || '',
@@ -118,6 +119,19 @@ const estimateToForm = (invoice) => ({
     gstRate: '18',
   })),
 });
+
+/** The same estimate again, as a new one: everything but the advance, which was paid on the old one. */
+const copyToForm = (invoice) => {
+  const customerId = invoice.customer_id ? String(invoice.customer_id) : '';
+  return {
+    ...estimateToForm(invoice),
+    customerId,
+    autofill: { for: customerId, values: billingFields(invoice) },
+    advanceAmount: '', advanceDate: '', advanceMode: '', advanceIdProof: '',
+  };
+};
+
+const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '' };
 
 /** The browser's local date, `days` from now, as YYYY-MM-DD. */
 const localDate = (days = 0) => {
@@ -212,6 +226,10 @@ export default function InvoicesPage() {
     const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
   }, [search]);
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const setFilterValue = (key) => (event) => { setFilters((current) => ({ ...current, [key]: event.target.value })); setPage(1); };
+  const filterCount = Object.values(filters).filter(Boolean).length;
+  const [exporting, setExporting] = useState(false);
   const [notes, setNotes] = useState([]);
   const [creditNoteRequest, setCreditNoteRequest] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -232,14 +250,24 @@ export default function InvoicesPage() {
 
   const form = useForm({ resolver: lazyZodResolver('invoiceFormSchema'), defaultValues: blankInvoice() });
   const itemsFieldArray = useFieldArray({ control: form.control, name: 'items' });
+  // True once the form is reset for a brand-new estimate: what may come back as a draft.
+  const [blankReady, setBlankReady] = useState(false);
+  const draft = useFormDraft(form, 'estimate', { userId: accessUser?.id, active: sheetOpen && blankReady });
+
+  /** The list's own query, shared with its CSV export. */
+  const listUrl = useCallback((params) => {
+    const search = new URLSearchParams(params);
+    if (!['all', 'creditNotes'].includes(filter)) search.set('status', filter);
+    if (query) search.set('search', query);
+    if (filter === 'creditNotes') return `/api/stock/notes?${search}`;
+    for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
+    return `/api/stock/sales-invoices?${search}`;
+  }, [filter, query, filters]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-    if (!['all', 'creditNotes'].includes(filter)) params.set('status', filter);
-    if (query) params.set('search', query);
-    const url = `/api/stock/${filter === 'creditNotes' ? 'notes' : 'sales-invoices'}?${params}`;
+    const url = listUrl({ page: String(page), pageSize: String(pageSize) });
     const show = (json) => {
       if (filter === 'creditNotes') setNotes(json.notes || []); else setInvoices(json.invoices || []);
       setTotal(json.total || 0);
@@ -258,7 +286,7 @@ export default function InvoicesPage() {
       .catch((err) => { if (!cancelled) setError(err.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [filter, refreshKey, page, pageSize, query]);
+  }, [filter, refreshKey, page, pageSize, listUrl]);
 
   // The form needs every item, the suggestions and the branches: the whole
   // dashboard payload. Fetched once, in the background as soon as someone who
@@ -274,16 +302,17 @@ export default function InvoicesPage() {
     if (canRaise) loadFormSetup().then(setFormSetup).catch(() => {});
   }, [canRaise, loadFormSetup]);
 
-  /** Opens the estimate form: blank for a new one, prefilled to review `invoice`. */
-  const openEstimateForm = useCallback(async (invoice = null) => {
+  /** Opens the estimate form: blank for a new one, prefilled to review `invoice`, or to `copy` it into a new one. */
+  const openEstimateForm = useCallback(async (invoice = null, { copy = false } = {}) => {
     setNotice(null);
-    setEditing(invoice);
+    setBlankReady(false);
+    setEditing(copy ? null : invoice);
     setSheetOpen(true);
     try {
       const setup = formSetup || await loadFormSetup();
       setFormSetup(setup);
       if (invoice) {
-        form.reset(estimateToForm(invoice));
+        form.reset(copy ? copyToForm(invoice) : estimateToForm(invoice));
       } else {
         const { branches, suggestions } = setup;
         // One business behind every branch (the usual case): its state and city are the default place of supply.
@@ -300,6 +329,7 @@ export default function InvoicesPage() {
           city: business?.city,
           seller,
         }));
+        setBlankReady(true);
       }
       if (!setup.branches.length) setNotice({ type: 'warning', message: t('branchHint') });
     } catch (err) {
@@ -402,6 +432,7 @@ export default function InvoicesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(editing ? { ...values, action: 'update' } : values),
       }));
+      if (blankReady) draft.clear();
       setSheetOpen(false);
       if (approve) {
         await act(editing, 'approve');
@@ -415,7 +446,37 @@ export default function InvoicesPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [t, editing, act]);
+  }, [t, editing, act, blankReady, draft]);
+
+  const exportInvoices = useCallback(async () => {
+    setExporting(true);
+    try {
+      const rows = await fetchAllPages(({ page: p, pageSize: size }) => fetch(listUrl({ page: String(p), pageSize: String(size) })).then(readJson), 'invoices');
+      const money = (key) => ({ id: key, value: (row) => Number(row[key] || 0).toFixed(2) });
+      exportToCSV(`Invoices_${localDate()}.csv`, rows, [
+        { label: 'Invoice No', value: (row) => row.invoice_number || row.proforma_number || `Estimate #${row.id}` },
+        { label: 'Tally No', value: (row) => row.dispatch_invoice_number || '' },
+        { label: 'Status', value: (row) => invoiceStatus(row) },
+        { label: 'Date', value: (row) => row.invoice_date_text || formatDateTime(row.created_at) },
+        { label: 'Customer', value: (row) => row.bill_to_name },
+        { label: 'Phone', value: (row) => row.bill_to_phone || '' },
+        { label: 'GSTIN', value: (row) => row.bill_to_gstin || '' },
+        { label: 'Branch', value: (row) => row.location_name || '' },
+        { label: 'Salesperson', value: (row) => row.salesperson_name || '' },
+        { label: 'Taxable', ...money('taxable_total') },
+        { label: 'CGST', ...money('cgst') },
+        { label: 'SGST', ...money('sgst') },
+        { label: 'IGST', ...money('igst') },
+        { label: 'Total', ...money('grand_total') },
+        { label: 'Advance', ...money('advance_amount') },
+      ]);
+      if (!rows.length) setToast({ type: 'warning', message: t('noInvoices') });
+    } catch (err) {
+      setToast({ type: 'error', message: err.message });
+    } finally {
+      setExporting(false);
+    }
+  }, [listUrl, t]);
 
   const issueProforma = useCallback((invoice) => {
     const current = invoice.proforma_valid_until_text;
@@ -553,8 +614,8 @@ export default function InvoicesPage() {
 
       <section className="glass-panel overflow-hidden rounded-lg">
         {(
-          <div className="border-b border-border px-4 py-2">
-            <div className="relative">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-2">
+            <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
@@ -565,6 +626,48 @@ export default function InvoicesPage() {
                 className={`${FORM_INPUT_CLASS} pl-10`}
               />
             </div>
+            {filter === 'creditNotes' ? null : (
+              <>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button type="button" className={PILL_BUTTON_CLASS} aria-label={t('filters')}>
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{t('filters')}</span>
+                      {filterCount ? <span className="tabular-nums">{filterCount}</span> : null}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="grid gap-4">
+                    <label className="block"><span className={FORM_LABEL_CLASS}>{t('fromDate')}</span>
+                      <input type="date" value={filters.from} max={filters.to || undefined} onChange={setFilterValue('from')} className={FORM_INPUT_CLASS} />
+                    </label>
+                    <label className="block"><span className={FORM_LABEL_CLASS}>{t('toDate')}</span>
+                      <input type="date" value={filters.to} min={filters.from || undefined} onChange={setFilterValue('to')} className={FORM_INPUT_CLASS} />
+                    </label>
+                    {accessRole !== 'salesperson' && formSetup?.suggestions.salespersons?.length ? (
+                      <div><span className={FORM_LABEL_CLASS}>{t('salesperson')}</span>
+                        <SelectField aria-label={t('salesperson')} value={filters.sellerId} onChange={setFilterValue('sellerId')} className={FORM_INPUT_CLASS}>
+                          <option value="">{t('all')}</option>
+                          {formSetup.suggestions.salespersons.map((person) => <option key={person.id} value={String(person.id)}>{person.name}</option>)}
+                        </SelectField>
+                      </div>
+                    ) : null}
+                    {formSetup?.branches.length > 1 ? (
+                      <div><span className={FORM_LABEL_CLASS}>{t('branch')}</span>
+                        <SelectField aria-label={t('branch')} value={filters.locationId} onChange={setFilterValue('locationId')} className={FORM_INPUT_CLASS}>
+                          <option value="">{t('all')}</option>
+                          {formSetup.branches.map((branch) => <option key={branch.id} value={String(branch.id)}>{branch.name}</option>)}
+                        </SelectField>
+                      </div>
+                    ) : null}
+                    {filterCount ? <button type="button" onClick={() => { setFilters(NO_FILTERS); setPage(1); }} className={PILL_BUTTON_CLASS}>{t('clearFilters')}</button> : null}
+                  </PopoverContent>
+                </Popover>
+                <button type="button" onClick={exportInvoices} disabled={exporting} className={PILL_BUTTON_CLASS} aria-label={t('exportCsv')} title={t('exportCsv')}>
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t('exportCsv')}</span>
+                </button>
+              </>
+            )}
           </div>
         )}
         {loading ? (
@@ -683,6 +786,7 @@ export default function InvoicesPage() {
                         canApproveInvoice(invoice) && canEdit(invoice) && {
                           icon: Pencil, label: t('review'), onSelect: () => openEstimateForm(invoice),
                         },
+                        canRaise && { icon: Copy, label: t('copyEstimate'), onSelect: () => openEstimateForm(invoice, { copy: true }) },
                         isApprover && invoice.status === 'pending' && !invoice.dispatch_id && {
                           icon: FileBadge,
                           label: invoice.proforma_number ? t('extendProforma') : t('issueProforma'),
@@ -764,6 +868,7 @@ export default function InvoicesPage() {
             </SheetTitle>
             <SheetDescription className="text-xs">{editing ? t('reviewEstimateDesc') : t('newEstimateDesc')}</SheetDescription>
           </SheetHeader>
+          <DraftNotice draft={draft} />
           {formSetup ? (
             <InvoiceFormContent
               form={form}

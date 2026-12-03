@@ -6,6 +6,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { AUTO_CLOSED_NOTE } from '@/lib/attendance.mjs';
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
+import { ReasonDialog } from '@/components/ui/reason-dialog';
 
 // Entries cross the wire as IST wall-clock "YYYY-MM-DDTHH:MM:SS" (see
 // serializeEntry), which is exactly what <input type="datetime-local"> wants
@@ -32,6 +33,7 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
   const isNew = !entry;
   const [draft, setDraft] = useState(() => draftFrom(entry));
   const [saving, setSaving] = useState(false);
+  const [confirm, setConfirm] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -90,8 +92,14 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
   }
 
   function remove() {
-    if (!window.confirm('Remove this attendance entry? It will no longer count toward payroll.')) return;
-    send(`/api/stock/attendance/${entry.id}`, 'DELETE');
+    setConfirm({
+      title: 'Remove attendance entry',
+      description: 'It will no longer count toward payroll.',
+      inputType: 'none',
+      confirmText: 'Remove',
+      tone: 'rose',
+      onSubmit: () => send(`/api/stock/attendance/${entry.id}`, 'DELETE'),
+    });
   }
 
   const autoClosed = String(entry?.note || '').includes(AUTO_CLOSED_NOTE);
@@ -190,6 +198,7 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
             </div>
           </div>
         </form>
+        <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />
       </SheetContent>
     </Sheet>
   );

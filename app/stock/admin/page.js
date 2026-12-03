@@ -22,6 +22,7 @@ import { usePageSize } from '@/hooks/usePageSize';
 import { validateStockPassword } from '@/lib/password-policy';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { Badge } from '@/components/ui/badge';
+import { PageSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';

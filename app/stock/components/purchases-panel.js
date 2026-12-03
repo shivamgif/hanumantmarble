@@ -11,6 +11,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { ArrivalFormContent, BagArrivalFormContent, StoneArrivalFormContent } from './arrival-form';
+import { DraftNotice } from './stock-form-fields';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
 import { createStoneArrivalItemRow, createInitialStoneArrivalDraft, createBagArrivalItemRow, createInitialBagArrivalDraft, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, toNumber, trimText, fetchShipmentDetails, invalidateShipmentCache, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod, fetchAllPages, fetchArrivals, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
 import {
@@ -54,6 +56,8 @@ export function PurchasesPanel({
   language,
   userRole,
   onNewArrival,
+  arrivalDraft,
+  userId,
   onEdit,
   editingBagArrivalId,
   setEditingBagArrivalId,
@@ -94,6 +98,7 @@ export function PurchasesPanel({
     resolver: lazyZodResolver('bagArrivalFormSchema'),
     defaultValues: createInitialBagArrivalDraft(),
   });
+  const bagDraft = useFormDraft(bagArrivalForm, 'purchase-bag', { userId, active: arrivalSheetOpen && purchaseType === 'bag' && !editingBagArrivalId });
   const bagArrivalItemsFieldArray = useFieldArray({ control: bagArrivalForm.control, name: 'items' });
 
   useEffect(() => {
@@ -183,6 +188,7 @@ export function PurchasesPanel({
     resolver: lazyZodResolver('stoneArrivalFormSchema'),
     defaultValues: createInitialStoneArrivalDraft(),
   });
+  const stoneDraft = useFormDraft(stoneArrivalForm, 'purchase-stone', { userId, active: arrivalSheetOpen && purchaseType === 'stone' });
   const stoneArrivalItemsFieldArray = useFieldArray({ control: stoneArrivalForm.control, name: 'items' });
 
   const handleStoneArrivalItemNameChange = useCallback((index, value) => {
@@ -257,6 +263,7 @@ export function PurchasesPanel({
       setStoneNotice({ type: 'success', message: msg });
       if (onToast) onToast({ type: 'success', message: msg });
 
+      stoneDraft.clear();
       setStoneAttachments({});
       stoneArrivalForm.reset(createInitialStoneArrivalDraft());
       setArrivalSheetOpen(false);
@@ -339,6 +346,7 @@ export function PurchasesPanel({
         if (onToast) onToast({ type: 'success', message: bagSuccessMsg });
       }
 
+      if (!editingBagArrivalId) bagDraft.clear();
       setBagAttachments({});
       bagArrivalForm.reset(createInitialBagArrivalDraft());
       if (setEditingBagArrivalId) setEditingBagArrivalId(null);
@@ -498,6 +506,7 @@ export function PurchasesPanel({
                 })}
               </div>
             </SheetHeader>
+            <DraftNotice draft={{ tile: arrivalDraft, bag: bagDraft, stone: stoneDraft }[purchaseType]} />
             {purchaseType === 'tile' ? (
               <ArrivalFormContent
                 form={arrivalForm}
