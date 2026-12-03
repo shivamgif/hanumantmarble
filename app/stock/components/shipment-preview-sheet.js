@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, FileText } from 'lucide-react';
+import { ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, FileText } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
-import { formatDateTime, getStatusVariant } from '../lib/stock-utils';
+import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { ShowroomSection } from './showroom-section';
 import { EwayBillPanel } from './ewaybill-panel';
 import { showroomSplit } from '@/lib/stock-showroom';
@@ -177,7 +177,7 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkPaid, onMarkDelivered, actionLoading, onShowroomChanged }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkPaid, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
@@ -208,6 +208,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
   const sheetTitle = isStock
     ? (r.name || previewState.title)
     : ((isInboundPreview ? r.supplier_name : r.customer_name) || previewState.title);
+  const customerHref = previewState.kind === 'dispatch' && r.customer_id && userRole !== 'stock_maintainer' ? `/stock/customers/${r.customer_id}` : null;
   const sheetDescription = isStock
     ? joinBits(r.sku, r.size_label || r.last_slab_size_label, r.division_name || r.brand_name) || previewState.description
     : (
@@ -248,6 +249,14 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             />
           ),
         },
+        onEditItem && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? {
+          children: (
+            <div className="flex flex-wrap gap-2">
+              {userRole !== 'stock_maintainer' ? <button type="button" onClick={() => onEditItem('rates', r)} className={PILL_BUTTON_CLASS}><IndianRupee className="h-3.5 w-3.5" /> {tc.editRates}</button> : null}
+              <button type="button" onClick={() => onEditItem('count', r)} className={PILL_BUTTON_CLASS}><ClipboardCheck className="h-3.5 w-3.5" /> {tc.countStock}</button>
+            </div>
+          ),
+        } : null,
         {
           title: tc.itemDetails,
           children: (
@@ -393,7 +402,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         }
         : null,
     ];
-  }, [isStock, r, tc, userRole, onShowroomChanged, stoneSqftTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
+  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
 
   const handleOpenChange = useCallback((open) => { if (!open) closePreview(); }, [closePreview]);
 
@@ -401,7 +410,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
     <EntryPreviewSheet
       open={previewState.open}
       onOpenChange={handleOpenChange}
-      title={sheetTitle}
+      title={customerHref ? <Link href={customerHref} className="hover:underline">{sheetTitle}</Link> : sheetTitle}
       description={sheetDescription}
       summary={
         previewState.loading ? (
@@ -415,7 +424,10 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         !isStock && !previewState.loading && !previewState.error ? (
           <div className="space-y-4">
           {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id ? (
-            <EwayBillPanel key={previewState.record.id} shipment={previewState.record} userRole={userRole} />
+            <>
+              <EwayBillPanel key={previewState.record.id} shipment={previewState.record} userRole={userRole} />
+              <div className="flex"><Link href={`/stock/challan/${previewState.record.id}`} className={PILL_BUTTON_CLASS}><Printer className="h-3.5 w-3.5" /> {tc.challan}</Link></div>
+            </>
           ) : null}
           {/* A return moves stock back but not money: the credit note does that. */}
           {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id

@@ -4,7 +4,7 @@ import { ListSkeleton } from '@/components/ui/skeleton';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { Download, PackageCheck, Plus, Search, CalendarDays, ArrowDown, ArrowUp, Package, Boxes, Layers } from 'lucide-react';
+import { ClipboardList, Download, PackageCheck, Plus, Search, CalendarDays, ArrowDown, ArrowUp, Package, Boxes, Layers } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -12,6 +12,7 @@ import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { ArrivalFormContent, BagArrivalFormContent, StoneArrivalFormContent } from './arrival-form';
 import { DraftNotice } from './stock-form-fields';
+import { PurchaseOrdersSheet } from './purchase-orders';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
 import { createStoneArrivalItemRow, createInitialStoneArrivalDraft, createBagArrivalItemRow, createInitialBagArrivalDraft, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, toNumber, trimText, fetchShipmentDetails, invalidateShipmentCache, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod, fetchAllPages, fetchArrivals, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
@@ -58,6 +59,11 @@ export function PurchasesPanel({
   onNewArrival,
   arrivalDraft,
   userId,
+  ordersOpen,
+  setOrdersOpen,
+  receivingOrder,
+  onReceiveOrder,
+  companyName,
   onEdit,
   editingBagArrivalId,
   setEditingBagArrivalId,
@@ -98,7 +104,7 @@ export function PurchasesPanel({
     resolver: lazyZodResolver('bagArrivalFormSchema'),
     defaultValues: createInitialBagArrivalDraft(),
   });
-  const bagDraft = useFormDraft(bagArrivalForm, 'purchase-bag', { userId, active: arrivalSheetOpen && purchaseType === 'bag' && !editingBagArrivalId });
+  const bagDraft = useFormDraft(bagArrivalForm, 'purchase-bag', { userId, active: arrivalSheetOpen && purchaseType === 'bag' && !editingBagArrivalId && !receivingOrder });
   const bagArrivalItemsFieldArray = useFieldArray({ control: bagArrivalForm.control, name: 'items' });
 
   useEffect(() => {
@@ -188,8 +194,28 @@ export function PurchasesPanel({
     resolver: lazyZodResolver('stoneArrivalFormSchema'),
     defaultValues: createInitialStoneArrivalDraft(),
   });
-  const stoneDraft = useFormDraft(stoneArrivalForm, 'purchase-stone', { userId, active: arrivalSheetOpen && purchaseType === 'stone' });
+  const stoneDraft = useFormDraft(stoneArrivalForm, 'purchase-stone', { userId, active: arrivalSheetOpen && purchaseType === 'stone' && !receivingOrder });
   const stoneArrivalItemsFieldArray = useFieldArray({ control: stoneArrivalForm.control, name: 'items' });
+
+  // Receiving an order of bags or stone (tiles are filled in app/stock/page.js).
+  useEffect(() => {
+    const kind = receivingOrder?.items[0].kind;
+    if (!kind) return;
+    setPurchaseType(kind);
+    if (kind === 'tile') return;
+    const byId = new Map((activeItems || []).map((item) => [Number(item.id), item]));
+    const head = { purchaseOrderId: String(receivingOrder.id), supplierName: receivingOrder.supplier_name || '' };
+    const rows = receivingOrder.items.map(({ itemId, name, qty }) => {
+      const item = byId.get(itemId) || {};
+      const common = { itemId: String(itemId), itemName: name, brandName: item.brand_name || '', typeName: item.type_name || '', hsnCode: item.hsn_code || '' };
+      return kind === 'bag'
+        ? { ...createBagArrivalItemRow(), ...common, qtyBags: String(qty), weightPerUnitKg: String(item.weight_per_unit_kg ?? ''), ratePerBag: String(item.rate_per_bag ?? '') }
+        : { ...createStoneArrivalItemRow(), ...common, qtySqft: String(qty), ratePerSqft: String(item.rate_per_sqft ?? '') };
+    });
+    if (kind === 'bag') bagArrivalForm.reset({ ...createInitialBagArrivalDraft(), ...head, items: rows });
+    else stoneArrivalForm.reset({ ...createInitialStoneArrivalDraft(), ...head, items: rows });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per order received
+  }, [receivingOrder]);
 
   const handleStoneArrivalItemNameChange = useCallback((index, value) => {
     stoneArrivalForm.setValue(`items.${index}.itemName`, value, { shouldDirty: true, shouldValidate: true });
@@ -263,7 +289,7 @@ export function PurchasesPanel({
       setStoneNotice({ type: 'success', message: msg });
       if (onToast) onToast({ type: 'success', message: msg });
 
-      stoneDraft.clear();
+      if (!receivingOrder) stoneDraft.clear();
       setStoneAttachments({});
       stoneArrivalForm.reset(createInitialStoneArrivalDraft());
       setArrivalSheetOpen(false);
@@ -346,7 +372,7 @@ export function PurchasesPanel({
         if (onToast) onToast({ type: 'success', message: bagSuccessMsg });
       }
 
-      if (!editingBagArrivalId) bagDraft.clear();
+      if (!editingBagArrivalId && !receivingOrder) bagDraft.clear();
       setBagAttachments({});
       bagArrivalForm.reset(createInitialBagArrivalDraft());
       if (setEditingBagArrivalId) setEditingBagArrivalId(null);
@@ -453,6 +479,19 @@ export function PurchasesPanel({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      <button type="button" onClick={() => setOrdersOpen('list')} className={PILL_BUTTON_CLASS}><ClipboardList className="h-4 w-4" /> {t('orders')}</button>
+      <PurchaseOrdersSheet
+        open={Boolean(ordersOpen)}
+        onOpenChange={(open) => setOrdersOpen(open ? 'list' : null)}
+        startNew={ordersOpen === 'new'}
+        canOrder={canEdit}
+        canReceive={canCreateArrival}
+        activeItems={activeItems}
+        suppliers={suggestions?.supplierName}
+        companyName={companyName}
+        onReceive={onReceiveOrder}
+        t={t}
+      />
       <button
         type="button"
         onClick={onNewArrival || (() => setArrivalSheetOpen(true))}

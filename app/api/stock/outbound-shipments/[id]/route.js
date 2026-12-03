@@ -11,7 +11,8 @@ import {
 import { toSqft, toPositiveSqft, assertSqftAvailable } from '@/lib/stock-sqft';
 import { netRevenueExpr, sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { showroomHint } from '@/lib/stock-showroom';
-import { dispatchMatchesInvoice } from '@/lib/gst-invoice.mjs';
+import { dispatchFitsInvoice, fitsQuantity, leftToSend, shipmentLines } from '@/lib/delivery.mjs';
+import { lockSent } from '@/lib/sales-invoices';
 
 async function loadShipmentWithItems(id) {
   const schemaCaps = await getStockSchemaCapabilities();
@@ -302,6 +303,15 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
 
     if (shipment.approval_status === 'approved') {
       return { shipment, items, idempotent: true, idempotencyKey };
+    }
+
+    // A rejected dispatch approved after all, once its goods went on another truck.
+    if (shipment.sales_invoice_id) {
+      const sent = await lockSent(tx, shipment.sales_invoice_id, shipment.id);
+      const [invoice] = await tx('SELECT invoice_number, items FROM stock_sales_invoices WHERE id = $1', [shipment.sales_invoice_id]);
+      if (!fitsQuantity(leftToSend(invoice.items, sent), shipmentLines(items))) {
+        throw Object.assign(new Error(`Invoice ${invoice.invoice_number} does not have this much left to send. Edit the quantities first.`), { statusCode: 409 });
+      }
     }
 
     const batchPromises = [];
@@ -1038,7 +1048,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         };
       }
 
-      // A dispatch registered from an invoice QR keeps shipping exactly what was billed.
+      // A dispatch registered from an invoice stays within what that invoice has left to send.
       // Customer and seller stay the invoice's too, same as on create.
       if (existing.sales_invoice_id) {
         const invoiceRows = await tx(
@@ -1047,8 +1057,9 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
           [existing.sales_invoice_id]
         );
         const invoice = invoiceRows[0];
-        if (invoice && Array.isArray(body.items) && !dispatchMatchesInvoice(invoice.items, body.items)) {
-          const err = new Error(`Dispatch must match invoice ${invoice.invoice_number}: same items, quantities and rates.`);
+        if (invoice && Array.isArray(body.items)
+          && !dispatchFitsInvoice(leftToSend(invoice.items, await lockSent(tx, existing.sales_invoice_id, Number(id))), body.items)) {
+          const err = new Error(`This is more than invoice ${invoice.invoice_number} has left to send, or not at its rates.`);
           err.statusCode = 400;
           throw err;
         }

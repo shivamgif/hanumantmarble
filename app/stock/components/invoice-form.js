@@ -18,9 +18,10 @@ import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS,
 // Lives with the document so the public invoice page loads without this form.
 export { useInvoiceText };
 
-/** Displayed status: "dispatched" is derived from a live linked shipment. */
+/** Displayed status: how much has left is worked out from the live dispatches. */
 export function invoiceStatus(invoice) {
-  return invoice.dispatch_id ? 'dispatched' : invoice.status;
+  if (invoice.status !== 'approved') return invoice.status;
+  return invoice.fully_sent ? 'dispatched' : invoice.dispatch_id ? 'part_sent' : 'approved';
 }
 
 export const formatRupees = (value) =>
@@ -214,6 +215,7 @@ export function InvoiceFormContent({
   // invoice. `autofill` rides in the form, so it survives a draft: which
   // customer was filled in, and with what.
   const [filledFromLast, setFilledFromLast] = useState(false);
+  const [lastRates, setLastRates] = useState({}); // item id → what this customer last paid
   useEffect(() => {
     const id = String(customerId || '');
     if (id === (form.getValues('autofill')?.for || '')) return undefined;
@@ -231,11 +233,12 @@ export function InvoiceFormContent({
       setFilledFromLast(Boolean(details && next.shipToAddress));
     };
     fill(null); // the previous customer's details go at once, before the new ones arrive
+    setLastRates({});
     if (!id) return undefined;
     const controller = new AbortController();
     fetch(`/api/stock/form-suggestions?customerId=${id}`, { cache: 'no-store', signal: controller.signal })
       .then((res) => (res.ok ? res.json() : {}))
-      .then(({ billing }) => { if (billing) fill(billing); })
+      .then(({ billing, lastRates: rates }) => { setLastRates(rates || {}); if (billing) fill(billing); })
       .catch(() => {}); // offline or superseded: the boxes stay typeable
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of customer refills
@@ -358,10 +361,11 @@ export function InvoiceFormContent({
                   control={form.control}
                   allItems={allItems}
                   t={td}
-                  tc={{ hsnCode: t('hsn'), inclGst: t('inclGst') }}
+                  tc={{ hsnCode: t('hsn'), inclGst: t('inclGst'), lastPaid: t('lastPaid') }}
                   userRole={userRole}
                   totalItems={itemsFieldArray.fields.length}
                   onRemoveItem={(i) => itemsFieldArray.remove(i)}
+                  lastRates={lastRates}
                   invoice
                 />
               ))}

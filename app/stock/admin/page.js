@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
 import { useStockFormStore } from '@/lib/stores/stock-form-store';
-import { createArrivalItemRow, createBagArrivalItemRow, createDispatchItemRow, createInitialArrivalDraft, createInitialBagArrivalDraft, createInitialDispatchDraft, formatLineVolume, formatShipmentVolume, toNumber, trimText, parseSizeLabelDimensions, tabButtonClass, CLASSES, ERROR_BOX_CLASS, PILL_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '@/app/stock/lib/stock-utils';
+import { createArrivalItemRow, createBagArrivalItemRow, createDispatchItemRow, createInitialArrivalDraft, createInitialBagArrivalDraft, createInitialDispatchDraft, formatLineVolume, formatShipmentVolume, toNumber, trimText, parseSizeLabelDimensions, tabButtonClass, CLASSES, ERROR_BOX_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '@/app/stock/lib/stock-utils';
 import { PageHeader } from '@/app/stock/components/page-header';
 import { ArrivalFormContent, BagArrivalFormContent } from '@/app/stock/components/arrival-form';
 import { DispatchFormContent } from '@/app/stock/components/dispatch-form';
@@ -123,6 +123,13 @@ function getStatusVariant(status) {
   }
   return 'neutral';
 }
+
+// What a change request is about, in words: a stock count says how many items differ.
+const requestSource = (row) => {
+  const lines = row?.requested_changes?.lines;
+  if (lines) return `Stock count · ${lines.length} item${lines.length === 1 ? '' : 's'}`;
+  return `${String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
+};
 
 export default function AdminDashboard() {
   const { language } = useLanguage();
@@ -1774,7 +1781,7 @@ export default function AdminDashboard() {
                       <td className="px-4 py-2 font-semibold text-foreground text-xs">
                         <span className="bg-muted px-2 py-1 rounded-lg border border-border">{requestRow.request_number || `CR-${requestRow.id}`}</span>
                       </td>
-                      <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{requestRow.source_entity_type} #{requestRow.source_entity_id}</td>
+                      <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{requestSource(requestRow)}</td>
                       <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{requestRow.request_type}</td>
                       <td className="px-4 py-2">
                         <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border ${getStatusVariant(requestRow.status) === 'approved' ? 'bg-muted text-emerald-600 border-border' :
@@ -1830,7 +1837,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="mt-2 pt-4 border-t border-slate-100 dark:border-white/5">
                     <p className="text-xs font-medium text-slate-400 mb-1">{t('source')}</p>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white">{item.source_entity_type} #{item.source_entity_id}</p>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white">{requestSource(item)}</p>
                   </div>
                 </div>
               ))}
@@ -2262,6 +2269,16 @@ export default function AdminDashboard() {
             <div className="text-xs font-semibold text-rose-500">{previewState.error}</div>
           ) : null
         }
+        footer={previewState.kind === 'change-request' && previewState.record?.status === 'pending' ? (
+          <div className="flex justify-end gap-2">
+            <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
+              <X className="h-3.5 w-3.5" /> {td('rejectCount')}
+            </button>
+            <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
+              <ShieldCheck className="h-3.5 w-3.5" /> {td('approveCount')}
+            </button>
+          </div>
+        ) : null}
         sections={
           previewState.kind === 'change-request'
             ? [
@@ -2272,14 +2289,33 @@ export default function AdminDashboard() {
                     items={[
                       { label: 'Request ID', value: previewState.record?.request_number || `CR-${previewState.record?.id}`, isBold: true },
                       { label: 'Status', value: previewState.record?.status, isStatus: true },
-                      { label: 'Entity', value: `${previewState.record?.source_entity_type} #${previewState.record?.source_entity_id}` },
+                      { label: 'Entity', value: requestSource(previewState.record) },
                       { label: 'Priority', value: previewState.record?.priority || 'normal' },
                       { label: 'Requested by', value: previewState.record?.requested_by_name },
                       { label: 'Created', value: formatDateTime(previewState.record?.created_at) },
+                      { label: 'Reason', value: previewState.record?.reason },
+                      { label: 'Reviewer’s note', value: previewState.record?.reviewed_notes },
                     ]}
                   />
                 ),
               },
+              previewState.record?.requested_changes?.lines ? {
+                title: `Counted differently (${previewState.record.requested_changes.lines.length})`,
+                children: (
+                  <ul className="divide-y divide-border rounded-lg border border-border">
+                    {previewState.record.requested_changes.lines.map((line) => (
+                      <li key={line.itemId} className="flex items-start justify-between gap-4 px-4 py-2 text-sm">
+                        <span className="min-w-0"><span className="block truncate font-medium">{line.name}</span><span className="text-xs text-muted-foreground">{line.sku}</span></span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          {Object.entries(line.counted).map(([field, value]) => (
+                            <span key={field} className="block">{td(`count_${field}`)}: {line.system[field]} → <b className={value < line.system[field] ? 'text-rose-600' : 'text-emerald-600'}>{value}</b></span>
+                          ))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ),
+              } : null,
             ]
             : previewState.kind === 'user'
               ? [

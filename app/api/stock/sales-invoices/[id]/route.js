@@ -4,6 +4,7 @@ import { approverUserIds, getRoleFlags, normalizeStockRole, notifyUsers, recordT
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { cancelSourceVoucher, ensurePartyLedger, postSalesInvoice, withBooks } from '@/lib/accounts-db';
 import { istToday } from '@/lib/attendance.mjs';
+import { belowMinimum } from '@/lib/price-list.mjs';
 import {
   computeInvoiceTotals,
   estimateChanges,
@@ -55,13 +56,27 @@ export const GET = stockRoute(async function GET(request, context) {
  * invoice_seq) is the backstop. Totals are recomputed here because the
  * business's state may have been corrected since the estimate was raised.
  */
-async function approve(invoiceId, appUser, { acknowledgeCreditLimit = false } = {}) {
+async function approve(invoiceId, appUser, { acknowledgeCreditLimit = false, acknowledgeLowRate = false } = {}) {
   const { hasAccounts } = await getStockSchemaCapabilities();
   return withBooks(appUser, async (tx) => {
     const invoice = (await tx('SELECT * FROM stock_sales_invoices WHERE id = $1 FOR UPDATE', [invoiceId]))[0];
     if (!invoice) throw Object.assign(new Error('Invoice not found'), { statusCode: 404 });
     if (invoice.status === 'approved') return { invoice, idempotent: true };
     if (invoice.status !== 'pending') throw conflict(`Only a pending estimate can be approved (this one is ${invoice.status}).`);
+
+    // Under the price list's minimum: the approver sees the figures and decides.
+    if (!acknowledgeLowRate) {
+      const low = belowMinimum(invoice.items, await tx(
+        'SELECT id, min_rate, pieces_per_box FROM stock_items WHERE id = ANY($1::bigint[]) AND min_rate > 0',
+        [invoice.items.map((item) => Number(item.itemId)).filter(Boolean)]
+      ));
+      if (low.length) {
+        throw Object.assign(
+          new Error(`Below the minimum rate: ${low.map((row) => `${row.label} at ₹${row.rate} (minimum ₹${row.min})`).join('; ')}.`),
+          { statusCode: 409, code: 'low_rate' }
+        );
+      }
+    }
 
     const business = (await tx('SELECT * FROM stock_businesses WHERE id = $1', [invoice.business_id]))[0];
     if (!business?.is_active) throw conflict('This branch’s business is inactive. Assign an active business in Branches.');
@@ -150,7 +165,8 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
     if (!current || !canViewInvoice(appUser, current)) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     }
-    if (current.dispatch_id) throw conflict(`Already dispatched as ${current.dispatch_number}.`);
+    const deliveryOnly = ['close_delivery', 'reopen_delivery'].includes(body.action);
+    if (current.dispatch_id && !deliveryOnly) throw conflict(`Already dispatched as ${current.dispatch_number}.`);
 
     // No self-approval: a seller who is also an approver needs someone else to
     // review what they raised or are credited with.
@@ -176,7 +192,18 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       [invoiceId]
     ))[0]);
 
-    if (body.action === 'update') {
+    if (deliveryOnly) {
+      // The customer cut the order short, or the goods left on a dispatch that
+      // was never linked: nothing more to send, so nothing stays promised.
+      if (!isApprover) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      if (current.status !== 'approved') throw conflict('Only an issued invoice has a delivery.');
+      const closing = body.action === 'close_delivery';
+      [invoice] = await sql(
+        `UPDATE stock_sales_invoices SET delivery_closed_at = ${closing ? 'NOW()' : 'NULL'}, updated_at = NOW() WHERE id = $1 RETURNING *`,
+        [invoiceId]
+      );
+      summary = `${current.invoice_number} for ${current.bill_to_name}: ${closing ? 'nothing more to send' : 'delivery reopened'}`;
+    } else if (body.action === 'update') {
       // The seller fixes their own estimate until a proforma goes out; an
       // approver corrects anyone's before approving. Same validation as raising one.
       if (current.status !== 'pending') throw conflict('Only a pending estimate can be edited.');
@@ -255,7 +282,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
     } else if (body.action === 'approve') {
       if (!isApprover) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       if (isOwn) return ownError();
-      const result = await approve(invoiceId, appUser, { acknowledgeCreditLimit: body.acknowledgeCreditLimit === true });
+      const result = await approve(invoiceId, appUser, { acknowledgeCreditLimit: body.acknowledgeCreditLimit === true, acknowledgeLowRate: body.acknowledgeLowRate === true });
       invoice = result.invoice;
       if (result.idempotent) return NextResponse.json({ invoice, idempotent: true });
       summary = `Invoice ${invoice.invoice_number} issued to ${invoice.bill_to_name}`;

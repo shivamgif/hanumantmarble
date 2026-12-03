@@ -215,7 +215,7 @@ async function upsertItemMaster(item, orderedBoxes = 0) {
   }
 
   updates.push(
-    'reorder_level = EXCLUDED.reorder_level',
+    'reorder_level = CASE WHEN stock_items.reorder_locked THEN stock_items.reorder_level ELSE EXCLUDED.reorder_level END',
     'safety_stock = EXCLUDED.safety_stock',
     'purchase_price = EXCLUDED.purchase_price',
     'landed_cost = EXCLUDED.landed_cost',
@@ -434,6 +434,10 @@ export const POST = stockRoute(async function POST(request) {
       }
     }
     const freight = parseFreight(body);
+    // A foreign key skips RLS, so make sure the order is this company's.
+    if (body.purchaseOrderId && !(await sql('SELECT 1 FROM stock_purchase_orders WHERE id = $1', [Number(body.purchaseOrderId) || 0]))[0]) {
+      return NextResponse.json({ error: 'That purchase order no longer exists.' }, { status: 400 });
+    }
 
     const shipmentRows = await sql(
       `INSERT INTO stock_inbound_shipments (

@@ -93,6 +93,15 @@ async function searchRecords(q, { signal, withInvoices }) {
     .catch(() => []);
 
   const groups = await Promise.all([
+    // 403 for stock staff: no group.
+    get(`/api/stock/customers?search=${enc}`, (json) => (json.customers || []).map((row) => ({
+      id: `customer-${row.id}`,
+      group: 'Customers',
+      icon: Users,
+      label: row.name,
+      description: row.phone,
+      href: `/stock/customers/${row.id}`,
+    }))),
     get(`/api/stock/dispatches?search=${enc}&pageSize=5`, (json) => (json.dispatches || []).map((row) => ({
       id: `dispatch-${row.id}`,
       group: 'Dispatches',

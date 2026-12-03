@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { buildEwbJson, EWB_NUMBER_PATTERN, needsEwayBill } from '@/lib/ewaybill.mjs';
 import { loadSalesInvoice, sellerFor } from '@/lib/sales-invoices';
+import { leftToSend } from '@/lib/delivery.mjs';
 
 /**
  * E-way bill for a dispatch registered from a tax invoice.
@@ -37,12 +38,20 @@ async function load(request, context) {
   }
   const invoice = await loadSalesInvoice(shipment.sales_invoice_id);
   const business = (await sellerFor(invoice)).business;
-  return { appUser, shipment, invoice, business };
+  const rows = await sql('SELECT item_id, sell_unit, loaded_whole_qty, qty_sqft FROM stock_outbound_shipment_items WHERE outbound_shipment_id = $1', [shipment.id]);
+  const wholeInvoice = !leftToSend(invoice.items, rows.map((row) => ({
+    itemId: row.item_id, piece: row.sell_unit === 'piece', qty: Number(row.qty_sqft) || Number(row.loaded_whole_qty),
+  }))).length;
+  return { appUser, shipment, invoice, business, wholeInvoice };
 }
 
 export const GET = stockRoute(async function GET(request, context) {
   const ctx = await load(request, context);
   if (ctx.error) return ctx.error;
+  // ponytail: no file for part loads. The portal wants a delivery challan for those; build it once the CA confirms the codes.
+  if (!ctx.wholeInvoice) {
+    return NextResponse.json({ error: 'This truck carries part of the invoice. Make its e-way bill on the portal from the delivery challan, then type the number here.' }, { status: 400 });
+  }
   try {
     return NextResponse.json({
       document: buildEwbJson(ctx.shipment, ctx.invoice, ctx.business),

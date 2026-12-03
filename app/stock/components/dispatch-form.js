@@ -3,6 +3,7 @@
 import { memo, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { Plus, Send, Truck, X, Package } from 'lucide-react';
+import { unitRate } from '@/lib/price-list.mjs';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -38,9 +39,10 @@ function InvoiceTaxFields({ control, index, tc }) {
 
 // `invoice`: the same row on the estimate form — no broken-stock toggle (broken
 // pieces are never billed) and no returns; HSN and GST % instead.
-export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, control, allItems, t, tc, userRole, totalItems, onRemoveItem, invoice = false }) {
+export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, control, allItems, t, tc, userRole, totalItems, onRemoveItem, lastRates, invoice = false }) {
   const canEditReturns = ['admin', 'manager'].includes(userRole);
-  const { watch, setValue } = useFormContext();
+  const { watch, setValue, getValues } = useFormContext();
+  const itemId = watch(`items.${index}.itemId`);
   const itemCategory = watch(`items.${index}.itemCategory`);
   const sellUnit = watch(`items.${index}.sellUnit`);
   const itemLabel = watch(`items.${index}.itemLabel`);
@@ -50,6 +52,17 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
   const isStone = itemCategory === 'stone';
   const showBrokenToggle = !isBag && !invoice;
   // Estimates take the rate as quoted to the customer, GST included.
+  const stockItem = invoice ? (allItems || []).find((item) => String(item.id) === String(itemId)) : null;
+  // The price list fills the rate, and follows a new item or unit until someone types their own.
+  const fillRate = (item, unit) => {
+    const name = `items.${index}.ratePerUnit`;
+    const listed = stockItem ? unitRate(stockItem.list_rate, sellUnit, stockItem.pieces_per_box) : 0;
+    const typed = Number(getValues(name)) || 0;
+    const next = unitRate(item?.list_rate, unit, item?.pieces_per_box);
+    if (!typed || typed === listed) setValue(name, next ? String(next) : '', { shouldDirty: true });
+  };
+  const last = lastRates?.[itemId];
+  const rateHint = last ? `${tc?.lastPaid ?? 'Last paid'} ₹${last.rate.toLocaleString('en-IN')} / ${last.unit} · ${last.soldOn.split('-').reverse().join('-')}` : undefined;
   const inclGst = invoice ? ` (${tc?.inclGst ?? 'incl. GST'})` : '';
 
   return (
@@ -91,6 +104,7 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
                     onItemSelect={(item) => {
                       setValue(`items.${index}.itemCategory`, item.unit_of_measure === 'bag' ? 'bag' : item.unit_of_measure === 'sqft' ? 'stone' : 'tile');
                       if (invoice && item.hsn_code) setValue(`items.${index}.hsnCode`, item.hsn_code);
+                      if (invoice) fillRate(item, sellUnit);
                     }}
                     items={allItems}
                     placeholder={t('selectItem')}
@@ -131,7 +145,7 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
         {isStone ? (
           <div className={`grid grid-cols-1 gap-4 sm:grid-cols-3`}>
             <StockFormField control={control} name={`items.${index}.qtySqft`} label={tc?.qtySqft ?? 'Qty (Sqft)'} type="number" min="0" step="0.001" placeholder="0" />
-            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(tc?.ratePerSqft ?? 'Rate / Sqft') + inclGst} />
+            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(tc?.ratePerSqft ?? 'Rate / Sqft') + inclGst} hint={rateHint} />
             {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : (
               <StockFormField control={control} name={`items.${index}.returnQtySqft`} label={tc?.retSqft ?? 'Return Sqft'} type="number" min="0" step="0.001" placeholder="0" disabled={!canEditReturns} />
             )}
@@ -139,7 +153,7 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
         ) : isBag ? (
           <div className={`grid grid-cols-1 gap-4 sm:grid-cols-3`}>
             <StockFormField control={control} name={`items.${index}.qtyBags`} label={tc?.qtyBags ?? 'Qty (Bags)'} type="number" min="0" placeholder="0" />
-            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(tc?.ratePerBag ?? 'Rate / Bag') + inclGst} />
+            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(tc?.ratePerBag ?? 'Rate / Bag') + inclGst} hint={rateHint} />
             {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : (
               <StockFormField control={control} name={`items.${index}.returnQtyBags`} label={tc?.retBags ?? 'Return Bags'} type="number" min="0" placeholder="0" disabled={!canEditReturns} />
             )}
@@ -168,7 +182,7 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
                     key={u}
                     type="button"
                     aria-pressed={sellUnit === u}
-                    onClick={() => setValue(`items.${index}.sellUnit`, u)}
+                    onClick={() => { if (invoice && stockItem) fillRate(stockItem, u); setValue(`items.${index}.sellUnit`, u); }}
                     className={`h-7 flex-1 rounded-md px-2 text-xs transition-colors ${sellUnit === u ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`}
                   >
                     {u === 'box' ? (tc?.box ?? 'Box') : (tc?.piece ?? 'Piece')}
@@ -176,7 +190,7 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
                 ))}
               </div>
             </div>
-            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(sellUnit === 'piece' ? (tc?.ratePerPiece ?? 'Rate / Piece') : (tc?.ratePerBox ?? 'Rate / Box')) + inclGst} />
+            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(sellUnit === 'piece' ? (tc?.ratePerPiece ?? 'Rate / Piece') : (tc?.ratePerBox ?? 'Rate / Box')) + inclGst} hint={rateHint} />
             {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : (
               <>
                 <StockFormField control={control} name={`items.${index}.returnWholeQty`} label={tc?.retWhole ?? 'Ret. Whole'} type="number" min="0" placeholder="0" disabled={!canEditReturns} />

@@ -1029,7 +1029,12 @@ export function ReorderNowWidget({ items, query, range, onDrill }) {
     <AnalyticsCard
       title={t('reorderNow')}
       subtitle={`${t('reorderRangeSubtitle')} · ${formatRangeLabel(range)}`}
-      topRight={items.length > 0 ? <CsvExportButton type="reorder" query={query} label={t('exportCsv')} /> : null}
+      topRight={items.length > 0 ? (
+        <span className="flex items-center gap-2">
+          <Link href="/stock?view=purchases&order=new" className="text-xs font-semibold text-brand-primary hover:underline">{t('orderStock')}</Link>
+          <CsvExportButton type="reorder" query={query} label={t('exportCsv')} />
+        </span>
+      ) : null}
     >
       {items.length === 0 ? (
         <EmptyState label={t('noData')} />

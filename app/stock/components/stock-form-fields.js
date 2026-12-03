@@ -354,20 +354,22 @@ function itemLabel(item) {
 
 // Available stock summary for picker rows — helps distinguish near-duplicate
 // SKUs (same name, different stock) at selection time. Display-only.
+const promised = (item) => (Number(item.promised_qty) > 0 ? ` · ${Number(item.promised_qty).toLocaleString('en-IN')} promised` : '');
+
 function itemStockSummary(item) {
   // Stone is stocked in sqft; reading the box columns would tell a salesperson
   // "0 whole" for an item that has thousands of sqft on hand.
   if (item.unit_of_measure === 'sqft') {
     const sqft = Number(item.current_sqft ?? 0);
     const size = item.last_slab_size_label ? ` · last ${item.last_slab_size_label}` : '';
-    return `${sqft.toLocaleString('en-IN', { maximumFractionDigits: 2 })} sqft${size}`;
+    return `${sqft.toLocaleString('en-IN', { maximumFractionDigits: 2 })} sqft${size}${promised(item)}`;
   }
   const whole = Number(item.current_whole_qty ?? 0);
   const broken = Number(item.current_broken_qty ?? 0);
   const unit = item.unit_of_measure === 'bag' ? 'bags' : 'whole';
   const parts = [`${whole} ${unit}`];
   if (broken > 0) parts.push(`${broken} broken`);
-  return parts.join(' · ');
+  return parts.join(' · ') + promised(item);
 }
 
 export function ItemSuggestCombobox({ value, onChange, onItemSelect, items = [], placeholder, className, onBlur, disabled, fallbackLabel, ...props }) {

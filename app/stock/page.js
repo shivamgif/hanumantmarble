@@ -17,7 +17,7 @@ import { useFormDraft } from '@/hooks/useFormDraft';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { goalTier } from './analytics/lib/streak.mjs';
-import { isCharge } from '@/lib/gst-invoice.mjs';
+import { leftToSend } from '@/lib/delivery.mjs';
 import { useStockFormStore } from '@/lib/stores/stock-form-store';
 import {
   createArrivalItemRow,
@@ -212,10 +212,13 @@ export default function StockDashboard() {
     qtyBags: t('qtyBags'),
     returnQtyBags: t('returnQtyBags'),
     weightPerBag: t('weightPerBag'),
+    editRates: t('editRates'),
+    countStock: t('countStock'),
+    challan: t('challan'),
   }), [t, language]);
 
   const { user, isLoading: userLoading } = useAuthUser();
-  const { accessUser } = useStockAccess(user);
+  const { accessUser, accessTenant } = useStockAccess(user);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -231,6 +234,12 @@ export default function StockDashboard() {
   const [arrivalSearch, setArrivalSearch] = useState('');
   const [dispatchSearch, setDispatchSearch] = useState('');
   const [stockSearch, setStockSearch] = useState('');
+  // Typing into the inventory list: 'rates' or 'count', and what was typed so far.
+  const [stockMode, setStockModeState] = useState(null);
+  const [stockEdits, setStockEdits] = useState({});
+  const setStockMode = useCallback((mode) => { setStockEdits({}); setStockModeState(mode); }, []);
+  const [ordersOpen, setOrdersOpen] = useState(null); // 'list' | 'new'
+  const [receivingOrder, setReceivingOrder] = useState(null); // the purchase form is for this order
   const [arrivalSort, setArrivalSort] = useState({ key: 'datetime', direction: 'desc' });
   const [dispatchSort, setDispatchSort] = useState({ key: 'datetime', direction: 'desc' });
   const [stockSort, setStockSort] = useState({ key: 'sku', direction: 'asc' });
@@ -308,7 +317,7 @@ export default function StockDashboard() {
   const dispatchItemsFieldArray = useFieldArray({ control: dispatchForm.control, name: 'items' });
   const arrivalItems = useWatch({ control: arrivalForm.control, name: 'items' }) || [];
   const arrivalDraft = useFormDraft(arrivalForm, 'purchase-tile', {
-    userId: accessUser?.id, active: arrivalSheetOpen && !editingArrivalId && !editingBagArrivalId,
+    userId: accessUser?.id, active: arrivalSheetOpen && !editingArrivalId && !editingBagArrivalId && !receivingOrder,
   });
   const dispatchDraft = useFormDraft(dispatchForm, 'dispatch', {
     userId: accessUser?.id, active: dispatchSheetOpen && !editingDispatchId && !fromInvoice,
@@ -734,6 +743,7 @@ export default function StockDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: editingArrivalId ? 'update' : undefined,
+          purchaseOrderId: values.purchaseOrderId || undefined,
           purchaseNumber: trimText(values.shipmentNumber) || undefined,
           purchaseDate: values.invoiceDate || undefined,
           shipmentNumber: trimText(values.shipmentNumber) || undefined,
@@ -802,7 +812,7 @@ export default function StockDashboard() {
         invalidateShipmentCache('arrival', json.shipment.id);
       }
 
-      if (!editingArrivalId) arrivalDraft.clear();
+      if (!editingArrivalId && !receivingOrder) arrivalDraft.clear();
       arrivalForm.reset(createInitialArrivalDraft());
       resetArrivalAttachments();
       setArrivalSheetOpen(false);
@@ -848,7 +858,7 @@ export default function StockDashboard() {
     } finally {
       setArrivalSubmitting(false);
     }
-  }, [canCreateArrival, arrivalForm, arrivalAttachments, resetArrivalAttachments, setArrivalSheetOpen, refreshDashboard, editingArrivalId, language, t, arrivalDraft]);
+  }, [canCreateArrival, arrivalForm, arrivalAttachments, resetArrivalAttachments, setArrivalSheetOpen, refreshDashboard, editingArrivalId, language, t, arrivalDraft, receivingOrder]);
 
   const handleNewArrival = useCallback(() => {
     setEditingArrivalId(null);
@@ -856,6 +866,27 @@ export default function StockDashboard() {
     setArrivalNotice(null);
     setArrivalSheetOpen(true);
   }, [arrivalForm, setArrivalSheetOpen]);
+
+  // Goods against a purchase order: the usual purchase form, already filled.
+  // Bags and stone have their own forms, filled in purchases-panel.js.
+  const handleReceiveOrder = useCallback((order) => {
+    setOrdersOpen(null);
+    setEditingArrivalId(null);
+    setArrivalNotice(null);
+    setReceivingOrder(order);
+    if (order.items[0].kind === 'tile') {
+      const byId = new Map((data?.activeItems || []).map((item) => [Number(item.id), item]));
+      arrivalForm.reset({
+        ...createInitialArrivalDraft(),
+        purchaseOrderId: String(order.id),
+        supplierName: order.supplier_name || '',
+        items: order.items.map((item) => ({ ...createArrivalItemRow(), itemId: String(item.itemId), itemName: item.name, orderedBoxes: String(item.qty), wholeQty: String(item.qty) })),
+      });
+      order.items.forEach((item, index) => { if (byId.has(item.itemId)) autoPopulateArrivalItem(index, byId.get(item.itemId)); });
+    }
+    setArrivalSheetOpen(true);
+  }, [arrivalForm, autoPopulateArrivalItem, data?.activeItems, setArrivalSheetOpen]);
+  useEffect(() => { if (!arrivalSheetOpen) setReceivingOrder(null); }, [arrivalSheetOpen]);
 
   const handleEditArrival = useCallback(async (row) => {
     setArrivalNotice({ type: 'info', message: t('loadingPurchaseDetails') });
@@ -1261,6 +1292,14 @@ export default function StockDashboard() {
   }, [data, processedDeepLink, searchParams]);
 
   useEffect(() => {
+    // ?order=new, from "Reorder now" in Analytics.
+    const order = searchParams.get('order');
+    if (order) {
+      setActiveTableView('purchases');
+      setOrdersOpen(order === 'new' ? 'new' : 'list');
+      router.replace('/stock?view=purchases');
+      return;
+    }
     const requestedNewForm = searchParams.get('new');
     if (!requestedNewForm) return;
 
@@ -1307,11 +1346,11 @@ export default function StockDashboard() {
       if (!response.ok) throw new Error(json.error || 'Failed to load invoice');
       const invoice = json.invoice;
 
-      if (invoice.dispatch_id) {
+      if (invoice.fully_sent) {
         setDispatchSheetOpen(false);
         setDispatchNotice(null);
-        setToast({ type: 'success', message: ti('alreadyDispatched', { number: invoice.invoice_number, dispatch: invoice.dispatch_number }) });
-        openShipmentPreview('dispatch', { id: invoice.dispatch_id, shipment_number: invoice.dispatch_number });
+        setToast({ type: 'success', message: ti('alreadyDispatched', { number: invoice.invoice_number, dispatch: invoice.dispatch_number || '—' }) });
+        if (invoice.dispatch_id) openShipmentPreview('dispatch', { id: invoice.dispatch_id, shipment_number: invoice.dispatch_number });
         return;
       }
       if (invoice.status !== 'approved') {
@@ -1330,9 +1369,9 @@ export default function StockDashboard() {
         salespersonUserId: invoice.salesperson_user_id != null ? String(invoice.salesperson_user_id) : '',
         notes: invoice.notes || '',
         // Invoice lines are stored in the dispatch row shape; only the
-        // quantity field that matches the category is filled. Charges
-        // (cartage) are billed, not loaded.
-        items: invoice.items.filter((item) => !isCharge(item)).map((item) => ({
+        // quantity field that matches the category is filled, with what earlier
+        // trucks have not taken.
+        items: leftToSend(invoice.items, invoice.sent).map((item) => ({
           ...createDispatchItemRow(),
           itemId: String(item.itemId),
           itemLabel: item.itemLabel,
@@ -1341,7 +1380,8 @@ export default function StockDashboard() {
           loadedWholeQty: item.itemCategory === 'tile' ? String(item.loadedWholeQty) : '',
           qtyBags: item.itemCategory === 'bag' ? String(item.qtyBags) : '',
           qtySqft: item.itemCategory === 'stone' ? String(item.qtySqft) : '',
-          ratePerUnit: String(item.ratePerUnit),
+          // To the paisa: the box refuses the invoice's four decimals, and dispatches store two.
+          ratePerUnit: String(Math.round(item.ratePerUnit * 100) / 100),
         })),
       });
       setSalesInvoiceId(invoice.id);
@@ -1409,6 +1449,14 @@ export default function StockDashboard() {
     { label: t('pendingPurchases'), value: pendingArrivals, trend: pendingArrivals === 0 ? 100 : -Math.min(pendingArrivals * 10, 100), trendLabel: t('queueHealth'), icon: PackageCheck, isNeutral: true },
     { label: t('pendingDispatches'), value: pendingDispatches, trend: pendingDispatches === 0 ? 100 : -Math.min(pendingDispatches * 10, 100), trendLabel: t('dispatchReadiness'), icon: BarChart3, isNeutral: true },
   ], [totalStockUnits, totalWholeStock, pendingArrivals, pendingDispatches, divisionBreakdown, t]);
+
+  // From an item's panel: the same list, narrowed to that item.
+  const editItemInList = useCallback((mode, item) => {
+    closePreview();
+    setActiveTableView('items');
+    setStockSearch(item.sku);
+    setStockMode(mode);
+  }, [closePreview, setStockMode]);
 
   const stockPaginationWithPage = useMemo(() => ({ ...stockPagination, setPage: setStockPage }), [stockPagination]);
 
@@ -1564,6 +1612,13 @@ export default function StockDashboard() {
             tc={tc}
             pageSize={pageSize}
             setPageSize={setPageSize}
+            userRole={accessRole}
+            mode={stockMode}
+            setMode={setStockMode}
+            edits={stockEdits}
+            setEdits={setStockEdits}
+            onSaved={refreshDashboard}
+            onToast={setToast}
           />
         </div>
       )}
@@ -1614,6 +1669,11 @@ export default function StockDashboard() {
           userRole={accessRole}
           onNewArrival={handleNewArrival}
           arrivalDraft={arrivalDraft}
+          ordersOpen={ordersOpen}
+          setOrdersOpen={setOrdersOpen}
+          receivingOrder={receivingOrder}
+          onReceiveOrder={handleReceiveOrder}
+          companyName={accessTenant?.name}
           userId={accessUser?.id}
           onEdit={handleEditArrival}
           editingBagArrivalId={editingBagArrivalId}
@@ -1685,6 +1745,7 @@ export default function StockDashboard() {
         onRequestChanges={onRequestShipmentChanges}
         onMarkPaid={onMarkShipmentPaid}
         onShowroomChanged={handleShowroomChanged}
+        onEditItem={editItemInList}
       />
 
       <ReasonDialog request={reasonDialog} onClose={() => setReasonDialog(null)} />

@@ -15,6 +15,7 @@ export const STATUS_TONE = {
   pending: 'bg-muted text-amber-700 dark:text-amber-400',
   approved: 'bg-muted text-emerald-700 dark:text-emerald-400',
   dispatched: 'bg-muted text-sky-700 dark:text-sky-400',
+  part_sent: 'bg-muted text-violet-700 dark:text-violet-400',
   rejected: 'bg-muted text-rose-700 dark:text-rose-400',
   cancelled: 'bg-slate-500/10 text-slate-500',
 };

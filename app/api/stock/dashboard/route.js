@@ -4,7 +4,8 @@ import { sql } from '@/lib/db';
 import { PURCHASE_GST_SQL } from '@/lib/gst-invoice.mjs';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
-import { listSalesInvoices } from '@/lib/sales-invoices';
+import { listSalesInvoices, promisedStock } from '@/lib/sales-invoices';
+import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import {
   netRevenueExpr,
   ownershipFilter,
@@ -32,6 +33,9 @@ export const GET = stockRoute(async function GET(request) {
   const salespersonDivisionIds = isSalesperson
     ? (appUser?.division_ids?.length ? appUser.division_ids : [-1])
     : null;
+
+  // The minimum rate is for approvers: a seller who knows it quotes it.
+  const { canApprove } = getRoleFlags(appUser?.role);
 
   try {
     const schemaCaps = await getStockSchemaCapabilities();
@@ -102,6 +106,8 @@ export const GET = stockRoute(async function GET(request) {
            i.current_piece_remainder,
            i.current_broken_piece_remainder,
            i.reorder_level,
+           i.list_rate,
+           ${canApprove ? 'i.min_rate,' : ''}
            i.tiles_per_box,
            i.pieces_per_box,
            i.thickness_mm,
@@ -172,7 +178,7 @@ export const GET = stockRoute(async function GET(request) {
       ? listSalesInvoices({ status: 'to_dispatch' })
       : Promise.resolve([]);
 
-    const [dashboardResults, allSuggestions, currentMonthValueRows, sellFirstRows, toDispatchRows] = await Promise.all([dashboardPromise, suggestionsPromise, currentMonthValuePromise, sellFirstPromise, toDispatchPromise]);
+    const [dashboardResults, allSuggestions, currentMonthValueRows, sellFirstRows, toDispatchRows, promised] = await Promise.all([dashboardPromise, suggestionsPromise, currentMonthValuePromise, sellFirstPromise, toDispatchPromise, promisedStock()]);
     const [[headRow = {}], activeItems] = dashboardResults;
     const { pending_arrival_count: pendingArrivals, pending_dispatch_count: pendingDispatches, ...summary } = headRow;
     const { stoneType, stoneItemName, ...suggestions } = allSuggestions;
@@ -181,7 +187,7 @@ export const GET = stockRoute(async function GET(request) {
       role: normalizeStockRole(appUser?.role),
       suggestions,
       summary,
-      activeItems,
+      activeItems: activeItems.map((item) => ({ ...item, promised_qty: promised.get(Number(item.id)) || 0 })),
       pendingArrivalCount: Number(pendingArrivals ?? 0),
       pendingDispatchCount: Number(pendingDispatches ?? 0),
       currentMonthDispatchValue: Number(currentMonthValueRows[0]?.current_month_dispatch_value ?? 0),

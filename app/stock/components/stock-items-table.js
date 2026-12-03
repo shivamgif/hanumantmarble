@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback } from 'react';
-import { Download, Boxes, ChevronUp, ChevronDown, Package, Search } from 'lucide-react';
+import { ClipboardCheck, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Search } from 'lucide-react';
+import { ItemEditBar, ItemInputs } from './item-edit';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS } from '../lib/stock-utils';
@@ -34,7 +35,7 @@ function stockQty(item, t) {
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize }) {
+export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, onSaved, onToast }) {
   const toggleSort = useCallback((key) => {
     setSort((current) => ({
       key,
@@ -47,6 +48,12 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         {tabs}
         <div className={PANEL_ACTIONS_CLASS}>
+        {['admin', 'manager'].includes(userRole) ? (
+          <button type="button" aria-pressed={mode === 'rates'} onClick={() => setMode(mode === 'rates' ? null : 'rates')} className={PILL_BUTTON_CLASS}><IndianRupee className="h-4 w-4" /> {t('editRates')}</button>
+        ) : null}
+        {['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
+          <button type="button" aria-pressed={mode === 'count'} onClick={() => setMode(mode === 'count' ? null : 'count')} className={PILL_BUTTON_CLASS}><ClipboardCheck className="h-4 w-4" /> {t('countStock')}</button>
+        ) : null}
         <button
           type="button"
           onClick={() => {
@@ -81,7 +88,8 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
       </div>
       <div id="current-stock" className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
 
-        {kpis && <div className="border-b border-border px-4 py-4 sm:px-4">{kpis}</div>}
+        {mode ? <ItemEditBar key={mode} mode={mode} edits={edits} onToast={onToast} onDone={(saved) => { setMode(null); if (saved) onSaved(); }} t={t} /> : null}
+        {kpis && !mode && <div className="border-b border-border px-4 py-4 sm:px-4">{kpis}</div>}
         <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-2">
           <div className="relative group">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -102,7 +110,8 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
             const sr = showroomSplit(item);
             return (
               <li key={item.id}>
-                <button type="button" onClick={() => openPreview(item)} className="flex w-full items-start justify-between gap-2 px-4 py-2 text-left active:bg-muted/60">
+                {mode ? <div className="px-4 pt-2"><p className="mb-2 text-sm font-medium">{item.name} <span className="text-xs text-muted-foreground">{item.sku}</span></p><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} /></div> : null}
+                <button type="button" onClick={() => openPreview(item)} className={`${mode ? 'hidden' : 'flex'} w-full items-start justify-between gap-2 px-4 py-2 text-left active:bg-muted/60`}>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       {item.name}
@@ -119,6 +128,7 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
                     {Number(item.current_broken_qty || 0) > 0 && item.unit_of_measure !== 'bag' && item.unit_of_measure !== 'sqft' ? (
                       <p className="text-xs tabular-nums text-amber-700 dark:text-amber-400">{item.current_broken_qty} {t('broken').toLowerCase()}</p>
                     ) : null}
+                    {item.promised_qty > 0 ? <p className="text-xs tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t('promised')}</p> : null}
                     {sr.total ? <p className="text-xs tabular-nums text-slate-500">{fmtQty(sr.total)} {tc.atShowroom ?? 'at showroom'}</p> : null}
                   </div>
                 </button>
@@ -166,11 +176,11 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
                   <tr
                     key={item.id}
                     className="group/row cursor-pointer transition-colors duration-100 hover:bg-muted/60 focus-visible:bg-muted/60 outline-none"
-                    onClick={() => openPreview(item)}
-                    tabIndex={0}
+                    onClick={() => { if (!mode) openPreview(item); }}
+                    tabIndex={mode ? -1 : 0}
                     role="button"
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
+                      if (!mode && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault();
                         openPreview(item);
                       }
@@ -188,16 +198,18 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
                         <span className="">{item.sku}</span>
-                        {[stockSpec(item), item.division_name || item.brand_name].filter(Boolean).map((bit) => (
+                        {[stockSpec(item), item.division_name || item.brand_name, Number(item.list_rate) > 0 && `₹${fmtQty(item.list_rate)}`].filter(Boolean).map((bit) => (
                           <span key={bit} className="contents"><span aria-hidden="true">·</span><span>{bit}</span></span>
                         ))}
                       </div>
                     </td>
+                    {mode ? <td colSpan={4} className="px-4 py-2"><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} /></td> : <>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <div className={`tabular-nums text-sm font-semibold ${q.low ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`} title={q.low ? `At or below reorder level (${item.reorder_level})` : undefined}>
                         {q.value} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">{q.unit}</span>
                       </div>
                       {q.extra ? <div className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{q.extra}</div> : null}
+                      {item.promised_qty > 0 ? <div className="text-[11px] tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t('promised')}</div> : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       {!isTile ? (
@@ -232,6 +244,7 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <div className="tabular-nums text-sm text-slate-500 dark:text-slate-400">{item.reorder_level}</div>
                     </td>
+                    </>}
                   </tr>
                 );
               })}

@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { Ban, Check, CheckCircle2, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
+import { Ban, Check, CheckCircle2, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
 import { useAuthUser } from '@/lib/auth-client';
@@ -303,7 +303,7 @@ export default function InvoicesPage() {
   }, [canRaise, loadFormSetup]);
 
   /** Opens the estimate form: blank for a new one, prefilled to review `invoice`, or to `copy` it into a new one. */
-  const openEstimateForm = useCallback(async (invoice = null, { copy = false } = {}) => {
+  const openEstimateForm = useCallback(async (invoice = null, { copy = false, customerId = null } = {}) => {
     setNotice(null);
     setBlankReady(false);
     setEditing(copy ? null : invoice);
@@ -323,26 +323,30 @@ export default function InvoicesPage() {
         // else the only branch.
         const home = branches.find((branch) => Number(branch.id) === Number(seller?.defaultLocationId));
         const showrooms = branches.filter((branch) => branch.locationType === 'showroom');
-        form.reset(blankInvoice({
+        const blank = blankInvoice({
           branch: home || (showrooms.length === 1 ? showrooms[0] : null) || (branches.length === 1 ? branches[0] : null),
           stateCode: business?.stateCode,
           city: business?.city,
           seller,
-        }));
-        setBlankReady(true);
+        });
+        // From a customer's page: theirs from the start, so no older draft belongs here.
+        const { customer } = customerId ? await fetch(`/api/stock/customers/${customerId}`).then(readJson) : {};
+        form.reset(customer ? { ...blank, customerId: String(customer.id), customerName: customer.name, customerPhoneNumber: customer.phone || '' } : blank);
+        setBlankReady(!customer);
       }
       if (!setup.branches.length) setNotice({ type: 'warning', message: t('branchHint') });
     } catch (err) {
       setNotice({ type: 'error', message: err.message });
     }
   }, [form, formSetup, loadFormSetup, t, accessUser?.id]);
-  const openNewEstimate = useCallback(() => openEstimateForm(), [openEstimateForm]);
+  const openNewEstimate = useCallback((customerId) => openEstimateForm(null, { customerId: Number(customerId) || null }), [openEstimateForm]);
 
   // ?new=estimate, from the topbar's "New estimate" command. Waits for the
   // access user so a viewer who cannot raise one just lands on the list.
   const router = useRouter();
   const searchParams = useSearchParams();
   const wantsNewEstimate = searchParams.get('new') === 'estimate';
+  const customerParam = searchParams.get('customer');
   // ?creditNote=<invoiceId>[&shipment=<id>], from a dispatch's "Raise credit note";
   // ?purchaseNote=<purchaseId>, from a purchase's "Raise debit note".
   const creditNoteParam = searchParams.get('creditNote');
@@ -361,8 +365,8 @@ export default function InvoicesPage() {
     if (!accessUser || handledNewRef.current) return;
     handledNewRef.current = true;
     router.replace('/stock/invoices');
-    if (canRaise) openNewEstimate();
-  }, [wantsNewEstimate, accessUser, canRaise, openNewEstimate, router]);
+    if (canRaise) openNewEstimate(customerParam);
+  }, [wantsNewEstimate, customerParam, accessUser, canRaise, openNewEstimate, router]);
 
   const act = useCallback(async (invoice, action, extra = {}) => {
     setBusyId(invoice.id);
@@ -375,14 +379,15 @@ export default function InvoicesPage() {
       setToast({ type: 'success', message: json.message || t(action === 'reject' ? 'rejected' : 'cancelled') });
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      // Over the customer's credit limit: the approver decides, with the numbers in front of them.
-      if (err.code === 'credit_limit' && action === 'approve') {
+      // Over the credit limit or under the minimum rate: the approver decides, with the numbers in front of them.
+      const acknowledge = { credit_limit: 'acknowledgeCreditLimit', low_rate: 'acknowledgeLowRate' }[err.code];
+      if (acknowledge && action === 'approve') {
         setReasonDialog({
           title: t('approve'),
           description: err.message,
-          placeholder: t('notes'),
+          inputType: 'none',
           confirmText: t('approve'),
-          onSubmit: () => act(invoice, 'approve', { acknowledgeCreditLimit: true }),
+          onSubmit: () => act(invoice, 'approve', { ...extra, [acknowledge]: true }),
         });
       } else {
         setToast({ type: 'error', message: err.message });
@@ -557,7 +562,7 @@ export default function InvoicesPage() {
         title={t('title')}
         subtitle={t('subtitle')}
         actions={canRaise ? (
-          <button type="button" onClick={openNewEstimate} className={PILL_PRIMARY_BUTTON_CLASS} aria-keyshortcuts="N">
+          <button type="button" onClick={() => openNewEstimate()} className={PILL_PRIMARY_BUTTON_CLASS} aria-keyshortcuts="N">
             <Plus /> {t('newEstimate')} <kbd aria-hidden="true" className={KBD_ON_PRIMARY_CLASS}>N</kbd>
           </button>
         ) : null}
@@ -758,7 +763,9 @@ export default function InvoicesPage() {
                       ) : null}
                       {invoice.dispatch_number ? <span className="text-xs text-slate-500">{invoice.dispatch_number}</span> : null}
                     </div>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{invoice.bill_to_name}</p>
+                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                      {invoice.customer_id ? <Link href={`/stock/customers/${invoice.customer_id}`} className="hover:underline">{invoice.bill_to_name}</Link> : invoice.bill_to_name}
+                    </p>
                     <p className="text-xs text-slate-500">
                       {invoice.location_name} · {invoice.salesperson_name || '—'}
                       {invoice.referred_by_name ? ` · ${t('ref')}: ${invoice.referred_by_name}` : ''} · {formatDateTime(invoice.created_at)}
@@ -792,6 +799,15 @@ export default function InvoicesPage() {
                           label: invoice.proforma_number ? t('extendProforma') : t('issueProforma'),
                           onSelect: () => issueProforma(invoice),
                         },
+                        isApprover && invoice.status === 'approved' && !invoice.fully_sent && {
+                          icon: PackageCheck,
+                          label: t('closeDelivery'),
+                          onSelect: () => setReasonDialog({
+                            title: `${t('closeDelivery')} · ${invoice.invoice_number}`, description: t('closeDeliveryDesc'), inputType: 'none',
+                            confirmText: t('closeDelivery'), dismissText: t('goBack'), onSubmit: () => act(invoice, 'close_delivery'),
+                          }),
+                        },
+                        isApprover && invoice.delivery_closed_at && { icon: RotateCcw, label: t('reopenDelivery'), onSelect: () => act(invoice, 'reopen_delivery') },
                         isApprover && invoice.status === 'approved' && {
                           icon: FileMinus, label: t('creditNote'), onSelect: () => setCreditNoteRequest({ invoiceId: invoice.id }),
                         },

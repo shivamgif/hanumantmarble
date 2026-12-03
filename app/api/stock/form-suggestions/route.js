@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { canSell, customerSuggestions, ensureDatabaseAvailable, getRoleFlags, getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
+import { canSell, customerSuggestions, ensureDatabaseAvailable, getRoleFlags, getStockContext, hasAnyStockRole, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
-import { lastBilling } from '@/lib/sales-invoices';
+import { customerItems, lastBilling } from '@/lib/sales-invoices';
 
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
@@ -23,11 +23,14 @@ export const GET = stockRoute(async function GET(request) {
     // estimate forms to suggest (see CustomerPhoneNameFields).
     const params = new URL(request.url).searchParams;
     if (params.has('customerId')) {
-      // Where they were last billed, for whoever can raise an estimate.
+      // Where they were last billed and what they paid, for whoever can raise an estimate.
       if (!canSell(appUser) && !getRoleFlags(appUser.role).canApprove) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
-      return NextResponse.json({ billing: await lastBilling(Number(params.get('customerId')) || 0) });
+      const customerId = Number(params.get('customerId')) || 0;
+      const owner = normalizeStockRole(appUser.role) === 'salesperson' ? Number(appUser.id) : null;
+      const [billing, items] = [await lastBilling(customerId), await customerItems(customerId, owner)];
+      return NextResponse.json({ billing, lastRates: Object.fromEntries(items.map((item) => [item.itemId, item])) });
     }
     if (params.has('phone') || params.has('customerName')) {
       const customers = await customerSuggestions(params.has('phone') ? { phone: params.get('phone') } : { name: params.get('customerName') });

@@ -1,0 +1,55 @@
+import { NextResponse } from 'next/server';
+import { approverUserIds, generateReference, getStockContext, hasAnyStockRole, normalizeText, notifyUsers, stockRoute } from '@/lib/stock-workflow';
+import { sql } from '@/lib/db';
+import { countDifference, COUNT_REASONS, readCount, systemCount } from '@/lib/stock-count.mjs';
+
+/**
+ * A physical count: { reason, notes, items: [{ itemId, counted: { whole, pieces, broken, sqft } }] }.
+ * Only differences are kept, as a change request another approver confirms
+ * (PATCH /api/stock/change-requests/[id]). Nothing moves until then.
+ */
+export const POST = stockRoute(async function POST(request) {
+  const { session, appUser } = await getStockContext(request);
+  if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+  const body = await request.json().catch(() => ({}));
+  const typed = new Map((Array.isArray(body.items) ? body.items : []).slice(0, 500).map((row) => [Number(row.itemId) || 0, row.counted]));
+  if (!COUNT_REASONS.includes(body.reason)) return NextResponse.json({ error: 'Pick why the stock differs.' }, { status: 400 });
+
+  const stock = await sql(
+    `SELECT id, sku, name, unit_of_measure, pieces_per_box, current_whole_qty, current_piece_remainder, current_broken_qty, current_sqft
+     FROM stock_items WHERE id = ANY($1::bigint[])`,
+    [[...typed.keys()]]
+  );
+  const lines = [];
+  try {
+    for (const item of stock) {
+      const counted = readCount(item, typed.get(Number(item.id)));
+      if (!counted) continue;
+      const difference = countDifference(item, counted);
+      if (!difference.main && !difference.broken) continue;
+      lines.push({ itemId: Number(item.id), sku: item.sku, name: item.name, system: systemCount(item), counted, difference });
+    }
+  } catch (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+  if (!lines.length) return NextResponse.json({ matched: true, message: 'Everything counted matches the app.' });
+
+  const [row] = await sql(
+    `INSERT INTO stock_change_requests (request_number, source_entity_type, source_entity_id, request_type, requested_changes, reason, requested_by_user_id, requested_by_name)
+     VALUES ($1, 'stock_item', $2, 'adjust', $3, $4, $5, $6) RETURNING id, request_number`,
+    [
+      generateReference('CNT'), lines[0].itemId, JSON.stringify({ reason: body.reason, lines }),
+      [body.reason, normalizeText(body.notes).slice(0, 500)].filter(Boolean).join(': '), appUser.id, appUser.name || session.user.email,
+    ]
+  );
+  await notifyUsers({
+    userIds: await approverUserIds(),
+    actorId: appUser.id,
+    messageText: `${appUser.name || 'Staff'} counted stock: ${lines.length} item${lines.length === 1 ? '' : 's'} differ from the app. Review and approve.`,
+    sourceTable: 'stock_change_requests',
+    sourceId: row.id,
+    createdBy: session.user.email,
+  });
+  return NextResponse.json({ request: row, lines: lines.length }, { status: 201 });
+});

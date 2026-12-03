@@ -16,8 +16,8 @@ import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { isPieceSale, totalPieces } from '@/lib/stock-piece-balance';
 import { toSqft, toPositiveSqft } from '@/lib/stock-sqft';
 import { showroomHint } from '@/lib/stock-showroom';
-import { dispatchMatchesInvoice } from '@/lib/gst-invoice.mjs';
-import { loadSalesInvoice } from '@/lib/sales-invoices';
+import { dispatchFitsInvoice, leftToSend } from '@/lib/delivery.mjs';
+import { loadSalesInvoice, lockSent } from '@/lib/sales-invoices';
 import { istToday } from '@/lib/attendance.mjs';
 
 function toPositiveInteger(value) {
@@ -451,8 +451,6 @@ export const POST = stockRoute(async function POST(request) {
       return NextResponse.json({ error: 'At least one item row is required' }, { status: 400 });
     }
 
-    // Registered by scanning an approved invoice's QR: it must ship exactly what
-    // was billed. Checked before anything is created.
     // Once the books have started, every sale must reach them: a dispatch has to
     // come from an approved app invoice, not a number typed in from elsewhere.
     if (!body.salesInvoiceId && (await getStockSchemaCapabilities()).hasAccounts) {
@@ -485,15 +483,18 @@ export const POST = stockRoute(async function POST(request) {
           { status: 400 }
         );
       }
-            if (salesInvoice.dispatch_id) {
+      // Part or all of what is left to send, never more. The lock makes a second
+      // truck saved at the same moment wait and see this one.
+      const left = leftToSend(salesInvoice.items, await lockSent(sql, salesInvoice.id));
+      if (salesInvoice.delivery_closed_at || !left.length) {
         return NextResponse.json(
-          { error: `Invoice ${salesInvoice.invoice_number} is already dispatched as ${salesInvoice.dispatch_number}.` },
+          { error: `Invoice ${salesInvoice.invoice_number} has nothing left to send${salesInvoice.dispatch_number ? ` (dispatched as ${salesInvoice.dispatch_number})` : ''}.` },
           { status: 409 }
         );
       }
-      if (!dispatchMatchesInvoice(salesInvoice.items, items)) {
+      if (!dispatchFitsInvoice(left, items)) {
         return NextResponse.json(
-          { error: `Dispatch must match invoice ${salesInvoice.invoice_number}: same items, quantities and rates.` },
+          { error: `This is more than invoice ${salesInvoice.invoice_number} has left to send, or not at its rates.` },
           { status: 400 }
         );
       }
