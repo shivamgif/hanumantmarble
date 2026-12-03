@@ -155,18 +155,34 @@ export function useStockNotifications({ user, accessApproved }) {
       if (Notification.permission === 'granted') syncPushSubscription().catch(() => {});
     }
 
-    // A hidden tab doesn't poll; it catches up the moment it's shown again.
-    const intervalId = setInterval(() => {
-      if (!document.hidden) loadNotifications({ silent: true });
-    }, 60000);
-    const onVisible = () => {
-      if (!document.hidden) loadNotifications({ silent: true });
+    // A hidden tab, or one nobody has touched for 5 minutes, doesn't poll: each
+    // poll spends a Netlify call (the monthly cap pauses the site) and keeps the
+    // database awake. It catches up when the tab is shown or touched again.
+    const IDLE_MS = 5 * 60_000;
+    let lastInput = Date.now();
+    let lastLoad = Date.now();
+    const refresh = () => {
+      if (document.hidden || Date.now() - lastLoad < 60_000) return;
+      lastLoad = Date.now();
+      loadNotifications({ silent: true });
     };
-    document.addEventListener('visibilitychange', onVisible);
+    const onInput = () => {
+      const wasIdle = Date.now() - lastInput > IDLE_MS;
+      lastInput = Date.now();
+      if (wasIdle) refresh();
+    };
+    const intervalId = setInterval(() => {
+      if (Date.now() - lastInput < IDLE_MS) refresh();
+    }, 120_000);
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('pointerdown', onInput);
+    document.addEventListener('keydown', onInput);
 
     return () => {
       clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('pointerdown', onInput);
+      document.removeEventListener('keydown', onInput);
     };
   }, [accessApproved, userId, loadNotifications]);
 
