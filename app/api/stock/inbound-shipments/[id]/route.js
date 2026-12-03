@@ -7,6 +7,7 @@ import { recomputeInboundShipmentTotals } from '@/lib/stock-inbound-recompute';
 import { toPositiveSqft, sqftLineTotal } from '@/lib/stock-sqft';
 import { assignShipmentToTrip, deleteTripIfEmpty, findTrip, parseFreight } from '@/lib/stock-inbound-trips.mjs';
 import { syncPurchaseVoucher, withBooks } from '@/lib/accounts-db';
+import { updateRatesFromPurchase } from '@/lib/price-update';
 
 function computeSqmValues(item, size) {
   const widthMm = size?.width_mm;
@@ -568,6 +569,11 @@ export const GET = stockRoute(async function GET(request, context) {
  */
 export const PATCH = stockRoute(async function PATCH(request, context) {
   const response = await patchInboundShipment(request, context);
+  if (response.status < 300) {
+    // Selling rates follow the bill too. Its own savepoint: a failure here must not undo the purchase.
+    const { id } = await context.params;
+    await withTransaction(() => updateRatesFromPurchase(Number(id))).catch((error) => console.error('Failed to update selling rates:', error));
+  }
   if (response.status >= 300 || !(await getStockSchemaCapabilities()).hasAccounts) return response;
   const { appUser } = await getStockContext(request);
   const { id } = await context.params;

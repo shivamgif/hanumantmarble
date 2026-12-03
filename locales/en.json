@@ -438,7 +438,7 @@
       "countStock": "Count stock",
       "listRate": "Rate (incl. GST)",
       "minRate": "Minimum rate",
-      "ratesHint": "Type rates with GST, per box, bag or sqft.",
+      "ratesHint": "Type rates with GST, per box, bag or sqft. A rate you type stays; clear both to follow purchase prices again.",
       "ratesSaved": "Rates saved.",
       "countHint": "Type what is on the shelf. Leave the rest blank.",
       "countReason": "Why it differs",
