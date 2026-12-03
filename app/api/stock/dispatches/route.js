@@ -13,6 +13,10 @@ const SORT_COLS = {
   status: 'status',
 };
 
+// Sorts that need no line items: the page's ids are picked first, so only those
+// 25 dispatches are joined and summed instead of every dispatch ever made.
+const PAGE_FIRST = { datetime: 'sos.created_at', shipment: 'sos.shipment_number', customer: 'c.name', status: 'sos.status' };
+
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -98,8 +102,22 @@ export const GET = stockRoute(async function GET(request) {
     params.push(offset);
     const offsetParam = `$${pIdx++}`;
 
+    const where = `WHERE 1=1 ${salespersonFilter} ${searchFilter}`;
+    const pageSort = PAGE_FIRST[sortKey];
+    const pageIds = pageSort
+      ? `WITH page AS MATERIALIZED (
+           SELECT sos.id, COUNT(*) OVER() AS total_count
+           FROM stock_outbound_shipments sos
+           LEFT JOIN stock_customers c ON c.id = sos.customer_id
+           LEFT JOIN stock_sales_invoices si ON si.id = sos.sales_invoice_id
+           ${where}
+           ORDER BY ${pageSort} ${sortDir} NULLS LAST, sos.id DESC
+           LIMIT ${limitParam} OFFSET ${offsetParam})`
+      : '';
+
     const rows = await sql(
-      `SELECT
+      `${pageIds}
+       SELECT
          sos.id,
          sos.shipment_number,
          -- The number people quote: the one typed in from Tally.
@@ -130,7 +148,7 @@ export const GET = stockRoute(async function GET(request) {
          END AS approved_by,
          STRING_AGG(DISTINCT i.name, ', ' ORDER BY i.name) AS product_names,
          STRING_AGG(DISTINCT i.sku, ', ' ORDER BY i.sku) AS product_skus,
-         COUNT(*) OVER() AS total_count
+         ${pageSort ? '(SELECT MAX(total_count) FROM page)' : 'COUNT(*) OVER()'} AS total_count
        FROM stock_outbound_shipments sos
        LEFT JOIN stock_outbound_shipment_items soi ON sos.id = soi.outbound_shipment_id
        LEFT JOIN stock_items i ON i.id = soi.item_id
@@ -138,11 +156,11 @@ export const GET = stockRoute(async function GET(request) {
        LEFT JOIN stock_app_users approver ON approver.id = sos.approved_by_user_id
        LEFT JOIN stock_customers c ON c.id = sos.customer_id
        LEFT JOIN stock_sales_invoices si ON si.id = sos.sales_invoice_id
-       WHERE 1=1 ${salespersonFilter} ${searchFilter}
+       ${pageSort ? 'WHERE sos.id IN (SELECT id FROM page)' : where}
        GROUP BY sos.id, sos.shipment_number, sos.truck_license_plate_snapshot, sos.driver_name_snapshot,
                 sos.created_at, sos.status, sos.approval_status, sos.payment_status, c.name, c.phone
-       ORDER BY ${sortCol} ${sortDir} NULLS LAST
-       LIMIT ${limitParam} OFFSET ${offsetParam}`,
+       ORDER BY ${sortCol} ${sortDir} NULLS LAST, sos.id DESC
+       ${pageSort ? '' : `LIMIT ${limitParam} OFFSET ${offsetParam}`}`,
       params
     );
 
