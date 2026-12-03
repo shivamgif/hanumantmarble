@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, FileText } from 'lucide-react';
+import { ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
@@ -169,7 +169,7 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
@@ -434,6 +434,19 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             >
               <FileMinus className="h-4 w-4" /> {tc.raiseDebitNote ?? 'Raise debit note'}
             </Link>
+          ) : null}
+          {onAddPhoto && (userRole === 'salesperson' ? previewState.kind === 'dispatch' : userRole !== 'read_only_admin') ? (
+            <div className="flex">
+              <label className={`${PILL_BUTTON_CLASS} cursor-pointer focus-within:ring-2 focus-within:ring-brand-primary/30`}>
+                <Paperclip className="h-3.5 w-3.5" /> {tc.addPhoto}
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  className="sr-only"
+                  onChange={(event) => { const [file] = event.target.files; event.target.value = ''; if (file) onAddPhoto(previewState.kind, previewState.record, file); }}
+                />
+              </label>
+            </div>
           ) : null}
           <ActionFooter
             record={previewState.record}

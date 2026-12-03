@@ -21,7 +21,7 @@ import {
  * If this ever gets slow, push search + paging into the route's existing
  * limit/offset params.
  */
-export function ShowroomPanel({ tabs, tc, pageSize, setPageSize, refreshKey }) {
+export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refreshKey }) {
   const [movements, setMovements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -59,6 +59,7 @@ export function ShowroomPanel({ tabs, tc, pageSize, setPageSize, refreshKey }) {
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         {tabs}
         <div className={PANEL_ACTIONS_CLASS}>
+        {onMove ? <button type="button" onClick={onMove} className={PILL_BUTTON_CLASS}><Store className="h-4 w-4" /> {tc.moveToShowroom}</button> : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
