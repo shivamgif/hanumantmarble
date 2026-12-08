@@ -43,8 +43,9 @@ function InvoiceTaxFields({ control, index, tc }) {
 // `invoice`: the same row on the estimate form — no broken-stock toggle (broken
 // pieces are never billed) and no returns; HSN and GST % instead.
 export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, control, allItems, t, tc, userRole, totalItems, onRemoveItem, lastRates, invoice = false, checkStock = true }) {
-  const canEditReturns = ['admin', 'manager'].includes(userRole);
   const { watch, setValue, getValues } = useFormContext();
+  // Returns only mean something once the goods have left (approval issues the stock).
+  const canEditReturns = ['admin', 'manager'].includes(userRole) && Boolean(watch('approved'));
   const row = watch(`items.${index}`);
   const itemId = watch(`items.${index}.itemId`);
   const itemCategory = watch(`items.${index}.itemCategory`);
@@ -108,6 +109,8 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
                     onBlur={field.onBlur}
                     onItemSelect={(item) => {
                       setValue(`items.${index}.itemCategory`, item.unit_of_measure === 'bag' ? 'bag' : item.unit_of_measure === 'sqft' ? 'stone' : 'tile');
+                      // A broken qty kept hidden from an older whole+broken line belongs to the old product.
+                      if (!fromBroken) setValue(`items.${index}.loadedBrokenQty`, '');
                       if (invoice && item.hsn_code) setValue(`items.${index}.hsnCode`, item.hsn_code);
                       if (invoice) fillRate(item, sellUnit);
                     }}
@@ -173,6 +176,17 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
           // Quantity, unit, rate and the two return/tax fields: five on one line
           // when the drawer is wide enough, instead of three then two.
           <div className={`grid grid-cols-1 gap-4 sm:grid-cols-3 ${invoice ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`}>
+            {!fromBroken && Number(row?.loadedBrokenQty) > 0 && (
+              // An older line saved with both whole and broken stock: show the broken part, never hide it.
+              <StockFormField
+                control={control}
+                name={`items.${index}.loadedBrokenQty`}
+                label={`${tc?.brokenQtySold ?? t('brokenQtySold')} (${sellUnit === 'piece' ? (tc?.piece ?? t('piece')) : (tc?.box ?? t('box'))})`}
+                type="number"
+                min="0"
+                placeholder="0"
+              />
+            )}
             {fromBroken ? (
               <StockFormField
                 control={control}

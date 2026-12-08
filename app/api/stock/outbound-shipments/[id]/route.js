@@ -11,7 +11,7 @@ import {
 import { toSqft, toPositiveSqft, assertSqftAvailable } from '@/lib/stock-sqft';
 import { netRevenueExpr, sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { showroomHint } from '@/lib/stock-showroom';
-import { dispatchFitsInvoice, fitsQuantity, leftToSend, shipmentLines } from '@/lib/delivery.mjs';
+import { dispatchFitsInvoice, editedLine, fitsQuantity, leftToSend, shipmentLines } from '@/lib/delivery.mjs';
 import { lockSent } from '@/lib/sales-invoices';
 
 async function loadShipmentWithItems(id) {
@@ -581,10 +581,17 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
              reviewed_at = NOW(),
              reviewed_by_user_id = $2,
              updated_at = NOW()
-         WHERE id = $3
+         WHERE id = $3 AND approval_status <> 'approved'
          RETURNING *`,
         [body.notes || null, appUser?.id || null, id]
       );
+      // Approval already took the stock out; rejecting would leave it out with no dispatch to show for it.
+      if (!rows[0]) {
+        const found = await sql('SELECT 1 FROM stock_outbound_shipments WHERE id = $1', [id]);
+        return found.length
+          ? NextResponse.json({ error: 'Approved dispatch: record a return instead.' }, { status: 409 })
+          : NextResponse.json({ error: 'Shipment not found' }, { status: 404 });
+      }
 
       await recordTimelineEvent({
         eventType: 'change_rejected',
@@ -1048,6 +1055,27 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         };
       }
 
+      // Read each line by its item's unit (bag / sqft = stone / else tile), the rule
+      // the form and shipmentLines use, so an edit keeps stone sqft and broken
+      // boxes, never saves a line with no quantity, and the invoice check below
+      // sees exactly the quantities that get saved.
+      let editedLines = null;
+      if (Array.isArray(body.items)) {
+        if (!body.items.length) {
+          throw Object.assign(new Error('A dispatch needs at least one item.'), { statusCode: 400 });
+        }
+        const ids = body.items.map((item) => Number(item.itemId)).filter((n) => Number.isInteger(n) && n > 0);
+        const unitRows = ids.length
+          ? await tx('SELECT id, unit_of_measure FROM stock_items WHERE id = ANY($1::bigint[])', [ids])
+          : [];
+        const units = new Map(unitRows.map((row) => [String(row.id), row.unit_of_measure]));
+        editedLines = body.items.map((item) => {
+          const unit = units.get(String(Number(item.itemId)));
+          if (!unit) throw Object.assign(new Error(`Item ${item.itemId || '(none)'} not found`), { statusCode: 400 });
+          return { ...item, ...editedLine(item, unit === 'bag' ? 'bag' : unit === 'sqft' ? 'stone' : 'tile') };
+        });
+      }
+
       // A dispatch registered from an invoice stays within what that invoice has left to send.
       // Customer and seller stay the invoice's too, same as on create.
       if (existing.sales_invoice_id) {
@@ -1057,8 +1085,8 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
           [existing.sales_invoice_id]
         );
         const invoice = invoiceRows[0];
-        if (invoice && Array.isArray(body.items)
-          && !dispatchFitsInvoice(leftToSend(invoice.items, await lockSent(tx, existing.sales_invoice_id, Number(id))), body.items)) {
+        if (invoice && editedLines
+          && !dispatchFitsInvoice(leftToSend(invoice.items, await lockSent(tx, existing.sales_invoice_id, Number(id))), editedLines)) {
           const err = new Error(`This is more than invoice ${invoice.invoice_number} has left to send, or not at its rates.`);
           err.statusCode = 400;
           throw err;
@@ -1075,23 +1103,30 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
 
       // If item lines are being (re)set, verify each line's qty does not exceed
       // the current available stock for that item. Server-side authoritative check.
-      if (body.items && Array.isArray(body.items)) {
+      if (editedLines) {
         const checkCaps = await getStockSchemaCapabilities();
-        for (const item of body.items) {
+        for (const item of editedLines) {
           if (!item.itemId) continue;
           const wholeReq = toPositiveInteger(item.loadedWholeQty);
           const brokenReq = toPositiveInteger(item.loadedBrokenQty);
-          if (wholeReq === 0 && brokenReq === 0) continue;
+          if (wholeReq === 0 && brokenReq === 0 && !item.qtySqft) continue;
           const stockRows = await tx(
             `SELECT sku, unit_of_measure, current_whole_qty, current_broken_qty, pieces_per_box,
                     current_piece_remainder, current_broken_piece_remainder
+                    ${checkCaps.hasStoneSqft ? ', current_sqft' : ''}
                     ${checkCaps.hasShowroomInstalled ? ', showroom_whole_qty, showroom_sqft, showroom_installed_whole_qty, showroom_installed_sqft' : ''}
              FROM stock_items WHERE id = $1`,
             [item.itemId]
           );
           const stock = stockRows[0];
-          if (!stock) {
-            throw new Error(`Item ${item.itemId} not found`);
+          if (checkCaps.hasStoneSqft && item.qtySqft) {
+            const availSqft = toSqft(stock.current_sqft);
+            if (item.qtySqft > availSqft) {
+              const err = new Error(`Requested qty ${item.qtySqft} sqft exceeds available ${availSqft} sqft for ${stock.sku}${showroomHint(stock)}`);
+              err.statusCode = 400;
+              throw err;
+            }
+            continue;
           }
           const ppb = Number(stock.pieces_per_box || 0);
           const pieceMode = isPieceSale(item.sellUnit, ppb);
@@ -1219,28 +1254,32 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         updateValues
       );
 
-      if (body.items && Array.isArray(body.items)) {
+      if (editedLines) {
         // Delete existing items
         await tx(`DELETE FROM stock_outbound_shipment_items WHERE outbound_shipment_id = $1`, [id]);
 
         // Insert new items
-        for (const item of body.items) {
-          const isBagItem = item.itemCategory === 'bag';
+        for (const item of editedLines) {
           await tx(
             `INSERT INTO stock_outbound_shipment_items (
               outbound_shipment_id, item_id, loaded_whole_qty, loaded_broken_qty,
               returned_whole_qty, returned_broken_qty, sell_unit, rate_per_unit, notes
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              ${schemaCaps.hasStoneSqft ? ', qty_sqft, returned_qty_sqft' : ''}
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${schemaCaps.hasStoneSqft ? ', $10, $11' : ''})`,
             [
               id,
               item.itemId,
-              isBagItem ? (item.qtyBags || 0) : (item.loadedWholeQty || 0),
-              isBagItem ? 0 : (item.loadedBrokenQty || 0),
-              item.returnWholeQty || 0,
-              item.returnBrokenQty || 0,
-              item.sellUnit || 'box',
+              item.loadedWholeQty,
+              item.loadedBrokenQty,
+              // Nothing has left yet, so nothing can come back: approval issues the full
+              // load and never reads returns, so a return saved now would never be credited.
+              // Returns are recorded after approval (the approved branch above).
+              0,
+              0,
+              item.sellUnit,
               item.ratePerUnit != null && item.ratePerUnit !== '' ? Number(item.ratePerUnit) : null,
               item.notes || null,
+              ...(schemaCaps.hasStoneSqft ? [item.qtySqft, 0] : []),
             ]
           );
         }
