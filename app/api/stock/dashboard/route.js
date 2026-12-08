@@ -131,7 +131,10 @@ export const GET = stockRoute(async function GET(request) {
            (SELECT isi.cost_per_sqm FROM stock_inbound_shipment_items isi
               WHERE isi.item_id = i.id AND isi.cost_per_sqm IS NOT NULL
               ORDER BY isi.id DESC LIMIT 1) AS cost_per_sqm,
-           ${PURCHASE_GST_SQL} AS purchase_gst
+           ${PURCHASE_GST_SQL} AS purchase_gst,
+           -- { godown id: [boxes, loose pieces, broken boxes, broken pieces, sqft] } (atGodown, lib/location-stock.mjs)
+           (SELECT json_object_agg(ls.location_id, json_build_array(ls.whole_qty, ls.piece_remainder, ls.broken_qty, ls.broken_piece_remainder, ls.sqft))
+              FROM stock_location_stock ls WHERE ls.item_id = i.id) AS by_location
          FROM stock_items i
          LEFT JOIN stock_brands b ON b.id = i.brand_id
          LEFT JOIN stock_types t ON t.id = i.type_id
@@ -146,7 +149,7 @@ export const GET = stockRoute(async function GET(request) {
 
     // Same lists as /api/stock/form-suggestions, minus the stone ones the
     // dashboard never showed; one statement either way (lib/stock-suggestions.js).
-    const suggestionsPromise = loadFormSuggestions();
+    const suggestionsPromise = loadFormSuggestions(appUser);
 
     const currentMonthValuePromise = canSell(appUser) && appUser?.id
       ? sql(

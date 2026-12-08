@@ -61,6 +61,8 @@ try {
     // Every row below defaults its tenant_id from this setting.
     await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [String(tenant.id)]);
     await client.query('INSERT INTO stock_attendance_settings DEFAULT VALUES');
+    // Stock lands here unless a purchase or dispatch names another godown (lib/location-stock.js).
+    await client.query("INSERT INTO stock_locations (name, location_type, is_stock_default) VALUES ('Main Godown', 'warehouse', TRUE)");
     if (gstin) {
       await client.query(
         `INSERT INTO stock_businesses (legal_name, trade_name, gstin, state_code, invoice_prefix)

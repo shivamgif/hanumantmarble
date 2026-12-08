@@ -118,8 +118,10 @@ const correctionHref = (row) => (SOURCE_VIEWS[row.source_entity_type]
 const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
 
 const requestSource = (row) => {
-  const lines = row?.requested_changes?.lines;
-  if (lines) return `Stock count · ${lines.length} item${lines.length === 1 ? '' : 's'}`;
+  const changes = row?.requested_changes || {};
+  const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
+  if (row?.request_type === 'transfer') return `Stock move · ${changes.fromName} → ${changes.toName} · ${items(changes.lines?.length || 0)}`;
+  if (changes.lines) return `Stock count · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
   return `${SOURCE_NAMES[row?.source_entity_type] || String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
 };
 
@@ -569,7 +571,7 @@ export default function AdminDashboard() {
       loading: false,
       kind: 'change-request',
       title: row.request_number || `Change Request #${row.id}`,
-      description: row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
+      description: row.request_type === 'transfer' ? 'Stock to move between godowns' : row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
       record: row,
       items: [],
       documents: [],
@@ -1839,7 +1841,23 @@ export default function AdminDashboard() {
                   />
                 ),
               },
-              previewState.record?.requested_changes?.lines ? {
+              previewState.record?.request_type === 'transfer' ? {
+                title: `Moving (${previewState.record.requested_changes.lines.length})`,
+                children: (
+                  <ul className="divide-y divide-border rounded-lg border border-border">
+                    {previewState.record.requested_changes.lines.map((line) => (
+                      <li key={line.itemId} className="flex items-start justify-between gap-4 px-4 py-2 text-sm">
+                        <span className="min-w-0"><span className="block truncate font-medium">{line.name}</span><span className="text-xs text-muted-foreground">{line.sku}</span></span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          {Object.entries(line.moved || {}).map(([field, value]) => (
+                            <span key={field} className="block">{td(`count_${field}`)}: <b>{value}</b></span>
+                          ))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ),
+              } : previewState.record?.requested_changes?.lines ? {
                 title: `Counted differently (${previewState.record.requested_changes.lines.length})`,
                 children: (
                   <ul className="divide-y divide-border rounded-lg border border-border">

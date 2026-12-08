@@ -2,17 +2,12 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, findOrCreateCustomer, generateReference, getStockContext, hasAnyStockRole, normalizeStockRole, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
-import {
-  isPieceSale,
-  totalPieces,
-  computePieceDecrement,
-  computePieceIncrement,
-} from '@/lib/stock-piece-balance';
-import { toSqft, toPositiveSqft, assertSqftAvailable } from '@/lib/stock-sqft';
+import { isPieceSale } from '@/lib/stock-piece-balance';
+import { toSqft, toPositiveSqft } from '@/lib/stock-sqft';
 import { netRevenueExpr, sellerFilter } from '@/lib/stock-analytics-sql.mjs';
-import { showroomHint } from '@/lib/stock-showroom';
 import { dispatchFitsInvoice, editedLine, fitsQuantity, leftToSend, shipmentLines } from '@/lib/delivery.mjs';
 import { lockSent } from '@/lib/sales-invoices';
+import { checkDispatchLine, defaultGodown, lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
 
 async function loadShipmentWithItems(id) {
   const schemaCaps = await getStockSchemaCapabilities();
@@ -288,6 +283,7 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
     }
 
     const issueCaps = await getStockSchemaCapabilities();
+    await lockItems((await tx('SELECT item_id FROM stock_outbound_shipment_items WHERE outbound_shipment_id = $1', [shipmentId])).map((row) => row.item_id));
     const items = await tx(
       `SELECT soi.*, i.sku, i.name AS item_name, i.unit_of_measure,
               i.current_whole_qty, i.current_broken_qty,
@@ -314,163 +310,27 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
       }
     }
 
-    const batchPromises = [];
-
+    const location = shipment.source_location_id ? await stockLocation(shipment.source_location_id) : await defaultGodown();
     for (const item of items) {
-      const wholeToIssue = toPositiveInteger(item.loaded_whole_qty);
-      const brokenToIssue = toPositiveInteger(item.loaded_broken_qty);
-      // Stone rows carry their quantity in qty_sqft and leave loaded_whole_qty
-      // at 0, so the piece/box branches below no-op for them.
-      const sqftToIssue = issueCaps.hasStoneSqft ? toPositiveSqft(item.qty_sqft) : 0;
-
-      if (sqftToIssue > 0) {
-        assertSqftAvailable({
-          requested: sqftToIssue,
-          available: item.current_sqft,
-          sku: item.sku,
-        });
-        const sqftUpdateRows = await tx(
-          `UPDATE stock_items
-             SET current_sqft = current_sqft - $1,
-                 updated_at = NOW()
-           WHERE id = $2
-             AND current_sqft >= $1
-           RETURNING id`,
-          [sqftToIssue, item.item_id]
-        );
-        if (!sqftUpdateRows[0]) {
-          throw new Error(`Insufficient stock for ${item.sku}. Race condition detected.`);
-        }
-      }
-
-      if (wholeToIssue > 0) {
-        const ppb = Number(item.pieces_per_box || 0);
-        const pieceMode = isPieceSale(item.sell_unit, ppb);
-
-        if (pieceMode) {
-          const availPieces = totalPieces(item.current_whole_qty, item.current_piece_remainder, ppb);
-          if (availPieces < wholeToIssue) {
-            throw new Error(`Insufficient stock for ${item.sku}: need ${wholeToIssue} pieces, have ${availPieces}`);
-          }
-          const { boxDelta, remainderTarget } = computePieceDecrement({
-            pieces: wholeToIssue,
-            currentWholeQty: item.current_whole_qty,
-            currentPieceRemainder: item.current_piece_remainder,
-            piecesPerBox: ppb,
-          });
-          const wholeUpdateRows = await tx(
-            `UPDATE stock_items
-             SET current_whole_qty = current_whole_qty - $1,
-                 current_piece_remainder = $2,
-                 updated_at = NOW()
-             WHERE id = $3
-               AND current_whole_qty >= $1
-             RETURNING id`,
-            [boxDelta, remainderTarget, item.item_id]
-          );
-          if (!wholeUpdateRows[0]) {
-            throw new Error(`Insufficient whole stock for ${item.sku}. Race condition detected.`);
-          }
-        } else {
-          if (Number(item.current_whole_qty || 0) < wholeToIssue) {
-            throw new Error(`Insufficient whole stock for ${item.sku}`);
-          }
-          const wholeUpdateRows = await tx(
-            `UPDATE stock_items
-             SET current_whole_qty = current_whole_qty - $1,
-                 updated_at = NOW()
-             WHERE id = $2
-               AND current_whole_qty >= $1
-             RETURNING id`,
-            [wholeToIssue, item.item_id]
-          );
-          if (!wholeUpdateRows[0]) {
-            throw new Error(`Insufficient whole stock for ${item.sku}. Race condition detected.`);
-          }
-        }
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_movements (
-            movement_number, movement_type, direction, item_id, quantity, tile_condition,
-            source_type, source_id, reference_number, notes, created_by
-          ) VALUES ($1, 'sale_issue', 'out', $2, $3, 'whole', 'outbound_shipment', $4, $5, $6, $7)`,
-          [
-            `MOV-${shipment.shipment_number}-${item.item_id}-W`,
-            item.item_id,
-            wholeToIssue,
-            shipment.id,
-            shipment.invoice_number || shipment.gatepass_number || shipment.shipment_number,
-            `Dispatch approved for ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
-      }
-
-      if (brokenToIssue > 0) {
-        const ppbB = Number(item.pieces_per_box || 0);
-        const pieceModeB = isPieceSale(item.sell_unit, ppbB);
-
-        if (pieceModeB) {
-          const availPieces = totalPieces(item.current_broken_qty, item.current_broken_piece_remainder, ppbB);
-          if (availPieces < brokenToIssue) {
-            throw new Error(`Insufficient broken stock for ${item.sku}: need ${brokenToIssue} pieces, have ${availPieces}`);
-          }
-          const { boxDelta, remainderTarget } = computePieceDecrement({
-            pieces: brokenToIssue,
-            currentWholeQty: item.current_broken_qty,
-            currentPieceRemainder: item.current_broken_piece_remainder,
-            piecesPerBox: ppbB,
-          });
-          const brokenUpdateRows = await tx(
-            `UPDATE stock_items
-             SET current_broken_qty = current_broken_qty - $1,
-                 current_broken_piece_remainder = $2,
-                 updated_at = NOW()
-             WHERE id = $3
-               AND current_broken_qty >= $1
-             RETURNING id`,
-            [boxDelta, remainderTarget, item.item_id]
-          );
-          if (!brokenUpdateRows[0]) {
-            throw new Error(`Insufficient broken stock for ${item.sku}. Race condition detected.`);
-          }
-        } else {
-          if (Number(item.current_broken_qty || 0) < brokenToIssue) {
-            throw new Error(`Insufficient broken stock for ${item.sku}`);
-          }
-          const brokenUpdateRows = await tx(
-            `UPDATE stock_items
-             SET current_broken_qty = current_broken_qty - $1,
-                 updated_at = NOW()
-             WHERE id = $2
-               AND current_broken_qty >= $1
-             RETURNING id`,
-            [brokenToIssue, item.item_id]
-          );
-          if (!brokenUpdateRows[0]) {
-            throw new Error(`Insufficient broken stock for ${item.sku}. Race condition detected.`);
-          }
-        }
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_movements (
-            movement_number, movement_type, direction, item_id, quantity, tile_condition,
-            source_type, source_id, reference_number, notes, created_by
-          ) VALUES ($1, 'sale_issue', 'out', $2, $3, 'broken', 'outbound_shipment', $4, $5, $6, $7)`,
-          [
-            `MOV-${shipment.shipment_number}-${item.item_id}-B`,
-            item.item_id,
-            brokenToIssue,
-            shipment.id,
-            shipment.invoice_number || shipment.gatepass_number || shipment.shipment_number,
-            `Dispatch approved for ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
-      }
+      const stock = { id: item.item_id, sku: item.sku, unit_of_measure: item.unit_of_measure, pieces_per_box: item.pieces_per_box };
+      const pieces = isPieceSale(item.sell_unit, item.pieces_per_box);
+      const movement = (suffix) => ({
+        number: `MOV-${shipment.shipment_number}-${item.id}-${suffix}`,
+        type: 'sale_issue',
+        sourceType: 'outbound_shipment',
+        sourceId: shipment.id,
+        reference: shipment.invoice_number || shipment.gatepass_number || shipment.shipment_number,
+        notes: `Dispatch approved for ${shipment.shipment_number}`,
+        createdBy: session.user.email,
+      });
+      // Stone rows carry their quantity in qty_sqft and leave the box columns at 0.
+      const sqft = issueCaps.hasStoneSqft ? toPositiveSqft(item.qty_sqft) : 0;
+      if (sqft > 0) await moveStock({ item: stock, location, qty: -sqft, movement: movement('S') });
+      const whole = toPositiveInteger(item.loaded_whole_qty);
+      if (whole > 0) await moveStock({ item: stock, location, qty: -whole, pieces, movement: movement('W') });
+      const broken = toPositiveInteger(item.loaded_broken_qty);
+      if (broken > 0) await moveStock({ item: stock, location, qty: -broken, pieces, broken: true, movement: movement('B') });
     }
-
-    await Promise.all(batchPromises);
 
     const updatedRows = await tx(
       `UPDATE stock_outbound_shipments
@@ -690,7 +550,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       // Mutability guard: approved outbound shipments have already deducted stock.
       // Post-approval, only return-qty edits are permitted; they credit stock back via delta.
       const existingRows = await tx(
-        `SELECT id, approval_status, locked_at, shipment_number, invoice_number
+        `SELECT id, approval_status, locked_at, shipment_number, invoice_number, source_location_id
                 ${schemaCaps.hasSalesInvoices ? ', sales_invoice_id' : ''}
          FROM stock_outbound_shipments WHERE id = $1 FOR UPDATE`,
         [id]
@@ -707,18 +567,35 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         }
 
         const editCaps = await getStockSchemaCapabilities();
+        await lockItems((await tx('SELECT item_id FROM stock_outbound_shipment_items WHERE outbound_shipment_id = $1', [id])).map((row) => row.item_id));
         const currentItems = await tx(
           `SELECT soi.id, soi.item_id, soi.loaded_whole_qty, soi.loaded_broken_qty,
                   soi.returned_whole_qty, soi.returned_broken_qty, soi.sell_unit,
-                  ${editCaps.hasStoneSqft ? 'soi.qty_sqft, soi.returned_qty_sqft, i.current_sqft' : '0 AS qty_sqft, 0 AS returned_qty_sqft, 0 AS current_sqft'},
-                  i.pieces_per_box, i.current_whole_qty, i.current_piece_remainder,
-                  i.current_broken_qty, i.current_broken_piece_remainder
+                  ${editCaps.hasStoneSqft ? 'soi.qty_sqft, soi.returned_qty_sqft' : '0 AS qty_sqft, 0 AS returned_qty_sqft'},
+                  i.sku, i.unit_of_measure, i.pieces_per_box
            FROM stock_outbound_shipment_items soi
            JOIN stock_items i ON i.id = soi.item_id
            WHERE soi.outbound_shipment_id = $1
-           FOR UPDATE OF soi, i`,
+           FOR UPDATE OF soi`,
           [id]
         );
+        // Goods come back to the godown they left from.
+        const location = existing.source_location_id ? await stockLocation(existing.source_location_id) : await defaultGodown();
+        const returnMove = (row, qty, suffix, opts = {}) => moveStock({
+          item: { id: row.item_id, sku: row.sku, unit_of_measure: row.unit_of_measure, pieces_per_box: row.pieces_per_box },
+          location,
+          qty,
+          ...opts,
+          movement: {
+            number: `MOV-RET-${existing.shipment_number || id}-${row.id}-${suffix}-${Date.now()}`,
+            type: qty > 0 ? 'return_in' : 'return_out',
+            sourceType: 'outbound_shipment',
+            sourceId: id,
+            reference: existing.invoice_number || existing.shipment_number || null,
+            notes: `Return adjustment for dispatch ${existing.shipment_number || id}`,
+            createdBy: appUser?.email || null,
+          },
+        });
         const byItemId = new Map(currentItems.map((row) => [Number(row.item_id), row]));
         const submittedIds = body.items
           .map((it) => Number(it.itemId))
@@ -746,7 +623,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
           const isStoneItem = editCaps.hasStoneSqft
             && (it.itemCategory === 'stone' || toSqft(existingRow.qty_sqft) > 0);
 
-          // Stone returns are fractional sqft and move current_sqft, not the
+          // Stone returns are fractional sqft (the sqft balance), not the
           // integer box/piece columns. Handled here, then `continue` — the
           // piece/box delta logic below does not apply.
           if (isStoneItem) {
@@ -759,22 +636,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
             }
             const deltaSqft = toSqft(newSqftReturn - toSqft(existingRow.returned_qty_sqft));
             if (deltaSqft > 0) creditedBack = true;
-            if (deltaSqft !== 0) {
-              const rows = await tx(
-                `UPDATE stock_items
-                   SET current_sqft = current_sqft + $1,
-                       updated_at = NOW()
-                 WHERE id = $2
-                   AND current_sqft + $1 >= 0
-                 RETURNING id`,
-                [deltaSqft, existingRow.item_id]
-              );
-              if (!rows[0]) {
-                const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                err.statusCode = 400;
-                throw err;
-              }
-            }
+            if (deltaSqft !== 0) await returnMove(existingRow, deltaSqft, 'S');
             await tx(
               `UPDATE stock_outbound_shipment_items
                  SET returned_qty_sqft = $1, updated_at = NOW()
@@ -829,198 +691,10 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
           const deltaBroken = newBrokenReturn - oldBrokenReturn;
           if (deltaWhole > 0 || deltaBroken > 0) creditedBack = true;
 
-          if (deltaWhole !== 0) {
-            const ppb = Number(existingRow.pieces_per_box || 0);
-            const pieceMode = isPieceSale(existingRow.sell_unit, ppb);
+          const pieces = isPieceSale(existingRow.sell_unit, existingRow.pieces_per_box);
+          if (deltaWhole !== 0) await returnMove(existingRow, deltaWhole, 'W', { pieces });
 
-            if (pieceMode) {
-              // deltaWhole here is a piece-count delta. Positive = additional return (credit pieces back),
-              // negative = return reduced (re-debit pieces).
-              let boxAdj = 0;
-              let newRemainder = Number(existingRow.current_piece_remainder || 0);
-              if (deltaWhole > 0) {
-                const inc = computePieceIncrement({
-                  pieces: deltaWhole,
-                  currentWholeQty: existingRow.current_whole_qty,
-                  currentPieceRemainder: existingRow.current_piece_remainder,
-                  piecesPerBox: ppb,
-                });
-                boxAdj = inc.boxDelta;
-                newRemainder = inc.remainderTarget;
-                const rows = await tx(
-                  `UPDATE stock_items
-                   SET current_whole_qty = current_whole_qty + $1,
-                       current_piece_remainder = $2,
-                       updated_at = NOW()
-                   WHERE id = $3
-                   RETURNING id`,
-                  [boxAdj, newRemainder, existingRow.item_id]
-                );
-                if (!rows[0]) {
-                  const err = new Error(`Stock adjustment for item ${existingRow.item_id} failed`);
-                  err.statusCode = 400;
-                  throw err;
-                }
-              } else {
-                const availPieces = totalPieces(existingRow.current_whole_qty, existingRow.current_piece_remainder, ppb);
-                const needed = -deltaWhole;
-                if (availPieces < needed) {
-                  const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                  err.statusCode = 400;
-                  throw err;
-                }
-                const dec = computePieceDecrement({
-                  pieces: needed,
-                  currentWholeQty: existingRow.current_whole_qty,
-                  currentPieceRemainder: existingRow.current_piece_remainder,
-                  piecesPerBox: ppb,
-                });
-                boxAdj = -dec.boxDelta;
-                newRemainder = dec.remainderTarget;
-                const rows = await tx(
-                  `UPDATE stock_items
-                   SET current_whole_qty = current_whole_qty + $1,
-                       current_piece_remainder = $2,
-                       updated_at = NOW()
-                   WHERE id = $3 AND current_whole_qty + $1 >= 0
-                   RETURNING id`,
-                  [boxAdj, newRemainder, existingRow.item_id]
-                );
-                if (!rows[0]) {
-                  const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                  err.statusCode = 400;
-                  throw err;
-                }
-              }
-            } else {
-              const rows = await tx(
-                `UPDATE stock_items
-                 SET current_whole_qty = current_whole_qty + $1,
-                     updated_at = NOW()
-                 WHERE id = $2 AND current_whole_qty + $1 >= 0
-                 RETURNING id`,
-                [deltaWhole, existingRow.item_id]
-              );
-              if (!rows[0]) {
-                const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                err.statusCode = 400;
-                throw err;
-              }
-            }
-
-            await tx(
-              `INSERT INTO stock_movements (
-                movement_number, movement_type, direction, item_id, quantity, tile_condition,
-                source_type, source_id, reference_number, notes, created_by
-              ) VALUES ($1, $2, $3, $4, $5, 'whole', 'outbound_shipment', $6, $7, $8, $9)`,
-              [
-                `MOV-RET-${existing.shipment_number || id}-${existingRow.item_id}-W-${Date.now()}`,
-                deltaWhole > 0 ? 'return_in' : 'return_out',
-                deltaWhole > 0 ? 'in' : 'out',
-                existingRow.item_id,
-                Math.abs(deltaWhole),
-                id,
-                existing.invoice_number || existing.shipment_number || null,
-                `Return adjustment for dispatch ${existing.shipment_number || id}`,
-                appUser?.email || null,
-              ]
-            );
-          }
-
-          if (deltaBroken !== 0) {
-            const ppbB = Number(existingRow.pieces_per_box || 0);
-            const pieceModeB = isPieceSale(existingRow.sell_unit, ppbB);
-
-            if (pieceModeB) {
-              let boxAdj = 0;
-              let newRem = Number(existingRow.current_broken_piece_remainder || 0);
-              if (deltaBroken > 0) {
-                const inc = computePieceIncrement({
-                  pieces: deltaBroken,
-                  currentWholeQty: existingRow.current_broken_qty,
-                  currentPieceRemainder: existingRow.current_broken_piece_remainder,
-                  piecesPerBox: ppbB,
-                });
-                boxAdj = inc.boxDelta;
-                newRem = inc.remainderTarget;
-                const rows = await tx(
-                  `UPDATE stock_items
-                   SET current_broken_qty = current_broken_qty + $1,
-                       current_broken_piece_remainder = $2,
-                       updated_at = NOW()
-                   WHERE id = $3
-                   RETURNING id`,
-                  [boxAdj, newRem, existingRow.item_id]
-                );
-                if (!rows[0]) {
-                  const err = new Error(`Stock adjustment for item ${existingRow.item_id} failed`);
-                  err.statusCode = 400;
-                  throw err;
-                }
-              } else {
-                const availPieces = totalPieces(existingRow.current_broken_qty, existingRow.current_broken_piece_remainder, ppbB);
-                const needed = -deltaBroken;
-                if (availPieces < needed) {
-                  const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                  err.statusCode = 400;
-                  throw err;
-                }
-                const dec = computePieceDecrement({
-                  pieces: needed,
-                  currentWholeQty: existingRow.current_broken_qty,
-                  currentPieceRemainder: existingRow.current_broken_piece_remainder,
-                  piecesPerBox: ppbB,
-                });
-                boxAdj = -dec.boxDelta;
-                newRem = dec.remainderTarget;
-                const rows = await tx(
-                  `UPDATE stock_items
-                   SET current_broken_qty = current_broken_qty + $1,
-                       current_broken_piece_remainder = $2,
-                       updated_at = NOW()
-                   WHERE id = $3 AND current_broken_qty + $1 >= 0
-                   RETURNING id`,
-                  [boxAdj, newRem, existingRow.item_id]
-                );
-                if (!rows[0]) {
-                  const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                  err.statusCode = 400;
-                  throw err;
-                }
-              }
-            } else {
-              const rows = await tx(
-                `UPDATE stock_items
-                 SET current_broken_qty = current_broken_qty + $1,
-                     updated_at = NOW()
-                 WHERE id = $2 AND current_broken_qty + $1 >= 0
-                 RETURNING id`,
-                [deltaBroken, existingRow.item_id]
-              );
-              if (!rows[0]) {
-                const err = new Error(`Stock adjustment for item ${existingRow.item_id} would go negative`);
-                err.statusCode = 400;
-                throw err;
-              }
-            }
-            await tx(
-              `INSERT INTO stock_movements (
-                movement_number, movement_type, direction, item_id, quantity, tile_condition,
-                source_type, source_id, reference_number, notes, created_by
-              ) VALUES ($1, $2, $3, $4, $5, 'broken', 'outbound_shipment', $6, $7, $8, $9)`,
-              [
-                `MOV-RET-${existing.shipment_number || id}-${existingRow.item_id}-B-${Date.now()}`,
-                deltaBroken > 0 ? 'return_in' : 'return_out',
-                deltaBroken > 0 ? 'in' : 'out',
-                existingRow.item_id,
-                Math.abs(deltaBroken),
-                id,
-                existing.invoice_number || existing.shipment_number || null,
-                `Return adjustment for dispatch ${existing.shipment_number || id}`,
-                appUser?.email || null,
-              ]
-            );
-          }
+          if (deltaBroken !== 0) await returnMove(existingRow, deltaBroken, 'B', { pieces, broken: true });
 
           if (deltaWhole !== 0 || deltaBroken !== 0) {
             await tx(
@@ -1101,61 +775,26 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         }
       }
 
-      // If item lines are being (re)set, verify each line's qty does not exceed
-      // the current available stock for that item. Server-side authoritative check.
+      // The godown it loads at: the one picked, else the one it had (none = the default).
+      const location = editedLines || body.sourceLocationId
+        ? await stockLocation(body.sourceLocationId || existing.source_location_id || (await defaultGodown()).id)
+        : null;
+      // Lines being (re)set must fit what that godown has. Approval checks again.
       if (editedLines) {
         const checkCaps = await getStockSchemaCapabilities();
         for (const item of editedLines) {
-          if (!item.itemId) continue;
-          const wholeReq = toPositiveInteger(item.loadedWholeQty);
-          const brokenReq = toPositiveInteger(item.loadedBrokenQty);
-          if (wholeReq === 0 && brokenReq === 0 && !item.qtySqft) continue;
-          const stockRows = await tx(
-            `SELECT sku, unit_of_measure, current_whole_qty, current_broken_qty, pieces_per_box,
-                    current_piece_remainder, current_broken_piece_remainder
-                    ${checkCaps.hasStoneSqft ? ', current_sqft' : ''}
+          const [stock] = await tx(
+            `SELECT id, sku, unit_of_measure, pieces_per_box
                     ${checkCaps.hasShowroomInstalled ? ', showroom_whole_qty, showroom_sqft, showroom_installed_whole_qty, showroom_installed_sqft' : ''}
              FROM stock_items WHERE id = $1`,
             [item.itemId]
           );
-          const stock = stockRows[0];
-          if (checkCaps.hasStoneSqft && item.qtySqft) {
-            const availSqft = toSqft(stock.current_sqft);
-            if (item.qtySqft > availSqft) {
-              const err = new Error(`Requested qty ${item.qtySqft} sqft exceeds available ${availSqft} sqft for ${stock.sku}${showroomHint(stock)}`);
-              err.statusCode = 400;
-              throw err;
-            }
-            continue;
-          }
-          const ppb = Number(stock.pieces_per_box || 0);
-          const pieceMode = isPieceSale(item.sellUnit, ppb);
-          if (pieceMode) {
-            const availPieces = totalPieces(stock.current_whole_qty, stock.current_piece_remainder, ppb);
-            if (wholeReq > availPieces) {
-              const err = new Error(`Requested qty ${wholeReq} pieces exceeds available ${availPieces} for ${stock.sku}${showroomHint(stock)}`);
-              err.statusCode = 400;
-              throw err;
-            }
-          } else if (wholeReq > Number(stock.current_whole_qty || 0)) {
-            const err = new Error(`Requested whole qty ${wholeReq} exceeds available ${stock.current_whole_qty} for ${stock.sku}${showroomHint(stock)}`);
-            err.statusCode = 400;
-            throw err;
-          }
-          if (brokenReq > 0) {
-            if (pieceMode) {
-              const availBrokenPieces = totalPieces(stock.current_broken_qty, stock.current_broken_piece_remainder, ppb);
-              if (brokenReq > availBrokenPieces) {
-                const err = new Error(`Requested broken qty ${brokenReq} pieces exceeds available ${availBrokenPieces} for ${stock.sku}${showroomHint(stock)}`);
-                err.statusCode = 400;
-                throw err;
-              }
-            } else if (brokenReq > Number(stock.current_broken_qty || 0)) {
-              const err = new Error(`Requested broken qty ${brokenReq} exceeds available ${stock.current_broken_qty} for ${stock.sku}${showroomHint(stock)}`);
-              err.statusCode = 400;
-              throw err;
-            }
-          }
+          await checkDispatchLine(stock, location, {
+            sqft: checkCaps.hasStoneSqft ? item.qtySqft : 0,
+            whole: toPositiveInteger(item.loadedWholeQty),
+            broken: toPositiveInteger(item.loadedBrokenQty),
+            pieces: isPieceSale(item.sellUnit, stock.pieces_per_box),
+          });
         }
       }
 
@@ -1243,6 +882,10 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
 
       updateAssignments.push(`payment_status = COALESCE($${updateValues.length + 1}, payment_status)`);
       updateValues.push(body.paymentStatus || null);
+      if (location) {
+        updateAssignments.push(`source_location_id = $${updateValues.length + 1}`);
+        updateValues.push(location.id);
+      }
       updateValues.push(id);
 
       const shipmentRows = await tx(

@@ -13,9 +13,9 @@ import {
 import { sql, withTransaction } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
-import { isPieceSale, totalPieces } from '@/lib/stock-piece-balance';
-import { toSqft, toPositiveSqft } from '@/lib/stock-sqft';
-import { showroomHint } from '@/lib/stock-showroom';
+import { isPieceSale } from '@/lib/stock-piece-balance';
+import { toPositiveSqft } from '@/lib/stock-sqft';
+import { checkDispatchLine, stockLocation } from '@/lib/location-stock.js';
 import { dispatchFitsInvoice, leftToSend } from '@/lib/delivery.mjs';
 import { loadSalesInvoice, lockSent } from '@/lib/sales-invoices';
 import { istToday } from '@/lib/attendance.mjs';
@@ -543,6 +543,7 @@ export const POST = stockRoute(async function POST(request) {
       return NextResponse.json({ error: 'customerName is required' }, { status: 400 });
     }
 
+    const location = await stockLocation(body.sourceLocationId, appUser);
     const resolvedItems = [];
     for (const item of items) {
       const stockItem = await resolveStockItem(item);
@@ -571,52 +572,17 @@ export const POST = stockRoute(async function POST(request) {
         return NextResponse.json({ error: 'Each stone item row needs a quantity in sqft' }, { status: 400 });
       }
 
-      // Reject dispatch quantities that exceed current available stock.
-      const availWhole = Number(stockItem.current_whole_qty || 0);
-      const availBroken = Number(stockItem.current_broken_qty || 0);
+      // Refuse more than the godown has. Approval checks again.
       const sellUnitRow = isBagItem ? 'bag' : isStoneItem ? 'sqft' : (item.sellUnit || 'box');
-      const piecesPerBox = Number(stockItem.pieces_per_box || 0);
-      const pieceRemainder = Number(stockItem.current_piece_remainder || 0);
-      const effectiveWhole = isBagItem ? qtyBags : loadedWholeQty;
-
-      if (isStoneItem) {
-        const availSqft = toSqft(stockItem.current_sqft);
-        if (qtySqft > availSqft) {
-          return NextResponse.json(
-            { error: `Requested qty ${qtySqft} sqft exceeds available ${availSqft} sqft for ${stockItem.sku}${showroomHint(stockItem)}` },
-            { status: 400 }
-          );
-        }
-      } else if (!isBagItem && isPieceSale(sellUnitRow, piecesPerBox)) {
-        const availPieces = totalPieces(availWhole, pieceRemainder, piecesPerBox);
-        if (effectiveWhole > availPieces) {
-          return NextResponse.json(
-            { error: `Requested qty ${effectiveWhole} pieces exceeds available ${availPieces} for ${stockItem.sku}${showroomHint(stockItem)}` },
-            { status: 400 }
-          );
-        }
-      } else if (effectiveWhole > availWhole) {
-        return NextResponse.json(
-          { error: `Requested qty ${effectiveWhole} exceeds available ${availWhole} for ${stockItem.sku}${showroomHint(stockItem)}` },
-          { status: 400 }
-        );
-      }
-      if (loadedBrokenQty > 0) {
-        const brokenRemainder = Number(stockItem.current_broken_piece_remainder || 0);
-        if (!nonPieceItem && isPieceSale(sellUnitRow, piecesPerBox)) {
-          const availBrokenPieces = totalPieces(availBroken, brokenRemainder, piecesPerBox);
-          if (loadedBrokenQty > availBrokenPieces) {
-            return NextResponse.json(
-              { error: `Requested broken qty ${loadedBrokenQty} pieces exceeds available ${availBrokenPieces} for ${stockItem.sku}${showroomHint(stockItem)}` },
-              { status: 400 }
-            );
-          }
-        } else if (loadedBrokenQty > availBroken) {
-          return NextResponse.json(
-            { error: `Requested broken qty ${loadedBrokenQty} exceeds available ${availBroken} for ${stockItem.sku}${showroomHint(stockItem)}` },
-            { status: 400 }
-          );
-        }
+      try {
+        await checkDispatchLine(stockItem, location, {
+          sqft: qtySqft,
+          whole: isBagItem ? qtyBags : loadedWholeQty,
+          broken: loadedBrokenQty,
+          pieces: !nonPieceItem && isPieceSale(sellUnitRow, stockItem.pieces_per_box),
+        });
+      } catch (error) {
+        return NextResponse.json({ error: error.message }, { status: error.statusCode || 400 });
       }
 
       resolvedItems.push({
@@ -664,6 +630,7 @@ export const POST = stockRoute(async function POST(request) {
       'notes',
       'created_by',
       ...(salesInvoice ? ['sales_invoice_id'] : []),
+      'source_location_id',
     ];
     const shipmentInsertValues = [
       shipmentNumber,
@@ -691,6 +658,7 @@ export const POST = stockRoute(async function POST(request) {
       normalizeText(body.notes) || null,
       session.user.email,
       ...(salesInvoice ? [salesInvoice.id] : []),
+      location.id,
     ];
     const shipmentValuePlaceholders = shipmentInsertColumns.map((_, index) => {
       if (shipmentInsertColumns[index] === 'submitted_at') {

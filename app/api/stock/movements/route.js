@@ -2,7 +2,7 @@
  * Showroom stock movements.
  *
  * Stock sent to the showroom for display is still owned and still sellable, but
- * it is not in the warehouse — so it moves out of stock_items.current_* into the
+ * it is not in the warehouse — so it moves out of a godown's stock into the
  * parallel showroom_* counters rather than staying put and inflating the
  * warehouse number. Material stuck down as flooring is written off out of
  * showroom_* and survives only as the stock_movements row this route writes.
@@ -29,6 +29,7 @@ import {
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { logAudit } from '@/lib/audit-logger';
 import { toSqft } from '@/lib/stock-sqft';
+import { moveStock, stockLocation } from '@/lib/location-stock.js';
 import { SHOWROOM_MOVES, resolveShowroomMove, showroomMoveKey, showroomSplit } from '@/lib/stock-showroom';
 
 const WRITE_ROLES = ['admin', 'manager', 'stock_maintainer'];
@@ -124,7 +125,7 @@ export const POST = stockRoute(async function POST(request) {
       await tx(`SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, [`stock_showroom_move:${itemId}`]);
 
       const itemRows = await tx(
-        `SELECT id, sku, name, unit_of_measure,
+        `SELECT id, sku, name, unit_of_measure, pieces_per_box,
                 current_whole_qty, current_sqft,
                 showroom_whole_qty, showroom_sqft,
                 showroom_installed_whole_qty, showroom_installed_sqft
@@ -135,6 +136,8 @@ export const POST = stockRoute(async function POST(request) {
       if (!item) {
         throw Object.assign(new Error('Stock item not found'), { status: 404 });
       }
+      // The godown it leaves from or returns to: the one picked, else the person's own, else the default godown.
+      const godown = await stockLocation(body.warehouseLocationId, appUser);
 
       // What is on display AT THIS BRANCH. Availability has to be judged here,
       // not on the company-wide rollup: with two showrooms the rollup would
@@ -207,6 +210,13 @@ export const POST = stockRoute(async function POST(request) {
         [move.installedSign, installedColumn, branchInstalledColumn, 'installed'],
       ]) {
         if (sign === 0) continue;
+        // The godown side: its balance moves, and the movement row below (at the
+        // showroom) is the record. ponytail: one row per move, so the godown
+        // only shows in the note; give it its own row if a godown log needs it.
+        if (!branchColumn && column === warehouseColumn) {
+          await moveStock({ item, location: godown, qty: sign * qty });
+          continue;
+        }
         const op = sign < 0 ? '-' : '+';
         // The subset CHECK also protects the installed column from overshooting
         // the showroom total, so a guard is only needed on the way down.
@@ -269,7 +279,7 @@ export const POST = stockRoute(async function POST(request) {
           // Both showroom moves are transfer_out, so the state lives here —
           // it is what lets the log tell a cassette move from an installed one.
           move.sourceType,
-          notes,
+          move.warehouseSign ? [`Godown: ${godown.name}`, notes].filter(Boolean).join('. ') : notes,
           session.user.email,
         ]
       );
@@ -290,7 +300,7 @@ export const POST = stockRoute(async function POST(request) {
 
     return NextResponse.json({ movement: result.movement }, { status: 201 });
   } catch (error) {
-    const status = error?.status || 500;
+    const status = error?.status || error?.statusCode || 500;
     if (status === 500) console.error('Error recording showroom movement:', error);
     return NextResponse.json(
       { error: status === 500 ? 'Failed to record showroom movement' : error.message },

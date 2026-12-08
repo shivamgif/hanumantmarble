@@ -13,6 +13,8 @@
     "check:rls:prod": "DATABASE_URL=$(netlify env:get DATABASE_URL --context production) node --no-warnings --env-file=.env.prod-owner.local scripts/check-rls.mjs",
     "check:rls": "node --no-warnings --env-file-if-exists=.env.local scripts/check-rls.mjs",
     "db:check-showroom-reconcile": "node --env-file-if-exists=.env.local scripts/check-showroom-reconcile.mjs",
+    "db:check-location-reconcile": "node --env-file-if-exists=.env.local scripts/check-location-reconcile.mjs",
+    "db:split-opening-stock": "node --env-file-if-exists=.env.local scripts/split-opening-stock.mjs",
     "check:analytics-sql": "node scripts/check-analytics-sql.mjs"
   },
   "dependencies": {

@@ -354,6 +354,22 @@ function itemLabel(item) {
   return `${item.sku} - ${item.name}${grade}${bag}`;
 }
 
+/**
+ * Which godown stock moves at. Hidden while the company has only one: the
+ * server then uses it anyway. `godowns`: suggestions.godowns.
+ */
+export function GodownSelect({ godowns, value, onChange, label, className = '', disabled = false }) {
+  if (!godowns || godowns.length < 2) return null;
+  return (
+    <label className={`grid min-w-0 gap-1.5 ${className}`}>
+      <span className={FORM_LABEL_CLASS}>{label}</span>
+      <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={FORM_INPUT_CLASS}>
+        {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 // Available stock summary for picker rows — helps distinguish near-duplicate
 // SKUs (same name, different stock) at selection time. Display-only.
 const promised = (item) => (Number(item.promised_qty) > 0 ? ` · ${Number(item.promised_qty).toLocaleString('en-IN')} promised` : '');

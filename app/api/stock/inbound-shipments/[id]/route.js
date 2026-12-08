@@ -8,6 +8,7 @@ import { toPositiveSqft, sqftLineTotal } from '@/lib/stock-sqft';
 import { assignShipmentToTrip, deleteTripIfEmpty, findTrip, parseFreight } from '@/lib/stock-inbound-trips.mjs';
 import { syncPurchaseVoucher, withBooks } from '@/lib/accounts-db';
 import { updateRatesFromPurchase } from '@/lib/price-update';
+import { godownOrDefault, lockItems, moveStock } from '@/lib/location-stock.js';
 
 function computeSqmValues(item, size) {
   const widthMm = size?.width_mm;
@@ -81,32 +82,24 @@ async function reverseInboundShipmentStock(tx, shipmentId) {
   );
 
   const movements = await tx(
-    `SELECT id, item_id, quantity, tile_condition
-       FROM stock_movements
-      WHERE source_type = 'inbound_shipment'
-        AND source_id = $1`,
+    `SELECT m.item_id, m.location_id, m.quantity, m.quantity_sqft, m.tile_condition, i.sku, i.unit_of_measure, i.pieces_per_box
+       FROM stock_movements m JOIN stock_items i ON i.id = m.item_id
+      WHERE m.source_type = 'inbound_shipment'
+        AND m.source_id = $1
+      ORDER BY m.item_id`,
     [shipmentId]
   );
 
+  // Purchases approved before godowns were tracked have no location: they went to the default.
+  await lockItems(movements.map((mv) => mv.item_id));
   for (const mv of movements) {
-    const qty = Number(mv.quantity || 0);
-    if (qty <= 0) continue;
-    const column = mv.tile_condition === 'broken' ? 'current_broken_qty' : 'current_whole_qty';
-    // Guard against driving balance negative: if we cannot fully reverse,
-    // fail loudly so the caller can intervene rather than silently truncating.
-    const updated = await tx(
-      `UPDATE stock_items
-          SET ${column} = ${column} - $1,
-              updated_at = NOW()
-        WHERE id = $2
-          AND ${column} >= $1
-        RETURNING id`,
-      [qty, mv.item_id]
-    );
-    if (!updated[0]) {
-      throw new Error(
-        `Cannot reverse shipment: item ${mv.item_id} has less ${mv.tile_condition} stock than was added by this shipment (likely already dispatched).`
-      );
+    const item = { id: mv.item_id, sku: mv.sku, unit_of_measure: mv.unit_of_measure, pieces_per_box: mv.pieces_per_box };
+    const qty = item.unit_of_measure === 'sqft' ? Number(mv.quantity_sqft) : Number(mv.quantity);
+    try {
+      // No log row: the purchase's own movements are deleted below.
+      await moveStock({ item, location: await godownOrDefault(mv.location_id), qty: -qty, broken: mv.tile_condition === 'broken' });
+    } catch (error) {
+      throw Object.assign(new Error(`Cannot undo this purchase, its goods have moved on: ${error.message}`), { statusCode: 409 });
     }
   }
 
@@ -149,8 +142,10 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
     }
 
     const receiveCaps = await getStockSchemaCapabilities();
+    await lockItems((await tx('SELECT item_id FROM stock_inbound_shipment_items WHERE inbound_shipment_id = $1', [shipmentId])).map((row) => row.item_id));
     const itemRows = await tx(
-      `SELECT isi.*, i.sku, i.name AS item_name, b.name AS brand_name, i.current_whole_qty, i.current_broken_qty,
+      `SELECT isi.*, i.sku, i.name AS item_name, b.name AS brand_name, i.unit_of_measure, i.pieces_per_box,
+              i.current_whole_qty, i.current_broken_qty,
               ${receiveCaps.hasStoneSqft ? 'i.current_sqft' : '0 AS current_sqft'},
               COALESCE(d.name, 'Adhesive') AS department
        FROM stock_inbound_shipment_items isi
@@ -166,213 +161,50 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
       return { shipment, items: itemRows, idempotent: true, idempotencyKey };
     }
 
-    const batchPromises = [];
-
+    const location = await godownOrDefault(shipment.destination_location_id);
     for (const item of itemRows) {
-      // Stone arrives as total sqft (fractional) and leaves received_whole_qty
-      // at 0, so the whole/broken branches below no-op for it.
-      const receivedSqft = receiveCaps.hasStoneSqft ? toPositiveSqft(item.received_qty_sqft) : 0;
-      if (receivedSqft > 0) {
-        batchPromises.push(tx(
-          `UPDATE stock_items
-           SET current_sqft = current_sqft + $1,
-               updated_at = NOW()
-           WHERE id = $2`,
-          [receivedSqft, item.item_id]
-        ));
-
-        batchPromises.push(tx(
+      const stock = { id: item.item_id, sku: item.sku, unit_of_measure: item.unit_of_measure, pieces_per_box: item.pieces_per_box };
+      // Stone arrives as total sqft; tiles and bags as whole and broken boxes.
+      const lines = item.unit_of_measure === 'sqft'
+        ? [[receiveCaps.hasStoneSqft ? toPositiveSqft(item.received_qty_sqft) : 0, 'S', item.id, 'stone (sqft)']]
+        : [[Number(item.received_whole_qty) || 0, 'W', item.id, 'whole tiles'], [Number(item.received_broken_qty) || 0, 'B', item.item_id, 'broken tiles']];
+      for (const [qty, suffix, lotKey, label] of lines) {
+        if (!(qty > 0)) continue;
+        const stone = suffix === 'S';
+        const broken = suffix === 'B';
+        const unitCost = stone ? (item.cost_per_sqft ?? item.unit_cost) : item.unit_cost;
+        await tx(
           `INSERT INTO stock_inventory_lots (
             lot_number, item_id, location_id, source_type, source_table, source_id,
-            tile_condition, quantity_received, quantity_available, quantity_reserved,
-            quantity_sqft,
+            tile_condition, quantity_received, quantity_available, quantity_reserved, quantity_sqft,
             unit_cost, landed_cost, received_at, qc_status, notes, created_by
-          ) VALUES ($1,$2,$3,'purchase','stock_inbound_shipments',$4,'whole',0,0,0,$5,$6,$7,NOW(),'passed',$8,$9)`,
+          ) VALUES ($1,$2,$3,'purchase','stock_inbound_shipments',$4,$5,$6,$6,0,$7,$8,$9,NOW(),'passed',$10,$11)`,
           [
-            `LOT-${shipment.shipment_number}-${item.id}-S`,
-            item.item_id,
-            null,
-            shipment.id,
-            receivedSqft,
-            item.cost_per_sqft ?? item.unit_cost,
-            item.landed_cost,
-            `Approved from shipment ${shipment.shipment_number}`,
-            session.user.email,
+            `LOT-${shipment.shipment_number}-${lotKey}-${suffix}`, item.item_id, location.id, shipment.id,
+            broken ? 'broken' : 'whole', stone ? 0 : qty, stone ? qty : 0, unitCost, item.landed_cost,
+            `${broken ? 'Broken tiles approved' : 'Approved'} from shipment ${shipment.shipment_number}`, session.user.email,
           ]
-        ));
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_movements (
-            movement_number, movement_type, direction, item_id, inventory_lot_id,
-            quantity, quantity_sqft, tile_condition, unit_cost, labour_cost, transport_cost,
-            source_type, source_id, reference_number, notes, created_by
-          ) VALUES ($1,'purchase_receive','in',$2,NULL,0,$3,'whole',$4,$5,$6,'inbound_shipment',$7,$8,$9,$10)`,
-          [
-            `MOV-${shipment.shipment_number}-${item.id}-S`,
-            item.item_id,
-            receivedSqft,
-            item.cost_per_sqft ?? item.unit_cost,
-            shipment.unloading_labour_cost || 0,
-            shipment.delivery_cost || 0,
-            shipment.id,
-            shipment.invoice_number || shipment.shipment_number,
-            `Inbound stone (sqft) approved for shipment ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
-      }
-
-      if (item.received_whole_qty > 0) {
-        batchPromises.push(tx(
-          `UPDATE stock_items
-           SET current_whole_qty = current_whole_qty + $1,
-               updated_at = NOW()
-           WHERE id = $2`,
-          [item.received_whole_qty, item.item_id]
-        ));
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_inventory_lots (
-            lot_number,
-            item_id,
-            location_id,
-            source_type,
-            source_table,
-            source_id,
-            tile_condition,
-            quantity_received,
-            quantity_available,
-            quantity_reserved,
-            unit_cost,
-            landed_cost,
-            received_at,
-            qc_status,
-            notes,
-            created_by
-          ) VALUES ($1,$2,$3,'purchase','stock_inbound_shipments',$4,'whole',$5,$5,0,$6,$7,NOW(),'passed',$8,$9)`,
-          [
-            `LOT-${shipment.shipment_number}-${item.id}-W`,
-            item.item_id,
-            null,
-            shipment.id,
-            item.received_whole_qty,
-            item.unit_cost,
-            item.landed_cost,
-            `Approved from shipment ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_movements (
-            movement_number,
-            movement_type,
-            direction,
-            item_id,
-            inventory_lot_id,
-            quantity,
-            tile_condition,
-            unit_cost,
-            labour_cost,
-            transport_cost,
-            source_type,
-            source_id,
-            reference_number,
-            notes,
-            created_by
-          ) VALUES ($1,'purchase_receive','in',$2,NULL,$3,'whole',$4,$5,$6,'inbound_shipment',$7,$8,$9,$10)`,
-          [
-            `MOV-${shipment.shipment_number}-${item.id}-W`,
-            item.item_id,
-            item.received_whole_qty,
-            item.unit_cost,
-            shipment.unloading_labour_cost || 0,
-            shipment.delivery_cost || 0,
-            shipment.id,
-            shipment.invoice_number || shipment.shipment_number,
-            `Inbound whole tiles approved for shipment ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
-      }
-
-      if (item.received_broken_qty > 0) {
-        batchPromises.push(tx(
-          `UPDATE stock_items
-           SET current_broken_qty = current_broken_qty + $1,
-               updated_at = NOW()
-           WHERE id = $2`,
-          [item.received_broken_qty, item.item_id]
-        ));
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_inventory_lots (
-            lot_number,
-            item_id,
-            location_id,
-            source_type,
-            source_table,
-            source_id,
-            tile_condition,
-            quantity_received,
-            quantity_available,
-            quantity_reserved,
-            unit_cost,
-            landed_cost,
-            received_at,
-            qc_status,
-            notes,
-            created_by
-          ) VALUES ($1,$2,$3,'purchase','stock_inbound_shipments',$4,'broken',$5,$5,0,$6,$7,NOW(),'passed',$8,$9)`,
-          [
-            `LOT-${shipment.shipment_number}-${item.item_id}-B`,
-            item.item_id,
-            null,
-            shipment.id,
-            item.received_broken_qty,
-            item.unit_cost,
-            item.landed_cost,
-            `Broken tiles approved from shipment ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
-
-        batchPromises.push(tx(
-          `INSERT INTO stock_movements (
-            movement_number,
-            movement_type,
-            direction,
-            item_id,
-            inventory_lot_id,
-            quantity,
-            tile_condition,
-            unit_cost,
-            labour_cost,
-            transport_cost,
-            source_type,
-            source_id,
-            reference_number,
-            notes,
-            created_by
-          ) VALUES ($1,'purchase_receive','in',$2,NULL,$3,'broken',$4,$5,$6,'inbound_shipment',$7,$8,$9,$10)`,
-          [
-            `MOV-${shipment.shipment_number}-${item.id}-B`,
-            item.item_id,
-            item.received_broken_qty,
-            item.unit_cost,
-            shipment.unloading_labour_cost || 0,
-            shipment.delivery_cost || 0,
-            shipment.id,
-            shipment.invoice_number || shipment.shipment_number,
-            `Inbound broken tiles approved for shipment ${shipment.shipment_number}`,
-            session.user.email,
-          ]
-        ));
+        );
+        await moveStock({
+          item: stock,
+          location,
+          qty,
+          broken,
+          movement: {
+            number: `MOV-${shipment.shipment_number}-${item.id}-${suffix}`,
+            type: 'purchase_receive',
+            sourceType: 'inbound_shipment',
+            sourceId: shipment.id,
+            reference: shipment.invoice_number || shipment.shipment_number,
+            notes: `Inbound ${label} approved for shipment ${shipment.shipment_number}`,
+            createdBy: session.user.email,
+            unitCost,
+            labourCost: shipment.unloading_labour_cost,
+            transportCost: shipment.delivery_cost,
+          },
+        });
       }
     }
-
-    // Execute all updates simultaneously on the same dedicated client connection
-    await Promise.all(batchPromises);
 
     const updatedRows = await tx(
       `UPDATE stock_inbound_shipments

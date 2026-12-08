@@ -8,6 +8,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { showroomSplit } from '@/lib/stock-showroom';
+import { pickGodown } from '@/lib/location-stock.mjs';
 import {
   FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime,
   SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, invalidateShipmentCache,
@@ -80,6 +81,9 @@ export function ShowroomSection({ item, userRole, onChanged }) {
   // showroom the picker hides itself and everything behaves exactly as before.
   const [branches, setBranches] = useState([]);
   const [locationId, setLocationId] = useState('');
+  // The godown it leaves from or goes back to: this person's own unless picked.
+  const [godowns, setGodowns] = useState([]);
+  const [godownId, setGodownId] = useState('');
   const [openAction, setOpenAction] = useState(null);
   const [qty, setQty] = useState('');
   const [notes, setNotes] = useState('');
@@ -115,6 +119,11 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       const json = await response.json();
       if (!response.ok) return;
       setBranches(json.showrooms || []);
+      setGodowns(json.godowns || []);
+      // The person's own godown (Adhar Khera for most), unless this item has none there.
+      const godownList = json.godowns || [];
+      const here = { by_location: Object.fromEntries(godownList.map((g) => [g.id, [g.have]])) };
+      setGodownId((current) => current || String(json.myGodownId == null ? '' : pickGodown(json.myGodownId, godownList.map((g) => g.id), [here])));
       // Default to the branch that already holds this item, so the common case
       // (move it back, or mark it installed) needs no thought. Otherwise the
       // first showroom.
@@ -145,7 +154,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       const response = await fetch('/api/stock/movements', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ itemId, action: openAction, state, qty, notes, locationId: locationId || undefined }),
+        body: JSON.stringify({ itemId, action: openAction, state, qty, notes, locationId: locationId || undefined, warehouseLocationId: godownId || undefined }),
       });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || 'Failed to record the move.');
@@ -159,7 +168,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
     } finally {
       setSubmitting(false);
     }
-  }, [itemId, openAction, state, qty, notes, locationId, reset, loadHistory, loadBranches, onChanged]);
+  }, [itemId, openAction, state, qty, notes, locationId, godownId, reset, loadHistory, loadBranches, onChanged]);
 
   const onSubmitClick = useCallback(() => {
     // Marking stock installed takes it out of sale until someone re-marks it,
@@ -169,6 +178,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
   }, [state, openAction, submit]);
 
   const fmt = (n) => (isStone ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : n);
+  const fmtHave = (n) => `${fmt(n)} ${isStone ? 'sqft' : item?.unit_of_measure === 'bag' ? 'bags' : 'boxes'}`;
 
   return (
     <div className="space-y-6">
@@ -218,6 +228,16 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                           ? ` — ${branch.cassette} on cassette${branch.installed > 0 ? `, ${branch.installed} installed` : ''}`
                           : ' — nothing on display'}
                       </option>
+                    ))}
+                  </SelectField>
+                </div>
+              )}
+              {openAction !== 'reclassify' && godowns.length > 1 && (
+                <div>
+                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-godown">{openAction === 'to_warehouse' ? 'Back to godown' : 'From godown'}</label>
+                  <SelectField id="showroom-godown" value={godownId} onChange={(event) => setGodownId(event.target.value)} className={FORM_INPUT_CLASS}>
+                    {godowns.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name} — {fmtHave(g.have)} in stock</option>
                     ))}
                   </SelectField>
                 </div>
