@@ -8,6 +8,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { showroomSplit } from '@/lib/stock-showroom';
+import { pickGodown } from '@/lib/location-stock.mjs';
 import {
   FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime,
   SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, invalidateShipmentCache,
@@ -119,7 +120,10 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       if (!response.ok) return;
       setBranches(json.showrooms || []);
       setGodowns(json.godowns || []);
-      setGodownId((current) => current || String(json.myGodownId ?? ''));
+      // The person's own godown (Adhar Khera for most), unless this item has none there.
+      const godownList = json.godowns || [];
+      const here = { by_location: Object.fromEntries(godownList.map((g) => [g.id, [g.have]])) };
+      setGodownId((current) => current || String(json.myGodownId == null ? '' : pickGodown(json.myGodownId, godownList.map((g) => g.id), [here])));
       // Default to the branch that already holds this item, so the common case
       // (move it back, or mark it installed) needs no thought. Otherwise the
       // first showroom.

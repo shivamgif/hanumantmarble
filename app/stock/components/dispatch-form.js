@@ -1,11 +1,11 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { Plus, Send, Truck, X, Package } from 'lucide-react';
 import { unitRate } from '@/lib/price-list.mjs';
 import { isOverStock } from '@/lib/stock-piece-balance';
-import { atGodown } from '@/lib/location-stock.mjs';
+import { atGodown, pickGodown } from '@/lib/location-stock.mjs';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -272,11 +272,25 @@ export function DispatchFormContent({
   editingId,
 }) {
   const invoiceUsed = useInvoiceUsedNote(form.control, editingId, t);
-  const resolvedItems = allItems || activeItems || [];
+  const resolvedItems = useMemo(() => allItems || activeItems || [], [allItems, activeItems]);
   // Blank = this person's own godown, the one the server picks too.
   const godownId = useWatch({ control: form.control, name: 'sourceLocationId' });
   const approved = useWatch({ control: form.control, name: 'approved' });
   const godown = (suggestions?.godowns || []).find((g) => String(g.id) === String(godownId || suggestions?.myGodownId)) || null;
+  // A new dispatch starts at the person's own godown (Adhar Khera for most) and
+  // follows the items to another godown only when one of them is not there,
+  // until someone picks a godown by hand.
+  const lines = useWatch({ control: form.control, name: 'items' });
+  const lineIds = (lines || []).map((line) => line?.itemId).filter(Boolean).join(',');
+  const pickedByHand = useRef(false);
+  useEffect(() => {
+    const godowns = suggestions?.godowns || [];
+    if (!lineIds) pickedByHand.current = false;
+    if (editingId || approved || pickedByHand.current || godowns.length < 2 || !lineIds) return;
+    const items = lineIds.split(',').map((id) => resolvedItems.find((item) => String(item.id) === id)).filter(Boolean);
+    const pick = pickGodown(Number(suggestions.myGodownId), godowns.map((g) => Number(g.id)), items);
+    if (String(pick) !== String(form.getValues('sourceLocationId') || suggestions.myGodownId)) form.setValue('sourceLocationId', String(pick));
+  }, [lineIds, editingId, approved, suggestions, resolvedItems, form]);
   const salespersonOptions = useMemo(() => {
     const people = Array.isArray(suggestions?.salespersons) ? suggestions.salespersons : [];
     return people.map((person) => ({
@@ -348,7 +362,10 @@ export function DispatchFormContent({
             <GodownSelect
               godowns={suggestions?.godowns}
               value={godown?.id ?? ''}
-              onChange={(value) => form.setValue('sourceLocationId', value, { shouldDirty: true })}
+              onChange={(value) => {
+                pickedByHand.current = true;
+                form.setValue('sourceLocationId', value, { shouldDirty: true });
+              }}
               label={t('fromGodown')}
               // Approved: the goods have left that godown; returns go back to it.
               disabled={Boolean(approved)}
