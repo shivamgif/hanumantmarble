@@ -16,15 +16,23 @@
 
 import { neon } from '@neondatabase/serverless';
 
-const DATABASE_URL = process.env.DATABASE_URL;
+// The owner login: app_rw sees no rows without a tenant set (RLS), so it would
+// always report "OK".
+const isUrl = (value) => /^postgres(ql)?:\/\//.test(String(value || '').trim());
+const DATABASE_URL = [process.env.DATABASE_OWNER_URL, process.env.DATABASE_URL].find(isUrl);
 if (!DATABASE_URL) {
-  console.error('DATABASE_URL environment variable is required');
+  console.error('Set DATABASE_OWNER_URL (the owner login) to a postgres:// connection string.');
   process.exit(1);
 }
 
 const sql = neon(DATABASE_URL);
 
 async function run() {
+  const [{ who }] = await sql`SELECT current_user AS who`;
+  if (who === 'app_rw') {
+    console.error('✗ Connected as app_rw, which RLS shows no rows. Set DATABASE_OWNER_URL to the owner login.');
+    process.exit(1);
+  }
   const [exists] = await sql`SELECT to_regclass('stock_showroom_stock') AS t`;
   if (!exists?.t) {
     console.error('✗ stock_showroom_stock is missing. Run db:migrate-showroom-per-location first.');

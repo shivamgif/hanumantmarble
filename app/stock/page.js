@@ -838,6 +838,7 @@ export default function StockDashboard() {
       const items = json.items || [];
 
       dispatchForm.reset({
+        approved: shipment.approval_status === 'approved',
         customerName: shipment.customer_name || '',
         customerPhoneNumber: shipment.customer_phone_number || '',
         truckLicensePlate: shipment.truck_license_plate_snapshot || shipment.truck_number_snapshot || '',
@@ -862,6 +863,9 @@ export default function StockDashboard() {
             itemLabel: item.sku ? `${item.sku} - ${item.item_name}` : (item.item_name || ''),
             itemCategory: isBag ? 'bag' : isStone ? 'stone' : 'tile',
             loadedWholeQty: isBag || isStone ? '' : String(item.loaded_whole_qty ?? 0),
+            // A line sold from broken stock reopens as one, or saving would zero it.
+            fromBroken: !isBag && !isStone && !Number(item.loaded_whole_qty) && Number(item.loaded_broken_qty) > 0,
+            loadedBrokenQty: isBag || isStone ? '' : String(item.loaded_broken_qty ?? 0),
             qtyBags: isBag ? String(item.loaded_whole_qty ?? 0) : '',
             qtySqft: isStone ? String(item.qty_sqft ?? 0) : '',
             returnQtySqft: isStone ? (item.returned_qty_sqft != null ? String(item.returned_qty_sqft) : '') : '',
@@ -902,7 +906,9 @@ export default function StockDashboard() {
             itemCategory: item.itemCategory || 'tile',
             isBag,
             loadedWholeQty: flat ? 0 : (item.fromBroken ? 0 : toNumber(item.loadedWholeQty)),
-            loadedBrokenQty: flat ? 0 : (item.fromBroken ? toNumber(item.loadedBrokenQty) : 0),
+            // The toggle clears the other field, so a broken qty left on a whole line
+            // can only be one an older dispatch saved with both: keep it.
+            loadedBrokenQty: flat ? 0 : toNumber(item.loadedBrokenQty),
             fromBroken: Boolean(item.fromBroken),
             qtyBags: isBag ? toNumber(item.qtyBags) : 0,
             qtySqft: isStone ? toNumber(item.qtySqft) : 0,
