@@ -343,24 +343,17 @@ export const POST = stockRoute(async function POST(request) {
 
     // ── Group D: resolve destination location FK ────────────────────
     let resolvedDestLocationId = body.destinationLocationId ? Number(body.destinationLocationId) : null;
-    if (!resolvedDestLocationId && body.destinationWarehouseName && normalizeText(body.destinationWarehouseName)) {
-      const locName = normalizeText(body.destinationWarehouseName);
-      const locInsert = await sql(
-        `INSERT INTO stock_locations (name, location_type, is_active)
-         VALUES ($1, 'warehouse', TRUE)
-         ON CONFLICT (tenant_id, name) DO NOTHING
-         RETURNING id`,
-        [locName]
+    // Only an existing godown: a new name typed here used to create a second
+    // "main godown" and scatter stock. New godowns are added in Admin → Branches.
+    if (!resolvedDestLocationId && normalizeText(body.destinationWarehouseName)) {
+      const [found] = await sql(
+        `SELECT id FROM stock_locations WHERE lower(trim(name)) = lower(trim($1)) AND is_active ORDER BY id LIMIT 1`,
+        [normalizeText(body.destinationWarehouseName)]
       );
-      if (locInsert[0]) {
-        resolvedDestLocationId = locInsert[0].id;
-      } else {
-        const existing = await sql(
-          `SELECT id FROM stock_locations WHERE lower(trim(name)) = lower(trim($1)) LIMIT 1`,
-          [locName]
-        );
-        resolvedDestLocationId = existing[0]?.id || null;
+      if (!found) {
+        return NextResponse.json({ error: `No godown called "${normalizeText(body.destinationWarehouseName)}". Pick one from the list, or add it in Admin → Branches.` }, { status: 400 });
       }
+      resolvedDestLocationId = found.id;
     }
 
     const shipmentNumber = generateReference('PUR');

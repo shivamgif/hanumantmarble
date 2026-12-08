@@ -45,6 +45,16 @@ export const GET = stockRoute(async function GET(request) {
     );
 
     const unitOfMeasure = itemRows[0].unit_of_measure;
+    // The godowns stock can leave from or come back to, with this item's whole stock at each.
+    const godowns = await sql(
+      `SELECT l.id, l.name, l.is_stock_default, COALESCE(ls.whole_qty, 0) AS whole_qty, COALESCE(ls.sqft, 0) AS sqft
+         FROM stock_locations l
+         LEFT JOIN stock_location_stock ls ON ls.location_id = l.id AND ls.item_id = $1
+        WHERE l.location_type IN ('warehouse', 'yard') AND l.is_active
+        ORDER BY l.is_stock_default DESC, l.name`,
+      [itemId]
+    );
+    const mine = godowns.find((g) => Number(g.id) === Number(appUser.default_location_id)) || godowns.find((g) => g.is_stock_default);
 
     return NextResponse.json({
       showrooms: rows.map((row) => {
@@ -59,6 +69,8 @@ export const GET = stockRoute(async function GET(request) {
         });
         return { id: Number(row.id), name: row.name, ...split };
       }),
+      godowns: godowns.map((g) => ({ id: Number(g.id), name: g.name, have: unitOfMeasure === 'sqft' ? Number(g.sqft) : Number(g.whole_qty) })),
+      myGodownId: mine ? Number(mine.id) : null,
     });
   } catch (error) {
     // The table is missing until db:migrate-showroom-per-location has run.

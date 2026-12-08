@@ -255,6 +255,7 @@ export function createInitialDispatchDraft() {
     salespersonUserId: '',
     // Blank on purpose — see createInitialBagDispatchDraft.
     dispatchDate: '',
+    sourceLocationId: '',
     transportCost: '',
     laborCost: '',
     notes: '',

@@ -1,44 +1,65 @@
 import { NextResponse } from 'next/server';
-import { generateReference, getRoleFlags, getStockContext, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { applyDifference } from '@/lib/stock-count.mjs';
+import { perBox } from '@/lib/location-stock.mjs';
+import { godownOrDefault, lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
 
 /** Apply an approved stock count: each difference on top of what is there now, with a movement for the record. */
 async function applyCount(row, email) {
+  const changes = row.requested_changes;
+  // Counts saved before godowns were tracked were of the default godown.
+  const location = await godownOrDefault(changes.locationId);
+  await lockItems(changes.lines.map((line) => line.itemId));
   const lines = [];
-  // Item order, so two counts approved together cannot deadlock.
-  for (const line of [...row.requested_changes.lines].sort((a, b) => a.itemId - b.itemId)) {
-    const [item] = await sql(
-      `SELECT id, sku, unit_of_measure, pieces_per_box, current_whole_qty, current_piece_remainder, current_broken_qty, current_sqft
-       FROM stock_items WHERE id = $1 FOR UPDATE`,
-      [line.itemId]
-    );
+  for (const line of [...changes.lines].sort((a, b) => a.itemId - b.itemId)) {
+    const [item] = await sql('SELECT id, sku, unit_of_measure, pieces_per_box FROM stock_items WHERE id = $1', [line.itemId]);
     if (!item) throw new Error(`${line.sku} no longer exists.`);
-    const { columns, units } = applyDifference(item, line.difference);
-    const keys = Object.keys(columns);
-    await sql(
-      `UPDATE stock_items SET ${keys.map((key, i) => `${key} = $${i + 2}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
-      [line.itemId, ...Object.values(columns)]
-    );
-    const stone = item.unit_of_measure === 'sqft';
-    for (const [amount, condition] of [[line.difference.main, 'whole'], [line.difference.broken, 'broken']]) {
-      if (!amount) continue;
-      await sql(
-        `INSERT INTO stock_movements (movement_number, movement_type, direction, item_id, quantity, quantity_sqft, tile_condition,
-           source_type, source_id, reference_number, notes, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'stock_count', $8, $9, $10, $11)`,
-        [
-          generateReference('CNT'), amount > 0 ? 'adjustment_plus' : 'adjustment_minus', amount > 0 ? 'in' : 'out', line.itemId,
-          stone ? 0 : Math.abs(amount), stone ? Math.abs(amount) : 0, condition, row.id, row.request_number, row.reason, email,
-        ]
-      );
+    // main is in pieces (or bags, sqft), broken in boxes: see countDifference.
+    for (const [qty, broken] of [[line.difference.main, false], [line.difference.broken, true]]) {
+      try {
+        await moveStock({
+          item, location, qty, pieces: !broken, broken,
+          movement: {
+            number: `MOV-${row.request_number}-${item.id}-${broken ? 'B' : 'W'}`, type: qty > 0 ? 'adjustment_plus' : 'adjustment_minus',
+            sourceType: 'stock_count', sourceId: row.id, reference: row.request_number, notes: row.reason, createdBy: email,
+          },
+        });
+      } catch (error) {
+        if (!error.statusCode) throw error;
+        throw new Error(`${item.sku} has moved since the count and would go below zero at ${location.name}. Count it again.`);
+      }
     }
-    lines.push({ ...line, units });
+    // In the stock unit (boxes, bags, sqft), as the valuation counts it.
+    lines.push({ ...line, units: line.difference.main / perBox(item) });
   }
-  return { ...row.requested_changes, lines };
+  return { ...changes, locationId: location.id, locationName: location.name, lines };
 }
 
-/** { action: 'approve' | 'reject', notes }. Approving a stock count moves the stock. */
+/** Apply an approved move between godowns: out of one, into the other, both logged. */
+async function applyTransfer(row, email) {
+  const changes = row.requested_changes;
+  // Godowns that were closed since the request refuse here, rather than taking stock somewhere else.
+  const [from, to] = [await stockLocation(changes.fromLocationId), await stockLocation(changes.toLocationId)];
+  await lockItems(changes.lines.map((line) => line.itemId));
+  for (const line of [...changes.lines].sort((a, b) => a.itemId - b.itemId)) {
+    const [item] = await sql('SELECT id, sku, unit_of_measure, pieces_per_box FROM stock_items WHERE id = $1', [line.itemId]);
+    if (!item) throw new Error(`${line.sku} no longer exists.`);
+    for (const [qty, broken] of [[line.main, false], [line.broken, true]]) {
+      for (const [location, sign, type] of [[from, -1, 'transfer_out'], [to, 1, 'transfer_in']]) {
+        await moveStock({
+          item, location, qty: sign * qty, pieces: !broken, broken,
+          movement: {
+            number: `MOV-${row.request_number}-${item.id}-${broken ? 'B' : 'W'}-${sign < 0 ? 'OUT' : 'IN'}`, type, sourceType: 'stock_transfer', sourceId: row.id, reference: row.request_number,
+            notes: `${from.name} → ${to.name}${row.reason ? `: ${row.reason}` : ''}`, createdBy: email,
+          },
+        });
+      }
+    }
+  }
+  return changes;
+}
+
+/** { action: 'approve' | 'reject', notes }. Approving a stock count or a move between godowns moves the stock. */
 export const PATCH = stockRoute(async function PATCH(request, context) {
   const { session, appUser } = await getStockContext(request);
   if (!getRoleFlags(appUser.role).canApprove) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -52,19 +73,21 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
   if (!['pending', 'reviewed'].includes(row.status)) return NextResponse.json({ error: `Already ${row.status}.` }, { status: 409 });
 
   const isCount = row.request_type === 'adjust' && row.source_entity_type === 'stock_item' && row.requested_changes?.lines;
+  const isTransfer = row.request_type === 'transfer';
+  const movesStock = isCount || isTransfer;
   // A correction moves no stock, so whoever asked for it may close it.
   if (row.request_type !== 'correct' && Number(row.requested_by_user_id) === Number(appUser.id)) {
-    return NextResponse.json({ error: 'Another approver must review what you counted.' }, { status: 403 });
+    return NextResponse.json({ error: `Another approver must review what you ${isTransfer ? 'moved' : 'counted'}.` }, { status: 403 });
   }
   let changes = row.requested_changes;
-  if (action === 'approve' && isCount) {
+  if (action === 'approve' && movesStock) {
     try {
-      changes = await applyCount(row, session.user.email);
+      changes = await (isTransfer ? applyTransfer : applyCount)(row, session.user.email);
     } catch (error) {
       return NextResponse.json({ error: error.message }, { status: 409 }); // rolls back every line
     }
   }
-  const status = action === 'reject' ? 'rejected' : isCount ? 'implemented' : 'approved';
+  const status = action === 'reject' ? 'rejected' : movesStock ? 'implemented' : 'approved';
   const [saved] = await sql(
     `UPDATE stock_change_requests
         SET status = $1, requested_changes = $2, reviewed_by_user_id = $3, reviewed_at = NOW(), reviewed_notes = $4,
@@ -74,7 +97,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       WHERE id = $5 RETURNING *`,
     [status, JSON.stringify(changes), appUser.id, String(notes || '').trim().slice(0, 500) || null, id]
   );
-  const summary = `${isCount ? 'Stock count' : 'Change request'} ${row.request_number} ${action === 'reject' ? 'rejected' : 'approved'}`;
+  const summary = `${isCount ? 'Stock count' : isTransfer ? 'Stock move' : 'Change request'} ${row.request_number} ${action === 'reject' ? 'rejected' : 'approved'}`;
   await recordTimelineEvent({
     eventType: action === 'reject' ? 'change_rejected' : 'change_approved',
     entityType: 'change_request', entityId: id, summary, userId: appUser.id,

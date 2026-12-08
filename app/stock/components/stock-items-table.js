@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback } from 'react';
-import { ClipboardCheck, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Search } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { ArrowRightLeft, ClipboardCheck, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Search } from 'lucide-react';
 import { ItemEditBar, ItemInputs } from './item-edit';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
@@ -35,7 +35,13 @@ function stockQty(item, t) {
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, onSaved, onToast }) {
+export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, onSaved, onToast, godowns = [], myGodownId = null }) {
+  // The godown being counted: this person's own unless they pick another.
+  const [picked, setPicked] = useState('');
+  const godownId = picked || myGodownId;
+  // A move goes somewhere else: the first other godown unless picked.
+  const [toPicked, setToPicked] = useState('');
+  const toGodownId = (toPicked && String(toPicked) !== String(godownId) ? toPicked : null) ?? godowns.find((g) => String(g.id) !== String(godownId))?.id ?? null;
   const toggleSort = useCallback((key) => {
     setSort((current) => ({
       key,
@@ -53,6 +59,9 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
         ) : null}
         {['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
           <button type="button" aria-pressed={mode === 'count'} onClick={() => setMode(mode === 'count' ? null : 'count')} className={PILL_BUTTON_CLASS}><ClipboardCheck className="h-4 w-4" /> {t('countStock')}</button>
+        ) : null}
+        {['admin', 'manager', 'stock_maintainer'].includes(userRole) && godowns.length > 1 ? (
+          <button type="button" aria-pressed={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')} className={PILL_BUTTON_CLASS}><ArrowRightLeft className="h-4 w-4" /> {t('moveStock')}</button>
         ) : null}
         <button
           type="button"
@@ -88,7 +97,15 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
       </div>
       <div id="current-stock" className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
 
-        {mode ? <ItemEditBar key={mode} mode={mode} edits={edits} onToast={onToast} onDone={(saved) => { setMode(null); if (saved) onSaved(); }} t={t} /> : null}
+        {mode ? (
+          <ItemEditBar
+            key={mode} mode={mode} edits={edits} onToast={onToast} onDone={(saved) => { setMode(null); if (saved) onSaved(); }} t={t}
+            godowns={godowns} godownId={godownId}
+            // Counts typed for one godown are not counts of another.
+            onGodown={(id) => { setPicked(id); setEdits({}); }}
+            toGodownId={toGodownId} onToGodown={setToPicked}
+          />
+        ) : null}
         {kpis && !mode && <div className="border-b border-border px-4 py-4 sm:px-4">{kpis}</div>}
         <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-2">
           <div className="relative group">
@@ -110,7 +127,7 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
             const sr = showroomSplit(item);
             return (
               <li key={item.id}>
-                {mode ? <div className="px-4 pt-2"><p className="mb-2 text-sm font-medium">{item.name} <span className="text-xs text-muted-foreground">{item.sku}</span></p><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} /></div> : null}
+                {mode ? <div className="px-4 pt-2"><p className="mb-2 text-sm font-medium">{item.name} <span className="text-xs text-muted-foreground">{item.sku}</span></p><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} godownId={godownId} /></div> : null}
                 <button type="button" onClick={() => openPreview(item)} className={`${mode ? 'hidden' : 'flex'} w-full items-start justify-between gap-2 px-4 py-2 text-left active:bg-muted/60`}>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -203,7 +220,7 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
                         ))}
                       </div>
                     </td>
-                    {mode ? <td colSpan={4} className="px-4 py-2"><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} /></td> : <>
+                    {mode ? <td colSpan={4} className="px-4 py-2"><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} godownId={godownId} /></td> : <>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <div className={`tabular-nums text-sm font-semibold ${q.low ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`} title={q.low ? `At or below reorder level (${item.reorder_level})` : undefined}>
                         {q.value} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">{q.unit}</span>

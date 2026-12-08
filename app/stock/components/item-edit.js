@@ -4,24 +4,28 @@ import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { SelectField } from '@/components/ui/select';
 import { COUNT_REASONS, systemCount } from '@/lib/stock-count.mjs';
+import { atGodown } from '@/lib/location-stock.mjs';
+import { GodownSelect } from './stock-form-fields';
 import { FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 
 // The inventory list can be typed into, one job at a time: 'rates' (price list
-// and reorder level) or 'count' (what is on the shelf). Typed values are kept
+// and reorder level), 'count' (what is on the shelf) or 'move' (what goes to
+// another godown). Typed values are kept
 // by item id, so searching and paging between entries loses nothing.
-function fields(mode, item, t) {
+function fields(mode, item, t, godownId) {
   if (mode === 'rates') {
     return [['listRate', t('listRate'), item.list_rate], ['minRate', t('minRate'), item.min_rate], ['reorderLevel', t('reorder'), item.reorder_level]];
   }
   // A count starts empty, with the app's own figure as the hint: blank is "not counted".
-  return Object.entries(systemCount(item)).map(([field, value]) => [field, t(`count_${field}`), '', value]);
+  // A count or a move is of one godown, so the hint is that godown's figure.
+  return Object.entries(systemCount(atGodown(item, godownId))).map(([field, value]) => [field, t(`count_${field}`), '', value]);
 }
 
 /** The boxes to type in, on one item's row. */
-export function ItemInputs({ mode, item, edits, setEdits, t }) {
+export function ItemInputs({ mode, item, edits, setEdits, t, godownId = null }) {
   return (
     <div className="flex flex-wrap gap-2 md:justify-end">
-      {fields(mode, item, t).map(([field, label, value, placeholder]) => (
+      {fields(mode, item, t, godownId).map(([field, label, value, placeholder]) => (
         <label key={field} className="w-[6.5rem]">
           <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
           <input
@@ -41,7 +45,7 @@ export function ItemInputs({ mode, item, edits, setEdits, t }) {
 }
 
 /** Save or leave, with the reason a count needs. */
-export function ItemEditBar({ mode, edits, onDone, onToast, t }) {
+export function ItemEditBar({ mode, edits, onDone, onToast, t, godowns = [], godownId = null, onGodown, toGodownId = null, onToGodown }) {
   const [reason, setReason] = useState('miscount');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -50,16 +54,15 @@ export function ItemEditBar({ mode, edits, onDone, onToast, t }) {
   async function save() {
     setSaving(true);
     try {
-      const res = await fetch(mode === 'rates' ? '/api/stock/items' : '/api/stock/stock-counts', {
-        method: mode === 'rates' ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mode === 'rates'
-          ? { items: changed.map(([id, values]) => ({ id: Number(id), ...values })) }
-          : { reason, notes, items: changed.map(([id, counted]) => ({ itemId: Number(id), counted })) }),
-      });
+      const [url, body] = {
+        rates: ['/api/stock/items', { items: changed.map(([id, values]) => ({ id: Number(id), ...values })) }],
+        count: ['/api/stock/stock-counts', { reason, notes, locationId: godownId ? Number(godownId) : undefined, items: changed.map(([id, counted]) => ({ itemId: Number(id), counted })) }],
+        move: ['/api/stock/stock-transfers', { fromLocationId: Number(godownId), toLocationId: Number(toGodownId), notes, items: changed.map(([id, moved]) => ({ itemId: Number(id), moved })) }],
+      }[mode];
+      const res = await fetch(url, { method: mode === 'rates' ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not save');
-      onToast({ type: 'success', message: mode === 'rates' ? t('ratesSaved') : json.matched ? t('countMatches') : t('countSent') });
+      onToast({ type: 'success', message: mode === 'rates' ? t('ratesSaved') : mode === 'move' ? t('moveSent') : json.matched ? t('countMatches') : t('countSent') });
       onDone(true);
     } catch (error) {
       onToast({ type: 'error', message: error.message });
@@ -70,9 +73,17 @@ export function ItemEditBar({ mode, edits, onDone, onToast, t }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-4 py-2">
-      <p className="min-w-[12rem] flex-1 text-sm text-foreground">{t(mode === 'rates' ? 'ratesHint' : 'countHint')}</p>
+      <p className="min-w-[12rem] flex-1 text-sm text-foreground">{t({ rates: 'ratesHint', count: 'countHint', move: 'moveHint' }[mode])}</p>
+      {mode === 'move' ? (
+        <>
+          <GodownSelect godowns={godowns} value={godownId ?? ''} onChange={onGodown} label={t('moveFrom')} className="w-44" />
+          <GodownSelect godowns={godowns.filter((g) => String(g.id) !== String(godownId))} value={toGodownId ?? ''} onChange={onToGodown} label={t('moveTo')} className="w-44" />
+          <div className="w-40 self-end"><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('notes')} aria-label={t('notes')} className={FORM_INPUT_CLASS} /></div>
+        </>
+      ) : null}
       {mode === 'count' ? (
         <>
+          <GodownSelect godowns={godowns} value={godownId ?? ''} onChange={onGodown} label={t('countGodown')} className="w-44" />
           <div className="w-40"><SelectField aria-label={t('countReason')} value={reason} onChange={(e) => setReason(e.target.value)} className={FORM_INPUT_CLASS}>
             {COUNT_REASONS.map((key) => <option key={key} value={key}>{t(`reason_${key}`)}</option>)}
           </SelectField></div>

@@ -839,6 +839,8 @@ export default function StockDashboard() {
 
       dispatchForm.reset({
         approved: shipment.approval_status === 'approved',
+        // Older dispatches have none: they load at the default godown.
+        sourceLocationId: String(shipment.source_location_id ?? (suggestions.godowns || []).find((g) => g.isDefault)?.id ?? ''),
         customerName: shipment.customer_name || '',
         customerPhoneNumber: shipment.customer_phone_number || '',
         truckLicensePlate: shipment.truck_license_plate_snapshot || shipment.truck_number_snapshot || '',
@@ -886,7 +888,7 @@ export default function StockDashboard() {
       setEditingDispatchId(null);
       setToast({ type: 'error', message: err.message });
     }
-  }, [dispatchForm, setDispatchSheetOpen, t]);
+  }, [dispatchForm, setDispatchSheetOpen, t, suggestions.godowns]);
 
   const handleDispatchSubmit = useCallback(async (values) => {
     setDispatchNotice(null);
@@ -937,6 +939,8 @@ export default function StockDashboard() {
         salespersonName: trimText(values.salespersonName) || undefined,
         salespersonUserId: values.salespersonUserId ? Number(values.salespersonUserId) : undefined,
         dispatchDate: values.dispatchDate || undefined,
+        // Blank: the server uses this person's godown.
+        sourceLocationId: values.sourceLocationId ? Number(values.sourceLocationId) : undefined,
         transportCost: 0,
         loadingLabourCost: 0,
         notes: trimText(values.notes) || undefined,
@@ -1485,6 +1489,8 @@ export default function StockDashboard() {
             setEdits={setStockEdits}
             onSaved={refreshDashboard}
             onToast={setToast}
+            godowns={suggestions.godowns}
+            myGodownId={suggestions.myGodownId}
           />
         </div>
       )}

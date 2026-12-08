@@ -5,12 +5,14 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { Plus, Send, Truck, X, Package } from 'lucide-react';
 import { unitRate } from '@/lib/price-list.mjs';
 import { isOverStock } from '@/lib/stock-piece-balance';
+import { atGodown } from '@/lib/location-stock.mjs';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import {
   AttachmentField,
   CustomerPhoneNameFields,
   FormSectionTitle,
+  GodownSelect,
   InlineNotice,
   ItemSuggestCombobox,
   itemStockSummary,
@@ -42,7 +44,7 @@ function InvoiceTaxFields({ control, index, tc }) {
 
 // `invoice`: the same row on the estimate form — no broken-stock toggle (broken
 // pieces are never billed) and no returns; HSN and GST % instead.
-export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, control, allItems, t, tc, userRole, totalItems, onRemoveItem, lastRates, invoice = false, checkStock = true }) {
+export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, control, allItems, t, tc, userRole, totalItems, onRemoveItem, lastRates, invoice = false, checkStock = true, godown = null }) {
   const { watch, setValue, getValues } = useFormContext();
   // Returns only mean something once the goods have left (approval issues the stock).
   const canEditReturns = ['admin', 'manager'].includes(userRole) && Boolean(watch('approved'));
@@ -57,7 +59,9 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
   const isStone = itemCategory === 'stone';
   const showBrokenToggle = !isBag && !invoice;
   // Estimates take the rate as quoted to the customer, GST included.
-  const picked = itemId ? (allItems || []).find((item) => String(item.id) === String(itemId)) : null;
+  const listed = itemId ? (allItems || []).find((item) => String(item.id) === String(itemId)) : null;
+  // A dispatch loads at one godown, so its hint and over-stock warning read that godown.
+  const picked = godown ? atGodown(listed, godown.id) : listed;
   const stockItem = invoice ? picked : null;
   // The price list fills the rate, and follows a new item or unit until someone types their own.
   const fillRate = (item, unit) => {
@@ -121,7 +125,7 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
                 {/* Was only in the list while picking; the quantity is typed after. */}
                 {picked ? (
                   <p role="status" className={`text-xs ${checkStock && isOverStock(row, picked) ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                    {t('inStock')} {itemStockSummary(picked)}{checkStock && isOverStock(row, picked) ? ` · ${t('overStock')}` : ''}
+                    {godown ? t('inStockAt').replace('{godown}', godown.name) : t('inStock')} {itemStockSummary(picked)}{checkStock && isOverStock(row, picked) ? ` · ${t('overStock')}` : ''}
                   </p>
                 ) : null}
                 <FormMessage className="text-xs" />
@@ -269,6 +273,10 @@ export function DispatchFormContent({
 }) {
   const invoiceUsed = useInvoiceUsedNote(form.control, editingId, t);
   const resolvedItems = allItems || activeItems || [];
+  // Blank = this person's own godown, the one the server picks too.
+  const godownId = useWatch({ control: form.control, name: 'sourceLocationId' });
+  const approved = useWatch({ control: form.control, name: 'approved' });
+  const godown = (suggestions?.godowns || []).find((g) => String(g.id) === String(godownId || suggestions?.myGodownId)) || null;
   const salespersonOptions = useMemo(() => {
     const people = Array.isArray(suggestions?.salespersons) ? suggestions.salespersons : [];
     return people.map((person) => ({
@@ -337,6 +345,14 @@ export function DispatchFormContent({
             <StockFormField control={form.control} name="invoiceNumber" label={t('invoiceNo')} placeholder="INV-..." invoiceChars hint={invoiceUsed} />
             <StockDateField control={form.control} name="dispatchDate" label={tc.invoiceDate} placeholder={tc.invoiceDate} />
             <AttachmentField label={tc.salesInvoicePhoto} file={attachments.salesInvoice} onChange={(file) => setAttachment('salesInvoice', file)} hint={tc.salesInvoiceHint} tc={tc} />
+            <GodownSelect
+              godowns={suggestions?.godowns}
+              value={godown?.id ?? ''}
+              onChange={(value) => form.setValue('sourceLocationId', value, { shouldDirty: true })}
+              label={t('fromGodown')}
+              // Approved: the goods have left that godown; returns go back to it.
+              disabled={Boolean(approved)}
+            />
           </div>
         </section>
         <section className={FORM_SECTION_CLASS}>
@@ -369,6 +385,7 @@ export function DispatchFormContent({
                 userRole={userRole}
                 // A saved dispatch's own goods are already out of the count.
                 checkStock={!editingId}
+                godown={godown}
                 totalItems={itemsFieldArray.fields.length}
                 onRemoveItem={(i) => itemsFieldArray.remove(i)}
               />

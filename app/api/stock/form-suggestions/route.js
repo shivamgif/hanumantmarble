@@ -36,7 +36,7 @@ export const GET = stockRoute(async function GET(request) {
       const customers = await customerSuggestions(params.has('phone') ? { phone: params.get('phone') } : { name: params.get('customerName') });
       return NextResponse.json({ customers });
     }
-    return NextResponse.json({ suggestions: await loadFormSuggestions() });
+    return NextResponse.json({ suggestions: await loadFormSuggestions(appUser) });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to load suggestions', detail: error.message }, { status: 500 });
   }
