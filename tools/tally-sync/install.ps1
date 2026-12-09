@@ -1,0 +1,57 @@
+<#
+  Installs the Tally sync on the PC where TallyPrime runs. Run it as the
+  Windows user who opens Tally (not as administrator):
+
+    powershell -ExecutionPolicy Bypass -File install.ps1             install / update the key
+    powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall  remove it
+
+  1. Keeps the key from Settings → Tally → New connection, encrypted for this
+     Windows user (DPAPI): no other user or PC can read it.
+  2. Checks Tally answers and a company is open, then runs one dry cycle.
+  3. Registers the "Tally Sync" task: starts at logon, hidden, restarts every
+     5 minutes if it stops.
+#>
+param([switch]$Uninstall)
+$ErrorActionPreference = 'Stop'
+$Dir = Join-Path $env:LOCALAPPDATA 'TallySync'
+$TaskName = 'Tally Sync'
+
+if ($Uninstall) {
+  Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+  Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Dir 'token.dat')
+  Write-Host 'Removed the task and the key. Logs stay in' $Dir
+  return
+}
+
+if ($PSVersionTable.PSVersion.Major -lt 5) { throw 'Needs Windows PowerShell 5.1 or later.' }
+$config = Join-Path $PSScriptRoot 'config.json'
+if (-not (Test-Path $config)) {
+  Copy-Item (Join-Path $PSScriptRoot 'config.example.json') $config
+  throw "Made config.json: put the app address in appUrl, then run install.ps1 again."
+}
+$settings = Get-Content -Raw $config | ConvertFrom-Json
+if ($settings.appUrl -match 'YOUR-APP-ADDRESS') { throw 'Put the app address in appUrl in config.json first.' }
+
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+$key = Read-Host -AsSecureString 'Paste the key from Settings → Tally (starts with tsk_)'
+$plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($key))
+if ($plain -notmatch '^tsk_[A-Za-z0-9_-]{32,}$') { throw 'That does not look like a key from Settings → Tally.' }
+$key | ConvertFrom-SecureString | Set-Content (Join-Path $Dir 'token.dat')
+Write-Host 'Key saved for this Windows user.'
+
+$answering = @(@($settings.tallyUrls) + @($settings.tallyUrl) | Where-Object { $_ } | Where-Object {
+  try { (Invoke-WebRequest -Uri $_ -UseBasicParsing -TimeoutSec 5).Content -match 'TallyPrime Server is Running' } catch { $false }
+})
+if (-not $answering.Count) { throw 'No Tally in tallyUrls is answering. Open Tally and turn on its server (port 9000), then run this again.' }
+Write-Host "Tally answers at: $($answering -join ', ')"
+Write-Host 'One dry cycle (reads Tally, sends nothing):'
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'tally-sync.ps1') -Once -DryRun
+
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'tally-sync.ps1')`""
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$options = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 5) `
+  -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $options -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+Write-Host "Installed. The task '$TaskName' is running; its log is $Dir\sync.log. Check Settings → Tally in the app."

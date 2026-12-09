@@ -1,0 +1,265 @@
+import { randomBytes } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { sql } from '@/lib/db';
+import { logAudit } from '@/lib/audit-logger';
+import { hashSourceToken, recheckHeld } from '@/lib/tally-sync';
+import { matchDispatches } from '@/lib/tally-match.mjs';
+
+// Settings → Tally. Approvers only (admin, manager): every decision here is
+// what lets a Tally voucher count in the app, so it is logged with who and when.
+const KINDS = ['sale', 'credit_note', 'transfer', 'ignore'];
+const json = (body, status = 200) => NextResponse.json(body, { status });
+
+async function guard(request) {
+  const { session, appUser } = await getStockContext(request);
+  if (!session) return { error: json({ error: 'Unauthorized' }, 401) };
+  if (!(await ensureDatabaseAvailable())) return { error: json({ error: 'Database not configured' }, 503) };
+  if (!getRoleFlags(appUser?.role).canApprove) return { error: json({ error: 'Forbidden' }, 403) };
+  return { appUser };
+}
+
+const VOUCHER_COLS = `v.id, v.company_id, v.kind, v.voucher_type, v.voucher_number, v.voucher_date::text AS voucher_date,
+  v.party_ledger, v.grand_total, v.state, v.problems, v.alter_id, v.missing_since, v.decision_note, v.updated_at`;
+
+// App dispatches with a typed Tally number and no confirmed link yet, and the
+// Tally sales they could belong to. Only proposals: nothing is linked here.
+async function linkCandidates(dispatchIds = null) {
+  const [dispatches, vouchers] = await Promise.all([
+    sql(`SELECT o.id, o.shipment_number, o.invoice_number, o.dispatch_date::date::text AS date, c.name AS customer
+           FROM stock_outbound_shipments o LEFT JOIN stock_customers c ON c.id = o.customer_id
+          WHERE o.tally_voucher_id IS NULL AND COALESCE(o.invoice_number, '') <> ''
+            AND o.approval_status <> 'rejected' AND o.status NOT IN ('cancelled', 'draft')
+            AND ($1::bigint[] IS NULL OR o.id = ANY($1::bigint[]))`, [dispatchIds]),
+    sql(`SELECT id, kind, voucher_number, voucher_date::text AS date, party_ledger, grand_total
+           FROM tally_vouchers WHERE kind = 'sale' AND deleted_in_tally_at IS NULL`),
+  ]);
+  const match = matchDispatches(
+    dispatches.map((d) => ({ id: Number(d.id), invoiceNumber: d.invoice_number, date: d.date })),
+    vouchers.map((v) => ({ id: Number(v.id), kind: v.kind, number: v.voucher_number, date: v.date }))
+  );
+  return { match, dispatches: new Map(dispatches.map((d) => [Number(d.id), d])), vouchers: new Map(vouchers.map((v) => [Number(v.id), v])) };
+}
+
+export const GET = stockRoute(async function GET(request) {
+  const gate = await guard(request);
+  if (gate.error) return gate.error;
+
+  if (new URL(request.url).searchParams.get('view') === 'links') {
+    const { match, dispatches, vouchers } = await linkCandidates();
+    const dispatch = (id) => {
+      const d = dispatches.get(id);
+      return { id, number: d.shipment_number, tallyNumber: d.invoice_number, date: d.date, customer: d.customer };
+    };
+    const voucher = (id) => {
+      const v = vouchers.get(id);
+      return { id, number: v.voucher_number, date: v.date, party: v.party_ledger, total: v.grand_total };
+    };
+    return json({
+      exact: match.exact.map((m) => ({ dispatch: dispatch(m.dispatchId), voucher: voucher(m.voucherId) })),
+      choose: match.choose.map((m) => ({ dispatch: dispatch(m.dispatchId), vouchers: m.voucherIds.map(voucher) })),
+      none: match.none.slice(0, 200).map(dispatch),
+      noneCount: match.none.length,
+    });
+  }
+
+  const [sources, companies, types, held, missing, totals, notLinked, businesses] = await Promise.all([
+    sql(`SELECT s.id, s.label, s.enabled, s.company_open, s.last_seen_at, s.last_push_at, s.last_error, s.last_error_at, s.created_at,
+                b.trade_name AS business_name, b.gstin
+           FROM tally_sync_sources s JOIN stock_businesses b ON b.id = s.business_id ORDER BY s.id`),
+    sql(`SELECT c.id, c.source_id, c.name, c.guid, c.fy_start::text AS fy_start, c.fy_end::text AS fy_end, c.confirmed_at,
+                c.alter_id_cursor, c.last_master_id, u.name AS confirmed_by
+           FROM tally_companies c LEFT JOIN stock_app_users u ON u.id = c.confirmed_by_user_id ORDER BY c.id DESC`),
+    sql(`SELECT t.id, t.company_id, t.name, t.parent, t.proposed_kind, t.kind, t.number_prefix, t.confirmed_at, u.name AS confirmed_by
+           FROM tally_voucher_types t LEFT JOIN stock_app_users u ON u.id = t.confirmed_by_user_id
+          ORDER BY t.confirmed_at IS NOT NULL, t.name`),
+    sql(`SELECT ${VOUCHER_COLS} FROM tally_vouchers v WHERE v.state = 'held' ORDER BY v.voucher_date DESC, v.id DESC LIMIT 200`),
+    sql(`SELECT ${VOUCHER_COLS} FROM tally_vouchers v
+          WHERE v.missing_since IS NOT NULL AND v.deleted_in_tally_at IS NULL ORDER BY v.missing_since LIMIT 200`),
+    sql(`SELECT state, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE received_at > NOW() - INTERVAL '24 hours')::int AS today
+           FROM tally_vouchers GROUP BY state`),
+    // Phase 1 links nothing yet: these are the names Phase 2 will link.
+    sql(`SELECT COUNT(DISTINCT l.tally_item)::int AS items, COUNT(DISTINCT l.godown)::int AS godowns,
+                COUNT(DISTINCT v.salesman_raw)::int AS salesmen
+           FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id WHERE v.state <> 'history'`),
+    sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
+  ]);
+  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses });
+});
+
+/** New connection for the Tally PC's script. The token is shown once and only its hash is kept. */
+export const POST = stockRoute(async function POST(request) {
+  const gate = await guard(request);
+  if (gate.error) return gate.error;
+  const body = await request.json().catch(() => ({}));
+  const label = String(body.label || '').trim().slice(0, 80);
+  const businessId = Number(body.businessId);
+  if (!label) return json({ error: 'Name the connection, e.g. "Office server PC".' }, 400);
+  const [business] = await sql('SELECT id, gstin FROM stock_businesses WHERE id = $1 AND is_active', [businessId]);
+  if (!business) return json({ error: 'Pick the business whose Tally this is.' }, 400);
+  if (!business.gstin) return json({ error: 'This business has no GSTIN: Tally vouchers are checked against it. Add it first.' }, 400);
+
+  const token = `tsk_${randomBytes(32).toString('base64url')}`;
+  const [source] = await sql(
+    `INSERT INTO tally_sync_sources (business_id, label, token_hash, created_by_user_id) VALUES ($1, $2, $3, $4)
+     RETURNING id, label, enabled, created_at`,
+    [business.id, label, hashSourceToken(token), gate.appUser.id]
+  );
+  await logAudit({ action: 'tally_source_created', entityType: 'tally_sync_sources', entityId: source.id, userId: gate.appUser.id,
+    userEmail: gate.appUser.email, details: label, request });
+  return json({ source, token }, 201);
+});
+
+// One decision per call. Each returns 409 when the row is no longer in the
+// state the person saw, so two people deciding at once cannot both win.
+const ACTIONS = {
+  async confirm_company({ id }, user) {
+    const [row] = await sql(
+      `UPDATE tally_companies SET confirmed_by_user_id = $2, confirmed_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND confirmed_at IS NULL RETURNING id, name`,
+      [id, user.id]
+    );
+    if (!row) return { status: 409, error: 'Already confirmed, or not found.' };
+    return { entity: 'tally_companies', id: row.id, details: row.name, rechecked: await recheckHeld(row.id, { userId: user.id }) };
+  },
+
+  async confirm_type({ id, kind }, user) {
+    if (!KINDS.includes(kind)) return { status: 400, error: `Pick what this series is: ${KINDS.join(', ')}.` };
+    const [row] = await sql(
+      `UPDATE tally_voucher_types SET kind = $2, confirmed_by_user_id = $3, confirmed_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND confirmed_at IS NULL RETURNING id, company_id, name, proposed_kind`,
+      [id, kind, user.id]
+    );
+    if (!row) return { status: 409, error: 'Already confirmed, or not found.' };
+    return {
+      entity: 'tally_voucher_types', id: row.id, details: `${row.name}: ${kind}${kind !== row.proposed_kind ? ` (proposed ${row.proposed_kind})` : ''}`,
+      rechecked: await recheckHeld(row.company_id, { userId: user.id, voucherType: row.name }),
+    };
+  },
+
+  async accept({ id, note }, user) {
+    note = String(note || '').trim();
+    if (note.length < 3) return { status: 400, error: 'Say why this voucher is right as it is.' };
+    const [v] = await sql('SELECT id, state, problems FROM tally_vouchers WHERE id = $1 FOR UPDATE', [id]);
+    if (!v || v.state !== 'held') return { status: 409, error: 'This voucher is no longer waiting for a decision.' };
+    if (v.problems.some((p) => p.code === 'E3' || p.code === 'V3')) {
+      return { status: 409, error: 'Confirm the Tally company and series first; the voucher is checked again after that.' };
+    }
+    await sql(
+      `UPDATE tally_vouchers SET state = 'accepted', decided_by_user_id = $2, decided_at = NOW(), decision_note = $3, updated_at = NOW()
+        WHERE id = $1`,
+      [id, user.id, note]
+    );
+    return { entity: 'tally_vouchers', id, details: note };
+  },
+
+  async ignore({ id, note }, user) {
+    note = String(note || '').trim() || null;
+    const [row] = await sql(
+      `UPDATE tally_vouchers SET state = 'ignored', decided_by_user_id = $2, decided_at = NOW(), decision_note = $3, updated_at = NOW()
+        WHERE id = $1 AND state IN ('held', 'ok', 'accepted') RETURNING id, company_id, voucher_type`,
+      [id, user.id, note]
+    );
+    if (!row) return { status: 409, error: 'This voucher is no longer waiting for a decision.' };
+    // An ignored copy no longer counts against its number (V6): check the series' held vouchers again.
+    return { entity: 'tally_vouchers', id, details: note, rechecked: await recheckHeld(row.company_id, { userId: user.id, voucherType: row.voucher_type }) };
+  },
+
+  async confirm_deleted({ id }, user) {
+    const [row] = await sql(
+      `UPDATE tally_vouchers SET deleted_in_tally_at = NOW(), decided_by_user_id = $2, decided_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND missing_since IS NOT NULL AND deleted_in_tally_at IS NULL RETURNING id`,
+      [id, user.id]
+    );
+    if (!row) return { status: 409, error: 'This voucher is not flagged as missing.' };
+    return { entity: 'tally_vouchers', id };
+  },
+
+  // Still in Tally (e.g. moved to another date): clear the flag; the next roll-call flags it again if it is really gone.
+  async keep({ id }) {
+    const [row] = await sql(
+      `UPDATE tally_vouchers SET missing_since = NULL, updated_at = NOW()
+        WHERE id = $1 AND missing_since IS NOT NULL AND deleted_in_tally_at IS NULL RETURNING id`,
+      [id]
+    );
+    if (!row) return { status: 409, error: 'This voucher is not flagged as missing.' };
+    return { entity: 'tally_vouchers', id };
+  },
+
+  async set_source_enabled({ id, enabled }) {
+    const [row] = await sql('UPDATE tally_sync_sources SET enabled = $2 WHERE id = $1 RETURNING id, label', [id, enabled === true]);
+    if (!row) return { status: 404, error: 'Connection not found.' };
+    return { entity: 'tally_sync_sources', id: row.id, details: `${row.label}: ${enabled === true ? 'on' : 'off'}` };
+  },
+};
+
+/**
+ * Confirms dispatch ↔ Tally invoice links the person looked at: the exact
+ * matches shown, or the one they picked among several. Each pair is checked
+ * again here; a pair that is no longer a proposal is refused, not guessed.
+ */
+async function linkDispatches(body, user, request) {
+  const pairs = Array.isArray(body.links) ? body.links.map((l) => ({ dispatchId: Number(l.dispatchId), voucherId: Number(l.voucherId) })) : [];
+  if (!pairs.length || pairs.length > 10000 || pairs.some((p) => !(p.dispatchId > 0) || !(p.voucherId > 0))) {
+    return json({ error: 'Send the links to confirm (at most 10,000 at a time).' }, 400);
+  }
+  if (new Set(pairs.map((p) => p.dispatchId)).size !== pairs.length) return json({ error: 'A dispatch appears twice.' }, 400);
+  const { match } = await linkCandidates(pairs.map((p) => p.dispatchId));
+  const allowed = new Set([
+    ...match.exact.map((m) => `${m.dispatchId}|${m.voucherId}`),
+    ...match.choose.flatMap((m) => m.voucherIds.map((v) => `${m.dispatchId}|${v}`)),
+  ]);
+  const stale = pairs.filter((p) => !allowed.has(`${p.dispatchId}|${p.voucherId}`));
+  if (stale.length) return json({ error: `${stale.length} of these links are no longer proposed (already linked, or changed). Reload and look again.`, stale }, 409);
+  const linked = await sql(
+    `UPDATE stock_outbound_shipments o SET tally_voucher_id = p.voucher_id
+       FROM unnest($1::bigint[], $2::bigint[]) AS p(dispatch_id, voucher_id)
+      WHERE o.id = p.dispatch_id AND o.tally_voucher_id IS NULL RETURNING o.id`,
+    [pairs.map((p) => p.dispatchId), pairs.map((p) => p.voucherId)]
+  );
+  if (linked.length !== pairs.length) return json({ error: 'Someone linked some of these meanwhile. Reload and look again.' }, 409);
+  await logAudit({ action: 'tally_link_dispatches', entityType: 'stock_outbound_shipments', entityId: pairs[0].dispatchId, userId: user.id,
+    userEmail: user.email, changes: { links: pairs }, details: `${pairs.length} dispatch${pairs.length === 1 ? '' : 'es'} linked to Tally`, request });
+  return json({ ok: true, linked: linked.length });
+}
+
+/** Confirms several series at once, each with the meaning the person chose (usually the proposed one). */
+async function confirmTypes(body, user, request) {
+  const types = Array.isArray(body.types) ? body.types.map((t) => ({ id: Number(t.id), kind: t.kind })) : [];
+  if (!types.length || types.some((t) => !(t.id > 0) || !KINDS.includes(t.kind))) {
+    return json({ error: `Send each series with its meaning: ${KINDS.join(', ')}.` }, 400);
+  }
+  const rows = await sql(
+    `UPDATE tally_voucher_types t SET kind = x.kind, confirmed_by_user_id = $3, confirmed_at = NOW(), updated_at = NOW()
+       FROM unnest($1::bigint[], $2::text[]) AS x(id, kind)
+      WHERE t.id = x.id AND t.confirmed_at IS NULL RETURNING t.id, t.company_id, t.name, t.kind, t.proposed_kind`,
+    [types.map((t) => t.id), types.map((t) => t.kind), user.id]
+  );
+  if (rows.length !== types.length) return json({ error: 'Some of these series were confirmed meanwhile. Reload and look again.' }, 409);
+  const rechecked = {};
+  for (const companyId of new Set(rows.map((r) => Number(r.company_id)))) {
+    for (const [state, n] of Object.entries(await recheckHeld(companyId, { userId: user.id }))) rechecked[state] = (rechecked[state] || 0) + n;
+  }
+  await logAudit({ action: 'tally_confirm_types', entityType: 'tally_voucher_types', entityId: rows[0].id, userId: user.id, userEmail: user.email,
+    changes: { types: rows.map((r) => ({ id: Number(r.id), name: r.name, kind: r.kind, proposed: r.proposed_kind })) },
+    details: `${rows.length} Tally series confirmed`, request });
+  return json({ ok: true, confirmed: rows.length, rechecked });
+}
+
+export const PATCH = stockRoute(async function PATCH(request) {
+  const gate = await guard(request);
+  if (gate.error) return gate.error;
+  const body = await request.json().catch(() => ({}));
+  if (body.action === 'link_dispatches') return linkDispatches(body, gate.appUser, request);
+  if (body.action === 'confirm_types') return confirmTypes(body, gate.appUser, request);
+  const run = ACTIONS[body.action];
+  if (!run) return json({ error: `Unknown action "${body.action}".` }, 400);
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id <= 0) return json({ error: 'Invalid id' }, 400);
+
+  const result = await run({ ...body, id }, gate.appUser);
+  if (result.error) return json({ error: result.error }, result.status);
+  await logAudit({ action: `tally_${body.action}`, entityType: result.entity, entityId: id, userId: gate.appUser.id,
+    userEmail: gate.appUser.email, details: result.details ?? null, request });
+  return json({ ok: true, rechecked: result.rechecked ?? null });
+});
