@@ -58,6 +58,7 @@ export const GET = stockRoute(async function GET(request) {
     return json({
       exact: match.exact.map((m) => ({ dispatch: dispatch(m.dispatchId), voucher: voucher(m.voucherId) })),
       choose: match.choose.map((m) => ({ dispatch: dispatch(m.dispatchId), vouchers: m.voucherIds.map(voucher) })),
+      suggest: match.suggest.map((m) => ({ dispatch: dispatch(m.dispatchId), vouchers: m.voucherIds.map(voucher), why: m.why })),
       none: match.none.slice(0, 200).map(dispatch),
       noneCount: match.none.length,
     });
@@ -207,7 +208,7 @@ async function linkDispatches(body, user, request) {
   const { match } = await linkCandidates(pairs.map((p) => p.dispatchId));
   const allowed = new Set([
     ...match.exact.map((m) => `${m.dispatchId}|${m.voucherId}`),
-    ...match.choose.flatMap((m) => m.voucherIds.map((v) => `${m.dispatchId}|${v}`)),
+    ...[...match.choose, ...match.suggest].flatMap((m) => m.voucherIds.map((v) => `${m.dispatchId}|${v}`)),
   ]);
   const stale = pairs.filter((p) => !allowed.has(`${p.dispatchId}|${p.voucherId}`));
   if (stale.length) return json({ error: `${stale.length} of these links are no longer proposed (already linked, or changed). Reload and look again.`, stale }, 409);
