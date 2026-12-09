@@ -157,7 +157,8 @@ function Send-App($Payload) {
   }
   $headers = @{ Authorization = "Bearer $script:Token"; 'Content-Encoding' = 'gzip' }
   try {
-    $res = Invoke-WebRequest -Uri $Config.appUrl -Method Post -Body $body -Headers $headers -ContentType 'application/json' -UseBasicParsing -TimeoutSec 120
+    # octet-stream, not application/json: Netlify reads a JSON body as text and breaks the gzip bytes.
+    $res = Invoke-WebRequest -Uri $Config.appUrl -Method Post -Body $body -Headers $headers -ContentType 'application/octet-stream' -UseBasicParsing -TimeoutSec 120
     return ($Utf8.GetString($res.RawContentStream.ToArray()) | ConvertFrom-Json)
   } catch [Net.WebException] {
     $detail = ''

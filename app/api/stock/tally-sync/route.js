@@ -12,12 +12,13 @@ const answer = (status, body) => Response.json(body, { status });
 
 async function readBody(request) {
   const raw = Buffer.from(await request.arrayBuffer());
-  if (raw.length > MAX_COMPRESSED) return { status: 413, error: `Push too large (${raw.length} bytes): send fewer vouchers at a time.` };
+  // Decide by the gzip magic bytes, not Content-Encoding: the hosting layer may
+  // already have unpacked the body and left the header on.
+  const gzipped = raw[0] === 0x1f && raw[1] === 0x8b;
+  if (raw.length > (gzipped ? MAX_COMPRESSED : MAX_UNPACKED)) return { status: 413, error: `Push too large (${raw.length} bytes): send fewer vouchers at a time.` };
   let text;
   try {
-    text = /gzip/i.test(request.headers.get('content-encoding') || '') || (raw[0] === 0x1f && raw[1] === 0x8b)
-      ? gunzipSync(raw, { maxOutputLength: MAX_UNPACKED }).toString('utf8')
-      : raw.toString('utf8');
+    text = gzipped ? gunzipSync(raw, { maxOutputLength: MAX_UNPACKED }).toString('utf8') : raw.toString('utf8');
   } catch (error) {
     return { status: /maxOutputLength|buffer/i.test(error.message) ? 413 : 400, error: `Could not unpack the push: ${error.message}` };
   }
