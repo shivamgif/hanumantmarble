@@ -43,10 +43,12 @@ import {
   tabButtonClass, KBD_ON_PRIMARY_CLASS
 } from '../lib/stock-utils';
 import { ErrorBox } from '../components/error-box';
+import { TallyInvoices } from '../components/tally-invoices';
+import { TALLY_INVOICE_ROLES } from '@/lib/tally-invoice-roles.mjs';
 import { PageHeader } from '../components/page-header';
 
-const FILTERS = ['pending', 'needs_irn', 'approved', 'dispatched', 'all', 'creditNotes'];
-const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, approved: CheckCircle2, dispatched: Truck, all: List, creditNotes: FileMinus };
+const FILTERS = ['pending', 'needs_irn', 'approved', 'dispatched', 'all', 'creditNotes', 'tally'];
+const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, approved: CheckCircle2, dispatched: Truck, all: List, creditNotes: FileMinus, tally: FileText };
 
 const invoiceItemRow = () => ({ ...createDispatchItemRow(), hsnCode: '', gstRate: '18' });
 
@@ -266,6 +268,7 @@ export default function InvoicesPage() {
   }, [filter, query, filters]);
 
   useEffect(() => {
+    if (filter === 'tally') return undefined; // its own list: TallyInvoices
     let cancelled = false;
     setLoading(true);
     const url = listUrl({ page: String(page), pageSize: String(pageSize) });
@@ -352,6 +355,8 @@ export default function InvoicesPage() {
   // ?purchaseNote=<purchaseId>, from a purchase's "Raise debit note".
   const creditNoteParam = searchParams.get('creditNote');
   const shipmentParam = searchParams.get('shipment');
+  const tallyParam = searchParams.get('tally');
+  useEffect(() => { if (tallyParam) setFilter('tally'); }, [tallyParam]);
   const purchaseNoteParam = searchParams.get('purchaseNote');
   useEffect(() => {
     if (!creditNoteParam && !purchaseNoteParam) return;
@@ -549,13 +554,14 @@ export default function InvoicesPage() {
     }
   }, [t]);
 
-  const approvable = filter === 'creditNotes' ? [] : invoices.filter(canApproveInvoice);
+  const approvable = ['creditNotes', 'tally'].includes(filter) ? [] : invoices.filter(canApproveInvoice);
   const bulkRunning = bulk != null && bulk.of != null;
 
   // Salespeople see estimates and invoices only: no IRN queue, no credit notes.
   // Stock maintainers land here only for supplier debit notes.
   const visibleFilters = notesOnly ? ['creditNotes'] : FILTERS.filter((key) => (key !== 'needs_irn' || isApprover)
-    && (key !== 'creditNotes' || accessRole !== 'salesperson'));
+    && (key !== 'creditNotes' || accessRole !== 'salesperson')
+    && (key !== 'tally' || TALLY_INVOICE_ROLES.includes(accessRole)));
 
   return (
     <div className={CLASSES.contentWrap}>
@@ -619,6 +625,7 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
+      {filter === 'tally' ? <TallyInvoices openId={tallyParam ? Number(tallyParam) : null} /> : (
       <section className="glass-panel overflow-hidden rounded-lg">
         {(
           <div className="flex items-center gap-2 border-b border-border px-4 py-2">
@@ -888,6 +895,7 @@ export default function InvoicesPage() {
           </div>
         ) : null}
       </section>
+      )}
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] md:max-w-[1100px]">
