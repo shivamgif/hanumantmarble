@@ -11,7 +11,7 @@ The script reads new sales, credit notes and transfers from TallyPrime every two
 ## Install (about 5 minutes, after office hours)
 
 1. Copy `config.example.json` to `config.json`. Set `appUrl` to the app's address followed by `/api/stock/tally-sync`.
-   In `tallyUrls`, list every PC whose Tally can answer, in the order to try them (Gold licence: each PC with the company open and F1 → Settings → Connectivity → "acts as: Both", port 9000). Put a PC that staff don't bill on first, so a stuck request never holds up the server PC. Example: `["http://192.168.1.20:9000", "http://192.168.1.9:9000"]`.
+   In `tallyUrls`, list every PC whose Tally can answer, in the order to try them (Gold licence: each PC with the company open and F1 → Settings → Connectivity → "acts as: Both", port 9000). Put a PC that staff don't bill on first, so a stuck request never holds up the server PC. Example: `["http://192.168.1.20:9000", "http://192.168.1.9:9000"]`. Every PC can use port 9000: the address tells them apart (a different port is only needed for two Tallys on the same PC). On each other PC: give it a fixed address (a reservation in the router), and allow it through Windows Firewall: run `New-NetFirewallRule -DisplayName "Tally 9000" -Direction Inbound -Protocol TCP -LocalPort 9000 -RemoteAddress <this server PC's address> -Action Allow` as administrator. A PC whose Tally is running with no company open is passed over.
 2. Open PowerShell as the Windows user who runs Tally (not as administrator) and run:
    `powershell -ExecutionPolicy Bypass -File C:\TallySync\install.ps1`
 3. Paste the key when asked.

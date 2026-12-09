@@ -108,15 +108,23 @@ function Invoke-Tally([string]$Body) {
 }
 
 # Picks the first Tally that answers within 5 s and is not resting after a timeout.
-function Test-Tally {
+# The first PC that answers AND has a company open. A PC with Tally running but
+# no company open is passed over, so another PC can serve. $script:TallyAnswers
+# tells "no Tally at all" from "Tally, but no company open anywhere".
+function Find-Tally {
+  $script:TallyAnswers = $false
   foreach ($url in $TallyUrls) {
     if ($script:BackoffUntil[$url] -and (Get-Date) -lt $script:BackoffUntil[$url]) { continue }
     try {
       $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5
-      if ($r.Content -match 'TallyPrime Server is Running') { $script:TallyUrl = $url; return $true }
-    } catch { }
+      if ($r.Content -notmatch 'TallyPrime Server is Running') { continue }
+    } catch { continue }
+    $script:TallyUrl = $url
+    $script:TallyAnswers = $true
+    $companies = @(Read-Companies (Invoke-Tally (Req-Companies)) | Where-Object { $_.Guid })
+    if ($companies.Count) { return ,$companies }
   }
-  return $false
+  return ,@()
 }
 
 # JSON by hand: ConvertTo-Json in Windows PowerShell 5.1 is slow and size-limited
@@ -295,14 +303,14 @@ Log "Tally sync started$(if ($DryRun) { ' (dry run: nothing is sent)' })"
 
 while ($true) {
   try {
-    if (-not (Test-Tally)) {
+    $companies = Find-Tally
+    if (-not $script:TallyAnswers) {
       Log 'No Tally is answering (or all are resting after a timeout); skipping this cycle.'
     } else {
-      $companies = @(Read-Companies (Invoke-Tally (Req-Companies)) | Where-Object { $_.Guid })
       if (-not $companies.Count) {
         if (((Get-Date) - $lastClosedReport).TotalMinutes -ge 60) {
           Log 'No company is open in Tally.'
-          Send-App @{ kind = 'error'; message = 'No company is open in Tally on this PC.'; companyOpen = $false } | Out-Null
+          Send-App @{ kind = 'error'; message = 'No company is open in Tally (on any of the listed PCs).'; companyOpen = $false } | Out-Null
           $lastClosedReport = Get-Date
         }
       } else {
