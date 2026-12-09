@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { Ban, Check, CheckCircle2, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
+import { Ban, Check, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
@@ -43,12 +43,13 @@ import {
   tabButtonClass, KBD_ON_PRIMARY_CLASS
 } from '../lib/stock-utils';
 import { ErrorBox } from '../components/error-box';
-import { TallyInvoices } from '../components/tally-invoices';
 import { TALLY_INVOICE_ROLES } from '@/lib/tally-invoice-roles.mjs';
 import { PageHeader } from '../components/page-header';
 
-const FILTERS = ['pending', 'needs_irn', 'approved', 'dispatched', 'all', 'creditNotes', 'tally'];
-const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, approved: CheckCircle2, dispatched: Truck, all: List, creditNotes: FileMinus, tally: FileText };
+// One list: the app's invoices and Tally's together (/api/stock/invoice-list).
+const FILTERS = ['all', 'dispatched', 'pending', 'needs_irn', 'creditNotes'];
+const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, dispatched: Truck, all: List, creditNotes: FileMinus };
+const FILTER_LABELS = { pending: 'estimates' };
 
 const invoiceItemRow = () => ({ ...createDispatchItemRow(), hsnCode: '', gstRate: '18' });
 
@@ -133,7 +134,7 @@ const copyToForm = (invoice) => {
   };
 };
 
-const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '' };
+const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '', differs: '' };
 
 /** The browser's local date, `days` from now, as YYYY-MM-DD. */
 const localDate = (days = 0) => {
@@ -161,6 +162,43 @@ async function loadInvoiceBranches() {
   return locations
     .filter((location) => location.isActive && byId.has(location.businessId))
     .map((location) => ({ ...location, stateCode: byId.get(location.businessId).stateCode, city: byId.get(location.businessId).city }));
+}
+
+const TAG = 'rounded-lg px-2 py-1 text-xs font-medium';
+
+/** An invoice billed in Tally, as a row of the one list. Read-only: it opens the invoice page. */
+function TallyRow({ invoice, checkboxSpace, t }) {
+  const tag = invoice.deleted ? [STATUS_TONE.cancelled, t('deletedInTally')]
+    : invoice.kind === 'credit_note' ? [STATUS_TONE.part_sent, t('creditNote')]
+      : invoice.dispatches ? [STATUS_TONE.dispatched, invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
+        : null;
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4">
+      {checkboxSpace ? <Checkbox aria-hidden="true" tabIndex={-1} disabled className="invisible" /> : null}
+      <div className="min-w-[12rem] flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-slate-900 dark:text-slate-100">{invoice.invoice_number}</span>
+          {tag ? <span className={`${TAG} ${tag[0]}`}>{tag[1]}</span> : null}
+          {invoice.held ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('heldInTally')}</span> : null}
+          {invoice.customerDiffers ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('customerDiffers')}</span> : null}
+          {invoice.app_ref ? <span className="text-xs text-slate-500">{t('appRef')} {invoice.app_ref}</span> : null}
+        </div>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+          {invoice.customer_id ? <Link href={`/stock/customers/${invoice.customer_id}`} className="hover:underline">{invoice.bill_to_name}</Link> : invoice.bill_to_name}
+          {invoice.locality ? <span className="text-slate-500"> · {invoice.locality}</span> : null}
+        </p>
+        <p className="text-xs text-slate-500">
+          {[invoice.location_name, invoice.salesperson_name].filter(Boolean).join(' · ') || '—'} · {formatDateTime(invoice.invoice_date_text)}
+        </p>
+      </div>
+      <span className="text-sm font-semibold tabular-nums">{formatRupees(invoice.grand_total)}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`/stock/invoices/tally/${invoice.id}`} className={PILL_BUTTON_CLASS}>
+          <ExternalLink className="h-3.5 w-3.5" /> {t('open')}
+        </Link>
+      </div>
+    </li>
+  );
 }
 
 /** The ⋯ menu on an invoice row. `items` may hold falsy entries; nothing to show, no button. */
@@ -214,7 +252,9 @@ export default function InvoicesPage() {
   const canApproveInvoice = (invoice) => isApprover && invoice.status === 'pending'
     && ![invoice.created_by_user_id, invoice.salesperson_user_id].map(Number).includes(Number(accessUser?.id));
 
-  const [filter, setFilter] = useState('pending');
+  const [filter, setFilter] = useState('all');
+  // Admins, managers and read-only admins see Tally's invoices in the list too.
+  const seesTally = TALLY_INVOICE_ROLES.includes(accessRole);
   // accessRole reads 'stock_maintainer' until access loads, hence the accessUser check.
   const notesOnly = Boolean(accessUser) && accessRole === 'stock_maintainer';
   useEffect(() => { if (notesOnly) setFilter('creditNotes'); }, [notesOnly]);
@@ -260,20 +300,20 @@ export default function InvoicesPage() {
   /** The list's own query, shared with its CSV export. */
   const listUrl = useCallback((params) => {
     const search = new URLSearchParams(params);
-    if (!['all', 'creditNotes'].includes(filter)) search.set('status', filter);
     if (query) search.set('search', query);
-    if (filter === 'creditNotes') return `/api/stock/notes?${search}`;
-    for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
-    return `/api/stock/sales-invoices?${search}`;
-  }, [filter, query, filters]);
+    // Credit notes: the app's notes; with Tally, its credit notes are the paged list and the app's sit above them.
+    if (filter === 'creditNotes' && !seesTally) return `/api/stock/notes?${search}`;
+    search.set('tab', filter);
+    if (filter !== 'creditNotes') for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
+    return `/api/stock/invoice-list?${search}`;
+  }, [filter, query, filters, seesTally]);
 
   useEffect(() => {
-    if (filter === 'tally') return undefined; // its own list: TallyInvoices
     let cancelled = false;
     setLoading(true);
     const url = listUrl({ page: String(page), pageSize: String(pageSize) });
     const show = (json) => {
-      if (filter === 'creditNotes') setNotes(json.notes || []); else setInvoices(json.invoices || []);
+      if (filter === 'creditNotes' && !seesTally) setNotes(json.notes || []); else setInvoices(json.invoices || []);
       setTotal(json.total || 0);
     };
     // A revisit paints the last list at once; not after a save (refreshKey > 0).
@@ -290,7 +330,19 @@ export default function InvoicesPage() {
       .catch((err) => { if (!cancelled) setError(err.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [filter, refreshKey, page, pageSize, listUrl]);
+  }, [filter, refreshKey, page, pageSize, listUrl, seesTally]);
+
+  // ponytail: the app's own notes, first 100, above Tally's credit notes; page them too if there are ever more.
+  useEffect(() => {
+    if (filter !== 'creditNotes' || !seesTally) return undefined;
+    let cancelled = false;
+    const search = new URLSearchParams({ page: '1', pageSize: '100' });
+    if (query) search.set('search', query);
+    getJson(`/api/stock/notes?${search}`)
+      .then((json) => { if (!cancelled) setNotes(json.notes || []); })
+      .catch((err) => { if (!cancelled) setError(err.message); });
+    return () => { cancelled = true; };
+  }, [filter, seesTally, query, refreshKey]);
 
   // The form needs every item, the suggestions and the branches: the whole
   // dashboard payload. Fetched once, in the background as soon as someone who
@@ -355,8 +407,6 @@ export default function InvoicesPage() {
   // ?purchaseNote=<purchaseId>, from a purchase's "Raise debit note".
   const creditNoteParam = searchParams.get('creditNote');
   const shipmentParam = searchParams.get('shipment');
-  const tallyParam = searchParams.get('tally');
-  useEffect(() => { if (tallyParam) setFilter('tally'); }, [tallyParam]);
   const purchaseNoteParam = searchParams.get('purchaseNote');
   useEffect(() => {
     if (!creditNoteParam && !purchaseNoteParam) return;
@@ -464,11 +514,12 @@ export default function InvoicesPage() {
     setExporting(true);
     try {
       const rows = await fetchAllPages(({ page: p, pageSize: size }) => fetch(listUrl({ page: String(p), pageSize: String(size) })).then(readJson), 'invoices');
-      const money = (key) => ({ id: key, value: (row) => Number(row[key] || 0).toFixed(2) });
+      // Tally rows carry no tax split or advance: blank, not 0.00.
+      const money = (key) => ({ id: key, value: (row) => (row[key] == null ? '' : Number(row[key]).toFixed(2)) });
       exportToCSV(`Invoices_${localDate()}.csv`, rows, [
         { label: 'Invoice No', value: (row) => row.invoice_number || row.proforma_number || `Estimate #${row.id}` },
-        { label: 'Tally No', value: (row) => row.dispatch_invoice_number || '' },
-        { label: 'Status', value: (row) => invoiceStatus(row) },
+        { label: 'Tally No', value: (row) => (row.source === 'tally' ? row.invoice_number : row.dispatch_invoice_number || '') },
+        { label: 'Status', value: (row) => (row.source === 'tally' ? `Tally ${row.kind === 'credit_note' ? 'credit note' : 'invoice'}` : invoiceStatus(row)) },
         { label: 'Date', value: (row) => row.invoice_date_text || formatDateTime(row.created_at) },
         { label: 'Customer', value: (row) => row.bill_to_name },
         { label: 'Phone', value: (row) => row.bill_to_phone || '' },
@@ -554,14 +605,13 @@ export default function InvoicesPage() {
     }
   }, [t]);
 
-  const approvable = ['creditNotes', 'tally'].includes(filter) ? [] : invoices.filter(canApproveInvoice);
+  const approvable = filter === 'creditNotes' ? [] : invoices.filter((invoice) => invoice.source !== 'tally' && canApproveInvoice(invoice));
   const bulkRunning = bulk != null && bulk.of != null;
 
   // Salespeople see estimates and invoices only: no IRN queue, no credit notes.
   // Stock maintainers land here only for supplier debit notes.
   const visibleFilters = notesOnly ? ['creditNotes'] : FILTERS.filter((key) => (key !== 'needs_irn' || isApprover)
-    && (key !== 'creditNotes' || accessRole !== 'salesperson')
-    && (key !== 'tally' || TALLY_INVOICE_ROLES.includes(accessRole)));
+    && (key !== 'creditNotes' || accessRole !== 'salesperson'));
 
   return (
     <div className={CLASSES.contentWrap}>
@@ -587,7 +637,7 @@ export default function InvoicesPage() {
             className={tabButtonClass(filter === key, visibleFilters.length)}
           >
             <Icon className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate">{t(key)}</span>
+            <span className="min-w-0 truncate">{t(FILTER_LABELS[key] || key)}</span>
           </button>
         ); })}
       </TabTrack>
@@ -625,7 +675,6 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
-      {filter === 'tally' ? <TallyInvoices openId={tallyParam ? Number(tallyParam) : null} /> : (
       <section className="glass-panel overflow-hidden rounded-lg">
         {(
           <div className="flex items-center gap-2 border-b border-border px-4 py-2">
@@ -673,6 +722,18 @@ export default function InvoicesPage() {
                         </SelectField>
                       </div>
                     ) : null}
+                    {seesTally ? (
+                      <>
+                        <label className="inline-flex items-center gap-2 text-sm">
+                          <Checkbox
+                            checked={filters.differs === '1'}
+                            onChange={(event) => { setFilters((current) => ({ ...current, differs: event.target.checked ? '1' : '' })); setPage(1); }}
+                          />
+                          {t('customerDiffers')}
+                        </label>
+                        <p className="max-w-[16rem] text-xs text-slate-500">{t('tallyFilterHint')}</p>
+                      </>
+                    ) : null}
                     {filterCount ? <button type="button" onClick={() => { setFilters(NO_FILTERS); setPage(1); }} className={PILL_BUTTON_CLASS}>{t('clearFilters')}</button> : null}
                   </PopoverContent>
                 </Popover>
@@ -688,7 +749,7 @@ export default function InvoicesPage() {
           <div className="p-4"><ListSkeleton rows={5} /></div>
         ) : error ? (
           <div className="p-4"><ErrorBox error={error} onRetry={() => setRefreshKey((k) => k + 1)} /></div>
-        ) : filter === 'creditNotes' ? (
+        ) : filter === 'creditNotes' && !seesTally ? (
           <NotesList
             notes={notes}
             accessUser={accessUser}
@@ -698,10 +759,25 @@ export default function InvoicesPage() {
             setReasonDialog={setReasonDialog}
             t={t}
           />
-        ) : !invoices.length ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{t('noInvoices')}</p>
         ) : (
           <>
+          {filter === 'creditNotes' && notes.length ? (
+            <>
+              <NotesList
+                notes={notes}
+                accessUser={accessUser}
+                isApprover={isApprover}
+                busyId={busyId}
+                onAct={actNote}
+                setReasonDialog={setReasonDialog}
+                t={t}
+              />
+              <p className="border-y border-border px-4 py-2 text-xs font-medium text-slate-500">{t('tallyCreditNotes')}</p>
+            </>
+          ) : null}
+          {!invoices.length ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">{t('noInvoices')}</p>
+          ) : null}
           {approvable.length ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm">
               <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
@@ -739,10 +815,11 @@ export default function InvoicesPage() {
           ) : null}
           <ul className="divide-y divide-border">
             {invoices.map((invoice) => {
+              if (invoice.source === 'tally') return <TallyRow key={`tally-${invoice.id}`} invoice={invoice} checkboxSpace={approvable.length > 0} t={t} />;
               const status = invoiceStatus(invoice);
               const busy = busyId === invoice.id;
               return (
-                <li key={invoice.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4">
+                <li key={`app-${invoice.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4">
                   {approvable.length ? (
                     <Checkbox
                       aria-label={t('select')}
@@ -895,7 +972,6 @@ export default function InvoicesPage() {
           </div>
         ) : null}
       </section>
-      )}
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] md:max-w-[1100px]">

@@ -10,6 +10,7 @@ import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS } from '../lib/stoc
 import { ShowroomSection } from './showroom-section';
 import { EwayBillPanel } from './ewaybill-panel';
 import { showroomSplit } from '@/lib/stock-showroom';
+import { TALLY_INVOICE_ROLES } from '@/lib/tally-invoice-roles.mjs';
 
 const num = (v, digits = 2) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: digits });
 const money = (v, digits = 0) => `₹${num(v, digits)}`;
@@ -328,16 +329,16 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
           label: tc.phone ?? 'Phone',
           value: r.customer_phone_number ? <a href={`tel:${r.customer_phone_number}`} className="hover:underline">{r.customer_phone_number}</a> : null,
         },
-        { label: tc.invoiceNoLabel, value: r.invoice_number },
-        r.tally_number ? {
-          label: 'Tally invoice',
-          value: (() => {
+        {
+          // Linked to its Tally invoice: the invoice itself (the Tally number is the true one).
+          label: tc.invoiceNoLabel,
+          value: r.tally_number ? (() => {
             const text = `${r.tally_number} · ${r.tally_date ? formatDateTime(r.tally_date) : ''}${canViewPricing && r.tally_total != null ? ` · ${money(r.tally_total)}` : ''}`;
-            return ['admin', 'manager', 'read_only_admin'].includes(userRole)
-              ? <Link href={`/stock/invoices?tally=${r.tally_voucher_id}`} className="hover:underline">{text}</Link>
+            return TALLY_INVOICE_ROLES.includes(userRole)
+              ? <Link href={`/stock/invoices/tally/${r.tally_voucher_id}`} className="hover:underline">{text}</Link>
               : text;
-          })(),
-        } : null,
+          })() : r.invoice_number,
+        },
         { label: tc.salesperson, value: r.salesperson_name },
         { label: tc.vehicleNo, value: r.truck_license_plate || r.truck_number },
         { label: tc.driver, value: r.driver_name },
