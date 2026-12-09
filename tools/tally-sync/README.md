@@ -23,6 +23,7 @@ The script reads new sales, credit notes and transfers from TallyPrime every two
 - The task starts when this Windows user logs on. The first thing it does is the start check (about 25 s, before staff begin).
 - Log: `%LOCALAPPDATA%\TallySync\sync.log`.
 - If Tally is closed or no company is open, the app shows it in Settings → Tally.
+- Older invoices' items: in a quiet cycle (no new vouchers) the script fetches the item lines of up to 20 of the year's older invoices, newest first, with the same small request it uses for new ones. The whole year fills in over about 3–4 working days; the log says "item lines fetched for 20 older vouchers". It uses the first PC in `tallyUrls` that has the company open. To pause it, set `"backfillPerCycle": 0` in `config.json`.
 
 ## Problems
 
