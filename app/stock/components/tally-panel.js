@@ -324,6 +324,39 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
   const shown = links.exact.slice(0, BATCH);
   const d = (x) => `${x.number || `#${x.id}`} (Tally no. ${x.tallyNumber}, ${day(x.date)}${x.customer ? `, ${x.customer}` : ''})`;
   const v = (x) => `${x.number} · ${day(x.date)} · ${spaces(x.party)} · ${rupees(x.total)}`;
+  const WHY = {
+    prefix: 'Branch prefix left off or different (BHM/, AHM/)',
+    late: 'Loaded 8–31 days after the invoice',
+  };
+  const pickList = (title, note, rows) => (rows.length ? (
+    <div>
+      <h3 className={SECTION}>{title}</h3>
+      {note ? <p className={SUBTLE}>{note}</p> : null}
+      <div className="mt-2 space-y-2">
+        {rows.map((m) => (
+          <div key={m.dispatch.id} className={`${ROW} text-xs`}>
+            <div>{d(m.dispatch)}</div>
+            {m.why ? <div className={SUBTLE}>{WHY[m.why]}</div> : null}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <SelectField aria-label="Tally sale" value={picked[m.dispatch.id] || ''} className={`${FORM_INPUT_CLASS} max-w-xl`}
+                onChange={(e) => setPicked((p) => ({ ...p, [m.dispatch.id]: e.target.value }))}>
+                <option value="">Pick the Tally sale…</option>
+                {m.vouchers.map((x) => <option key={x.id} value={x.id}>{v(x)}</option>)}
+              </SelectField>
+              <button type="button" disabled={busy || !picked[m.dispatch.id]} className={PILL_BUTTON_CLASS}
+                onClick={() => {
+                  const x = m.vouchers.find((o) => String(o.id) === String(picked[m.dispatch.id]));
+                  ask('Link this dispatch?', `${d(m.dispatch)} → ${v(x)}`,
+                    () => link([{ dispatchId: m.dispatch.id, voucherId: x.id }], 'Linked.'));
+                }}>
+                Link
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  ) : null);
   return (
     <div className="mt-4 space-y-4">
       <div>
@@ -347,33 +380,10 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
         ) : <p className={SUBTLE}>None.</p>}
       </div>
 
-      {links.choose.length ? (
-        <div>
-          <h3 className={SECTION}>More than one Tally sale fits ({links.choose.length})</h3>
-          <div className="mt-2 space-y-2">
-            {links.choose.map((m) => (
-              <div key={m.dispatch.id} className={`${ROW} text-xs`}>
-                <div>{d(m.dispatch)}</div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <SelectField aria-label="Tally sale" value={picked[m.dispatch.id] || ''} className={`${FORM_INPUT_CLASS} max-w-xl`}
-                    onChange={(e) => setPicked((p) => ({ ...p, [m.dispatch.id]: e.target.value }))}>
-                    <option value="">Pick the Tally sale…</option>
-                    {m.vouchers.map((x) => <option key={x.id} value={x.id}>{v(x)}</option>)}
-                  </SelectField>
-                  <button type="button" disabled={busy || !picked[m.dispatch.id]} className={PILL_BUTTON_CLASS}
-                    onClick={() => {
-                      const x = m.vouchers.find((o) => String(o.id) === String(picked[m.dispatch.id]));
-                      ask('Link this dispatch?', `${d(m.dispatch)} → ${v(x)}`,
-                        () => link([{ dispatchId: m.dispatch.id, voucherId: x.id }], 'Linked.'));
-                    }}>
-                    Link
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {pickList(`More than one Tally sale fits (${links.choose.length})`, null, links.choose)}
+      {pickList(`Possible match: please check (${links.suggest.length})`,
+        'The typed Tally number has no exact match, but this sale fits it nearly. Compare the customer before linking.',
+        links.suggest)}
 
       <div>
         <h3 className={SECTION}>No Tally sale found ({links.noneCount})</h3>
