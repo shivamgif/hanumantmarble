@@ -5,7 +5,7 @@
     powershell -ExecutionPolicy Bypass -File install.ps1             install / update the key
     powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall  remove it
 
-  1. Keeps the key from Settings → Tally → New connection, encrypted for this
+  1. Keeps the key from Settings -> Tally -> New connection, encrypted for this
      Windows user (DPAPI): no other user or PC can read it.
   2. Checks Tally answers and a company is open, then runs one dry cycle.
   3. Registers the "Tally Sync" task: starts at logon, hidden, restarts every
@@ -33,9 +33,9 @@ $settings = Get-Content -Raw $config | ConvertFrom-Json
 if ($settings.appUrl -match 'YOUR-APP-ADDRESS') { throw 'Put the app address in appUrl in config.json first.' }
 
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-$key = Read-Host -AsSecureString 'Paste the key from Settings → Tally (starts with tsk_)'
+$key = Read-Host -AsSecureString 'Paste the key from Settings -> Tally (starts with tsk_)'
 $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($key))
-if ($plain -notmatch '^tsk_[A-Za-z0-9_-]{32,}$') { throw 'That does not look like a key from Settings → Tally.' }
+if ($plain -notmatch '^tsk_[A-Za-z0-9_-]{32,}$') { throw 'That does not look like a key from Settings -> Tally.' }
 $key | ConvertFrom-SecureString | Set-Content (Join-Path $Dir 'token.dat')
 Write-Host 'Key saved for this Windows user.'
 
@@ -46,12 +46,20 @@ if (-not $answering.Count) { throw 'No Tally in tallyUrls is answering. Open Tal
 Write-Host "Tally answers at: $($answering -join ', ')"
 Write-Host 'One dry cycle (reads Tally, sends nothing):'
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'tally-sync.ps1') -Once -DryRun
+if ((Read-Host 'Did the dry cycle show the company and no "Problem" line? Type Y to install') -ne 'Y') {
+  Write-Host 'Not installed. The key is saved; fix the problem and run install.ps1 again.'
+  return
+}
 
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
   -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'tally-sync.ps1')`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $options = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 5) `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $options -Force | Out-Null
+try {
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $options -Force | Out-Null
+} catch {
+  throw "Windows would not create the task ($($_.Exception.Message)). Right-click Windows PowerShell -> Run as administrator, signed in as this same Windows user, and run install.ps1 again."
+}
 Start-ScheduledTask -TaskName $TaskName
-Write-Host "Installed. The task '$TaskName' is running; its log is $Dir\sync.log. Check Settings → Tally in the app."
+Write-Host "Installed. The task '$TaskName' is running; its log is $Dir\sync.log. Check Settings -> Tally in the app."

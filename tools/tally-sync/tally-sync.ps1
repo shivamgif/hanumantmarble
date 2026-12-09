@@ -1,5 +1,5 @@
 <#
-  Tally → app sync (Phase 1). Runs on the PC where TallyPrime is open, started
+  Tally -> app sync (Phase 1). Runs on the PC where TallyPrime is open, started
   at logon by the "Tally Sync" scheduled task (install.ps1).
 
   It only moves bytes: it asks Tally for vouchers (export requests only) and
@@ -7,13 +7,13 @@
   keeps the cursors; this script asks for them on every push.
 
   Every 2 minutes:
-    1. Company AltVchId (34 ms). Unchanged → nothing else.
-    2. New vouchers by MasterID: ID last+1, +2, … until 5 misses in a row.
-    3. Tally changed more than the new vouchers explain (an edit or delete) →
+    1. Company AltVchId (34 ms). Unchanged -> nothing else.
+    2. New vouchers by MasterID: ID last+1, +2, ... until 5 misses in a row.
+    3. Tally changed more than the new vouchers explain (an edit or delete) ->
        fetch the app's watch list (today's vouchers) again by ID.
   At start (the PC is switched off at closing, so this is each morning):
     the header scan (MasterID >= the app's 45-day mark, or AlterID > cursor;
-    walks the year, ~23 s) → roll-call to the app → fetch what it asks for.
+    walks the year, ~23 s) -> roll-call to the app -> fetch what it asks for.
 
   Safety (rules from the 2026-12-08/09 incidents):
     - Export requests only: a body with Import or Execute is refused.
@@ -98,8 +98,11 @@ function Invoke-Tally([string]$Body) {
     $mem = New-Object IO.MemoryStream
     $res.GetResponseStream().CopyTo($mem); $res.Close()
     return $Utf8.GetString($mem.ToArray())
-  } catch [Net.WebException] {
-    if ($_.Exception.Status -eq [Net.WebExceptionStatus]::Timeout) {
+  } catch {
+    # .NET method errors arrive wrapped (MethodInvocationException); find the WebException inside.
+    $we = $_.Exception
+    while ($we -and -not ($we -is [Net.WebException])) { $we = $we.InnerException }
+    if ($we -and $we.Status -eq [Net.WebExceptionStatus]::Timeout) {
       $script:BackoffUntil[$script:TallyUrl] = (Get-Date).AddMinutes($Config.backoffMinutes)
       throw "Tally at $($script:TallyUrl) did not answer in $($Config.timeoutSeconds) s. Check that PC's screen for a Tally message box. It rests $($Config.backoffMinutes) minutes."
     }
@@ -289,7 +292,7 @@ function Sync-Company($Company) {
   if ($before -gt 0 -and ($Company.AltVchId - $before) -gt $seen -and @($cur.watch).Count) {
     Push-Replies $guid (Get-Vouchers $Company @($script:Cursors[$guid].watch) -KeepMissing)
   }
-  Log ("{0}: AltVchId {1} → {2}, {3} new, {4} sent" -f $Company.Name, $before, $Company.AltVchId, $seen, $found.Count)
+  Log ("{0}: AltVchId {1} -> {2}, {3} new, {4} sent" -f $Company.Name, $before, $Company.AltVchId, $seen, $found.Count)
   $script:State.alt[$guid] = $Company.AltVchId
   Save-State
 }
