@@ -1278,6 +1278,7 @@
       "alreadyDispatched": "Invoice {number} is already dispatched as {dispatch}.",
       "cannotDispatch": "Your role cannot register dispatches. Ask someone who handles dispatches to scan this invoice.",
       "needs_irn": "Needs IRN",
+      "tally": "From Tally",
       "irnPending": "IRN pending",
       "irnPendingHint": "This B2B invoice has no IRN yet, so it is not a valid tax invoice. Generate it from Invoices → Needs IRN before printing or dispatching.",
       "irnSteps": "1. Download the JSON. 2. Upload it on the e-invoice portal (Bulk upload). 3. Import the portal's response file here — each IRN attaches to its invoice.",

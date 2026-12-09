@@ -329,6 +329,15 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
           value: r.customer_phone_number ? <a href={`tel:${r.customer_phone_number}`} className="hover:underline">{r.customer_phone_number}</a> : null,
         },
         { label: tc.invoiceNoLabel, value: r.invoice_number },
+        r.tally_number ? {
+          label: 'Tally invoice',
+          value: (() => {
+            const text = `${r.tally_number} · ${r.tally_date ? formatDateTime(r.tally_date) : ''}${canViewPricing && r.tally_total != null ? ` · ${money(r.tally_total)}` : ''}`;
+            return ['admin', 'manager', 'read_only_admin'].includes(userRole)
+              ? <Link href={`/stock/invoices?tally=${r.tally_voucher_id}`} className="hover:underline">{text}</Link>
+              : text;
+          })(),
+        } : null,
         { label: tc.salesperson, value: r.salesperson_name },
         { label: tc.vehicleNo, value: r.truck_license_plate || r.truck_number },
         { label: tc.driver, value: r.driver_name },

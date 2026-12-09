@@ -42,8 +42,12 @@ async function loadShipmentWithItems(id) {
             COALESCE(agg.total_broken_qty, 0) AS total_broken_qty,
             COALESCE(agg.total_return_whole_qty, 0) AS total_return_whole_qty,
             COALESCE(agg.total_return_broken_qty, 0) AS total_return_broken_qty,
-            COALESCE(agg.total_selling_price_excl, 0) AS total_selling_price_excl
+            COALESCE(agg.total_selling_price_excl, 0) AS total_selling_price_excl,
+            tv.voucher_number AS tally_number,
+            tv.voucher_date::text AS tally_date,
+            tv.grand_total AS tally_total
      FROM stock_outbound_shipments sos
+     LEFT JOIN tally_vouchers tv ON tv.id = sos.tally_voucher_id
      LEFT JOIN stock_customers c ON c.id = sos.customer_id
      LEFT JOIN stock_sales_people sp ON sp.id = sos.salesperson_id
      ${salespersonUserJoins}
