@@ -1,0 +1,10 @@
+{
+  "appUrl": "https://YOUR-APP-ADDRESS/api/stock/tally-sync",
+  "tallyUrls": ["http://localhost:9000"],
+  "intervalSeconds": 120,
+  "timeoutSeconds": 60,
+  "backoffMinutes": 15,
+  "probeMisses": 5,
+  "batchSize": 25,
+  "maxPushChars": 15000000
+}

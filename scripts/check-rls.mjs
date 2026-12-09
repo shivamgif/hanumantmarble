@@ -11,7 +11,7 @@ import { sql, withTenant, withTransaction } from '../lib/db.js';
 // Shared by every tenant on purpose: auth, the tenant list itself, migration log.
 const GLOBAL_TABLES = new Set(['tenants', 'schema_migrations', 'user', 'session', 'account', 'verification']);
 // The only cross-tenant doors (0001_tenancy.sql). A new one needs a review, not a quiet add.
-const DEFINER_FUNCTIONS = new Set(['my_tenants', 'kiosk_device_tenant', 'selfie_purge_batch', 'clear_selfie_keys', 'active_tenant_ids', 'invoice_link_tenant']);
+const DEFINER_FUNCTIONS = new Set(['my_tenants', 'kiosk_device_tenant', 'selfie_purge_batch', 'clear_selfie_keys', 'active_tenant_ids', 'invoice_link_tenant', 'tally_source_tenant']);
 // Unique on these alone is fine across tenants: random reference numbers and govt/auth ids.
 const GLOBALLY_UNIQUE_COLUMN = (col) =>
   col === 'irn' || col === 'token_hash' || col.endsWith('_id') ||

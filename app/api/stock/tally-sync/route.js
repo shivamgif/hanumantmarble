@@ -1,0 +1,70 @@
+import { gunzipSync } from 'node:zlib';
+import { sql, withTenant } from '@/lib/db';
+import { hello, pushVouchers, reportError, rollcall, sourceTenant } from '@/lib/tally-sync';
+
+// Pushes are gzipped JSON: { kind, ... } with Tally's raw XML inside. Tally's
+// XML is mostly empty tags, so 50 invoices (~5 MB) compress to well under 1 MB.
+const MAX_COMPRESSED = 5 * 1024 * 1024;
+const MAX_UNPACKED = 60 * 1024 * 1024;
+const HANDLERS = { hello, vouchers: pushVouchers, rollcall, error: reportError };
+
+const answer = (status, body) => Response.json(body, { status });
+
+async function readBody(request) {
+  const raw = Buffer.from(await request.arrayBuffer());
+  if (raw.length > MAX_COMPRESSED) return { status: 413, error: `Push too large (${raw.length} bytes): send fewer vouchers at a time.` };
+  let text;
+  try {
+    text = /gzip/i.test(request.headers.get('content-encoding') || '') || (raw[0] === 0x1f && raw[1] === 0x8b)
+      ? gunzipSync(raw, { maxOutputLength: MAX_UNPACKED }).toString('utf8')
+      : raw.toString('utf8');
+  } catch (error) {
+    return { status: /maxOutputLength|buffer/i.test(error.message) ? 413 : 400, error: `Could not unpack the push: ${error.message}` };
+  }
+  try {
+    return { body: JSON.parse(text) };
+  } catch {
+    return { status: 400, error: 'The push is not JSON.' };
+  }
+}
+
+/**
+ * The Tally PC's script pushes here (tools/tally-sync/). No session: the script
+ * proves itself with its own token (Settings → Tally → New connection). Each
+ * push is one transaction: stored whole, or (any 4xx/5xx) not at all.
+ */
+export async function POST(request) {
+  const token = String(request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const source = await sourceTenant(token);
+  if (!source) return answer(401, { error: 'Unauthorized' });
+
+  const read = await readBody(request);
+  if (read.error) return answer(read.status, { error: read.error });
+  const handler = HANDLERS[read.body?.kind];
+  if (!handler) return answer(400, { error: `Unknown kind "${read.body?.kind}". Use hello, vouchers, rollcall or error.` });
+
+  let failure = null;
+  const response = await withTenant(source.tenantId, async () => {
+    try {
+      return answer(200, await handler(source.sourceId, read.body));
+    } catch (error) {
+      if (!error.statusCode) throw error;
+      failure = error.message;
+      return answer(error.statusCode, { error: error.message });
+    }
+  }).catch((error) => {
+    console.error('[tally-sync]', error);
+    failure = 'The app could not store this push. Nothing was changed.';
+    return answer(500, { error: failure });
+  });
+
+  // The push rolled back; keep why, so Settings → Tally can show it.
+  if (response.status >= 400 && response.status !== 401) {
+    failure ||= `The app could not save this push (${response.status}). Nothing was changed.`;
+    await withTenant(source.tenantId, async () => {
+      await sql('UPDATE tally_sync_sources SET last_error = $2, last_error_at = NOW() WHERE id = $1', [source.sourceId, failure.slice(0, 500)]);
+      return new Response(null, { status: 204 });
+    }).catch(() => {});
+  }
+  return response;
+}

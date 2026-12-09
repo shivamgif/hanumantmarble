@@ -1,0 +1,45 @@
+# Tally sync: install on the Tally PC
+
+The script reads new sales, credit notes and transfers from TallyPrime every two minutes and sends them to the app. It only reads from Tally and never writes to it. In this phase the app stores and checks the vouchers; stock does not change.
+
+## Before you start
+
+- TallyPrime is open on this PC with the company loaded. Its server is on: F1 Help → Settings → Connectivity → "TallyPrime acts as: Server", port 9000.
+- In the app, as an admin or manager, go to Settings → Tally → New connection. Pick the business and press **Make key**. Copy the key: it is shown only once.
+- Copy this folder (`tally-sync`) to the PC, for example to `C:\TallySync`.
+
+## Install (about 5 minutes, after office hours)
+
+1. Copy `config.example.json` to `config.json`. Set `appUrl` to the app's address followed by `/api/stock/tally-sync`.
+   In `tallyUrls`, list every PC whose Tally can answer, in the order to try them (Gold licence: each PC with the company open and F1 → Settings → Connectivity → "acts as: Both", port 9000). Put a PC that staff don't bill on first, so a stuck request never holds up the server PC. Example: `["http://192.168.1.20:9000", "http://192.168.1.9:9000"]`.
+2. Open PowerShell as the Windows user who runs Tally (not as administrator) and run:
+   `powershell -ExecutionPolicy Bypass -File C:\TallySync\install.ps1`
+3. Paste the key when asked.
+4. Watch the dry cycle. It should report the company, its series and the start check (about 25 s). If it says Tally did not answer, look at the Tally screen for a message box, close it, and run again.
+5. In the app, Settings → Tally should show the PC as "Last seen" within two minutes. It will ask you to confirm the company and its series.
+
+## Every day
+
+- The task starts when this Windows user logs on. The first thing it does is the start check (about 25 s, before staff begin).
+- Log: `%LOCALAPPDATA%\TallySync\sync.log`.
+- If Tally is closed or no company is open, the app shows it in Settings → Tally.
+
+## Problems
+
+| You see | Do this |
+|---|---|
+| "Tally did not answer in 60 s" | Look at the Tally screen for a message box (for example "Bad formula") and close it. The script waits 15 minutes and tries again. |
+| "The app refused … 401" | The key was switched off or replaced. Make a new key and run `install.ps1` again. |
+| "The app refused … 422" | The voucher's GSTIN is not the business's, or the company is new. Check Settings → Tally. |
+
+## Stop or remove
+
+- Stop for now: Task Scheduler → "Tally Sync" → End, or switch the connection off in Settings → Tally.
+- Remove: `powershell -ExecutionPolicy Bypass -File C:\TallySync\install.ps1 -Uninstall`
+
+## Safety rules the script follows
+
+- Export requests only: any request containing Import or Execute is refused before it is sent.
+- One request at a time, a 60 s timeout, and a 15-minute pause after any timeout.
+- Before each cycle it checks that Tally answers "TallyPrime Server is Running" within 5 s.
+- Filters are numbers only (MasterID, AlterID). A name is never put inside a Tally formula.

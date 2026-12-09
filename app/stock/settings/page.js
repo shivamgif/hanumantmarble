@@ -3,7 +3,7 @@
 import { TabTrack } from '../components/tab-track';
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Building2, MapPin, Ruler, Settings, Users } from 'lucide-react';
+import { ArrowRight, Building2, MapPin, Plug, Ruler, Settings, Users } from 'lucide-react';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
@@ -13,11 +13,13 @@ import { CompanyPanel } from '../components/company-panel';
 import { PageHeader } from '../components/page-header';
 import { BranchesPanel } from '../components/branches-panel';
 import { ItemTypesPanel } from '../components/item-types-panel';
+import { TallyPanel } from '../components/tally-panel';
 
 const TABS = [
   { key: 'company', label: 'Company', hi: 'कंपनी', icon: Building2 },
   { key: 'gst', label: 'GST & branches', hi: 'GST और शाखाएँ', icon: MapPin },
   { key: 'units', label: 'Item units', hi: 'आइटम की इकाइयाँ', icon: Ruler },
+  { key: 'tally', label: 'Tally', hi: 'टैली', icon: Plug },
   { key: 'more', label: 'Users & attendance', hi: 'उपयोगकर्ता और हाज़िरी', icon: Users },
 ];
 
@@ -56,6 +58,7 @@ export default function SettingsPage() {
       {tab === 'company' ? <CompanyPanel /> : null}
       {tab === 'gst' ? <BranchesPanel /> : null}
       {tab === 'units' ? <ItemTypesPanel /> : null}
+      {tab === 'tally' ? <TallyPanel /> : null}
       {tab === 'more' ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {[
