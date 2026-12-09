@@ -5,10 +5,13 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { hashSourceToken, recheckHeld } from '@/lib/tally-sync';
 import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
+import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
+import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
+import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 
 // Settings → Tally. Approvers only (admin, manager): every decision here is
 // what lets a Tally voucher count in the app, so it is logged with who and when.
-const KINDS = ['sale', 'credit_note', 'transfer', 'ignore'];
+const KINDS = ['sale', 'credit_note', 'transfer', 'purchase', 'ignore'];
 const json = (body, status = 200) => NextResponse.json(body, { status });
 
 async function guard(request) {
@@ -41,9 +44,145 @@ async function linkCandidates(dispatchIds = null) {
   return { match, dispatches: new Map(dispatches.map((d) => [Number(d.id), d])), vouchers: new Map(vouchers.map((v) => [Number(v.id), v])) };
 }
 
+const LINK_KINDS = ['godown', 'series', 'salesman'];
+const GODOWN_ROLES = ['stock', 'display', 'broken'];
+const STOCK_TYPES = ['warehouse', 'yard'];
+
+// The Tally names to link, each with its confirmed link or a proposal.
+// ponytail: whole-table GROUP BYs (~20k vouchers a year); fine while it loads only on open.
+async function nameSources() {
+  const caps = await getStockSchemaCapabilities();
+  const [godowns, series, prefixes, salesmen, locations, users] = await Promise.all([
+    sql(`SELECT name, SUM(n)::int AS lines FROM (
+           SELECT godown AS name, COUNT(*) AS n FROM tally_voucher_lines WHERE godown IS NOT NULL GROUP BY 1
+           UNION ALL SELECT dest_godown, COUNT(*) FROM tally_voucher_lines WHERE dest_godown IS NOT NULL GROUP BY 1
+         ) g GROUP BY name ORDER BY lines DESC`),
+    sql(`SELECT DISTINCT ON (t.name) t.name, t.kind FROM tally_voucher_types t JOIN tally_companies c ON c.id = t.company_id
+          WHERE t.kind IN ('sale', 'credit_note') ORDER BY t.name, c.fy_start DESC NULLS LAST`),
+    sql(`SELECT DISTINCT ON (voucher_type) voucher_type AS name, substring(voucher_number from '^\\D*') AS prefix, COUNT(*)::int AS vouchers
+           FROM tally_vouchers GROUP BY 1, 2 ORDER BY voucher_type, COUNT(*) DESC`),
+    sql(`SELECT salesman_raw AS name, COUNT(*)::int AS vouchers, MAX(voucher_date)::text AS last FROM tally_vouchers
+          WHERE salesman_raw IS NOT NULL GROUP BY 1 ORDER BY vouchers DESC`),
+    sql('SELECT id, name, location_type AS type FROM stock_locations WHERE is_active ORDER BY name'),
+    sql(`SELECT u.id, u.name, u.phone FROM stock_app_users u WHERE ${sellerFilter(caps, 'u')} AND u.status = 'active' ORDER BY u.name`),
+  ]);
+  return {
+    godowns,
+    series: series.map((t) => ({ ...t, ...prefixes.find((p) => p.name === t.name) })),
+    salesmen,
+    locations: locations.map((l) => ({ id: Number(l.id), name: l.name, type: l.type })),
+    users: users.map((u) => ({ id: Number(u.id), name: u.name, phone: u.phone })),
+  };
+}
+
+async function namesView() {
+  const [src, links] = await Promise.all([
+    nameSources(),
+    sql(`SELECT l.kind, l.tally_name, l.target_id, l.meta, l.confirmed_at, u.name AS confirmed_by
+           FROM tally_links l LEFT JOIN stock_app_users u ON u.id = l.confirmed_by_user_id WHERE l.kind = ANY($1)`, [LINK_KINDS]),
+  ]);
+  const link = (kind, name) => {
+    const l = links.find((x) => x.kind === kind && x.tally_name === name);
+    return l ? { targetId: l.target_id == null ? null : Number(l.target_id), role: l.meta?.role ?? null, by: l.confirmed_by, at: l.confirmed_at } : null;
+  };
+  const purchases = await sql(
+    `SELECT DISTINCT ON (t.name) t.id, t.name, t.kind FROM tally_voucher_types t JOIN tally_companies c ON c.id = t.company_id
+      WHERE lower(COALESCE(t.parent, t.name)) = 'purchase' ORDER BY t.name, c.fy_start DESC NULLS LAST`
+  );
+  return {
+    godowns: src.godowns.map((g) => ({ name: g.name, lines: g.lines, link: link('godown', g.name), proposal: proposeGodown(g.name, src.locations) })),
+    series: src.series.map((t) => ({
+      name: t.name, kind: t.kind, vouchers: t.vouchers ?? 0, link: link('series', t.name),
+      proposal: { targetId: proposeSeries(t, src.series, src.locations) },
+    })),
+    salesmen: src.salesmen.map((m) => ({ name: m.name, vouchers: m.vouchers, last: m.last, link: link('salesman', m.name), proposal: proposeSalesman(m.name, src.users) })),
+    purchases: purchases.map((t) => ({ id: Number(t.id), name: t.name, kind: t.kind })),
+    locations: src.locations,
+    users: src.users,
+  };
+}
+
+/**
+ * Confirms what Tally names mean: each row the person looked at, with the
+ * target they chose (usually the proposal). A godown can be a new warehouse,
+ * made here. Re-confirming a name changes its link; every change is in the audit log.
+ */
+async function linkNames(body, user, request) {
+  const rows = Array.isArray(body.links) ? body.links : [];
+  if (!rows.length || rows.length > 500) return json({ error: 'Send the names to link (at most 500 at a time).' }, 400);
+  const src = await nameSources();
+  const known = {
+    godown: new Set(src.godowns.map((g) => g.name)),
+    series: new Set(src.series.map((t) => t.name)),
+    salesman: new Set(src.salesmen.map((m) => m.name)),
+  };
+  const locationOf = (id) => src.locations.find((l) => l.id === Number(id));
+  const [source] = await sql('SELECT business_id FROM tally_sync_sources ORDER BY id LIMIT 1');
+  const done = [];
+  for (const r of rows) {
+    const name = String(r.tallyName ?? '');
+    if (!LINK_KINDS.includes(r.kind) || !known[r.kind].has(name)) return json({ error: `"${name}" is not a Tally ${r.kind || 'name'} the app has seen.` }, 400);
+    let target = r.targetId ? Number(r.targetId) : null;
+    let meta = {};
+    if (r.kind === 'godown') {
+      if (!GODOWN_ROLES.includes(r.role)) return json({ error: `Say what the godown "${name}" holds.` }, 400);
+      meta = { role: r.role };
+      if (r.role === 'broken') target = null;
+      else if (r.role === 'stock' && r.create) {
+        const create = String(r.create).replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (create.length < 2) return json({ error: `Name the new godown for "${name}".` }, 400);
+        const [clash] = await sql('SELECT id FROM stock_locations WHERE lower(name) = lower($1)', [create]);
+        if (clash) return json({ error: `A location named "${create}" already exists: pick it from the list.` }, 409);
+        const [made] = await sql(
+          `INSERT INTO stock_locations (name, location_type, business_id) VALUES ($1, 'warehouse', $2) RETURNING id`,
+          [create, source?.business_id ?? null]
+        );
+        target = Number(made.id);
+        src.locations.push({ id: target, name: create, type: 'warehouse' });
+      } else {
+        const want = r.role === 'display' ? ['showroom'] : STOCK_TYPES;
+        if (!want.includes(locationOf(target)?.type)) {
+          return json({ error: `Pick ${r.role === 'display' ? 'the showroom' : 'a warehouse or yard'} for "${name}".` }, 400);
+        }
+      }
+    } else if (r.kind === 'series' && !locationOf(target)) {
+      return json({ error: `Pick the branch for the series "${name}".` }, 400);
+    } else if (r.kind === 'salesman' && !src.users.some((u) => u.id === target)) {
+      return json({ error: `Pick the salesperson for "${name}".` }, 400);
+    }
+    await sql(
+      `INSERT INTO tally_links (kind, tally_name, target_id, meta, confirmed_by_user_id) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (tenant_id, kind, tally_name) DO UPDATE SET target_id = EXCLUDED.target_id, meta = EXCLUDED.meta,
+         confirmed_by_user_id = EXCLUDED.confirmed_by_user_id, confirmed_at = NOW()`,
+      [r.kind, name, target, JSON.stringify(meta), user.id]
+    );
+    done.push({ kind: r.kind, name, target, ...meta });
+  }
+  await logAudit({ action: 'tally_link_names', entityType: 'tally_links', entityId: null, userId: user.id, userEmail: user.email,
+    changes: { links: done }, details: `${done.length} Tally name${done.length === 1 ? '' : 's'} linked`, request });
+  return json({ ok: true, linked: done.length });
+}
+
+/** Purchase series confirmed as "not synced" start being stored (no stock effect yet). */
+async function storePurchases(body, user, request) {
+  const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter((id) => id > 0) : [];
+  if (!ids.length) return json({ error: 'Pick the purchase series.' }, 400);
+  const rows = await sql(
+    `UPDATE tally_voucher_types SET kind = 'purchase', confirmed_by_user_id = $2, confirmed_at = NOW(), updated_at = NOW()
+      WHERE id = ANY($1::bigint[]) AND kind = 'ignore' AND lower(COALESCE(parent, name)) = 'purchase' RETURNING id, name`,
+    [ids, user.id]
+  );
+  if (rows.length !== ids.length) return json({ error: 'Some of these series changed meanwhile. Reload and look again.' }, 409);
+  await logAudit({ action: 'tally_store_purchases', entityType: 'tally_voucher_types', entityId: rows[0].id, userId: user.id,
+    userEmail: user.email, details: rows.map((r) => r.name).join(', '), request });
+  return json({ ok: true, confirmed: rows.length });
+}
+
 export const GET = stockRoute(async function GET(request) {
   const gate = await guard(request);
   if (gate.error) return gate.error;
+
+  if (new URL(request.url).searchParams.get('view') === 'names') return json(await namesView());
 
   if (new URL(request.url).searchParams.get('view') === 'links') {
     const { match, dispatches, vouchers } = await linkCandidates();
@@ -83,10 +222,11 @@ export const GET = stockRoute(async function GET(request) {
           WHERE v.missing_since IS NOT NULL AND v.deleted_in_tally_at IS NULL ORDER BY v.missing_since LIMIT 200`),
     sql(`SELECT state, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE received_at > NOW() - INTERVAL '24 hours')::int AS today
            FROM tally_vouchers GROUP BY state`),
-    // Phase 1 links nothing yet: these are the names Phase 2 will link.
-    sql(`SELECT COUNT(DISTINCT l.tally_item)::int AS items, COUNT(DISTINCT l.godown)::int AS godowns,
-                COUNT(DISTINCT v.salesman_raw)::int AS salesmen
-           FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id WHERE v.state <> 'history'`),
+    // Names nobody has linked yet (Names, below).
+    sql(`SELECT COUNT(DISTINCT l.tally_item) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'item' AND k.tally_name = l.tally_item))::int AS items,
+                COUNT(DISTINCT l.godown) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'godown' AND k.tally_name = l.godown))::int AS godowns,
+                COUNT(DISTINCT v.salesman_raw) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'salesman' AND k.tally_name = v.salesman_raw))::int AS salesmen
+           FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id`),
     sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
   ]);
   return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses });
@@ -257,6 +397,8 @@ export const PATCH = stockRoute(async function PATCH(request) {
   const body = await request.json().catch(() => ({}));
   if (body.action === 'link_dispatches') return linkDispatches(body, gate.appUser, request);
   if (body.action === 'confirm_types') return confirmTypes(body, gate.appUser, request);
+  if (body.action === 'link_names') return linkNames(body, gate.appUser, request);
+  if (body.action === 'store_purchases') return storePurchases(body, gate.appUser, request);
   const run = ACTIONS[body.action];
   if (!run) return json({ error: `Unknown action "${body.action}".` }, 400);
   const id = Number(body.id);

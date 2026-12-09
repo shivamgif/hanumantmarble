@@ -5,6 +5,7 @@ import { Copy, Link2, Plug, RefreshCw } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { TallyNames } from './tally-names';
 
 /**
  * Settings → Tally (Phase 1: store and check, no stock effect).
@@ -17,7 +18,7 @@ import { ReasonDialog } from '@/components/ui/reason-dialog';
  */
 
 const API = '/api/stock/tally-sync/admin';
-const KIND_LABELS = { sale: 'Sale', credit_note: 'Credit note (return)', transfer: 'Godown transfer', ignore: 'Not synced' };
+const KIND_LABELS = { sale: 'Sale', credit_note: 'Credit note (return)', transfer: 'Godown transfer', purchase: 'Purchase (stored only)', ignore: 'Not synced' };
 const STATE_LABELS = { ok: 'Checked', held: 'Needs a decision', accepted: 'Accepted', ignored: 'Ignored', history: 'Old (headers only)' };
 const SUBTLE = 'text-[11px] font-bold text-slate-500';
 const SECTION = 'text-xs font-black uppercase tracking-widest text-slate-500';
@@ -188,7 +189,7 @@ export function TallyPanel() {
 
         <p className={`mt-4 ${SUBTLE}`}>
           Stored: {Object.entries(STATE_LABELS).map(([s, label]) => `${label} ${totals[s]?.n || 0}`).join(' · ')}.
-          {' '}Tally names not linked to the app yet: {data.notLinked.items} items, {data.notLinked.godowns} godowns, {data.notLinked.salesmen} salespeople (linking comes next).
+          {' '}Tally names not linked to the app yet: {data.notLinked.items} items, {data.notLinked.godowns} godowns, {data.notLinked.salesmen} salespeople (link them under Tally names, below).
         </p>
       </div>
 
@@ -296,6 +297,8 @@ export function TallyPanel() {
           </div>
         </div>
       ) : null}
+
+      <TallyNames ask={ask} send={send} />
 
       <div className={CLASSES.card}>
         <h2 className={`${CLASSES.title} flex items-center gap-2`}><Link2 className="h-4 w-4" /> Dispatch links</h2>
