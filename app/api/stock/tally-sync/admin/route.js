@@ -4,7 +4,7 @@ import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } fr
 import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { hashSourceToken, recheckHeld } from '@/lib/tally-sync';
-import { matchDispatches } from '@/lib/tally-match.mjs';
+import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
 
 // Settings → Tally. Approvers only (admin, manager): every decision here is
 // what lets a Tally voucher count in the app, so it is logged with who and when.
@@ -56,7 +56,11 @@ export const GET = stockRoute(async function GET(request) {
       return { id, number: v.voucher_number, date: v.date, party: v.party_ledger, total: v.grand_total };
     };
     return json({
-      exact: match.exact.map((m) => ({ dispatch: dispatch(m.dispatchId), voucher: voucher(m.voucherId) })),
+      exact: match.exact.map((m) => ({
+        dispatch: dispatch(m.dispatchId),
+        voucher: voucher(m.voucherId),
+        nameAgrees: namesAgree(dispatches.get(m.dispatchId).customer, vouchers.get(m.voucherId).party_ledger),
+      })),
       choose: match.choose.map((m) => ({ dispatch: dispatch(m.dispatchId), vouchers: m.voucherIds.map(voucher) })),
       suggest: match.suggest.map((m) => ({ dispatch: dispatch(m.dispatchId), vouchers: m.voucherIds.map(voucher), why: m.why })),
       none: match.none.slice(0, 200).map(dispatch),

@@ -318,10 +318,11 @@ export function TallyPanel() {
   );
 }
 
-const BATCH = 300;
+const SAMPLE = 100;
 
 function LinkLists({ links, picked, setPicked, busy, ask, link }) {
-  const shown = links.exact.slice(0, BATCH);
+  const agree = links.exact.filter((m) => m.nameAgrees);
+  const differ = links.exact.filter((m) => !m.nameAgrees);
   const d = (x) => `${x.number || `#${x.id}`} (Tally no. ${x.tallyNumber}, ${day(x.date)}${x.customer ? `, ${x.customer}` : ''})`;
   const v = (x) => `${x.number} · ${day(x.date)} · ${spaces(x.party)} · ${rupees(x.total)}`;
   const WHY = {
@@ -361,23 +362,45 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
     <div className="mt-4 space-y-4">
       <div>
         <h3 className={SECTION}>One match each ({links.exact.length})</h3>
-        {shown.length ? (
+        <p className={SUBTLE}>Same series and number, invoice within 7 days of the dispatch.</p>
+        {agree.length ? (
           <>
-            <div className="mt-2 max-h-96 overflow-y-auto rounded-lg border border-border/40">
-              {shown.map((m) => (
+            <h4 className="mt-3 text-xs font-semibold">Customer agrees ({agree.length})</h4>
+            <div className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-border/40">
+              {agree.slice(0, SAMPLE).map((m) => (
                 <div key={m.dispatch.id} className="border-b border-border/30 px-4 py-2 text-xs last:border-0">
                   {d(m.dispatch)} → <b>{v(m.voucher)}</b>
                 </div>
               ))}
             </div>
+            {agree.length > SAMPLE ? <p className={SUBTLE}>The first {SAMPLE} of {agree.length}, to look over.</p> : null}
             <button type="button" disabled={busy} className={`mt-2 ${PILL_PRIMARY_BUTTON_CLASS}`}
-              onClick={() => ask(`Link these ${shown.length} dispatches?`,
-                `Each dispatch above is linked to the Tally sale shown next to it.${links.exact.length > shown.length ? ` The other ${links.exact.length - shown.length} are shown after this.` : ''}`,
-                () => link(shown.map((m) => ({ dispatchId: m.dispatch.id, voucherId: m.voucher.id })), `${shown.length} dispatches linked.`))}>
-              Link these {shown.length}
+              onClick={() => ask(`Link all ${agree.length} dispatches?`,
+                `Each is linked to the Tally sale with the same number, dated within 7 days, whose party matches the dispatch's customer.`,
+                () => link(agree.map((m) => ({ dispatchId: m.dispatch.id, voucherId: m.voucher.id })), `${agree.length} dispatches linked.`))}>
+              Link all {agree.length}
             </button>
           </>
-        ) : <p className={SUBTLE}>None.</p>}
+        ) : null}
+        {differ.length ? (
+          <>
+            <h4 className="mt-4 text-xs font-semibold">Customer looks different: please check ({differ.length})</h4>
+            <p className={SUBTLE}>The number fits, but the app customer and the Tally party don't look alike. Link only if it is the same buyer.</p>
+            <div className="mt-1 max-h-96 overflow-y-auto rounded-lg border border-border/40">
+              {differ.map((m) => (
+                <div key={m.dispatch.id} className="flex items-center justify-between gap-2 border-b border-border/30 px-4 py-2 text-xs last:border-0">
+                  <span>{d(m.dispatch)} → <b>{v(m.voucher)}</b></span>
+                  <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
+                    onClick={() => ask('Link this dispatch?', `${d(m.dispatch)} → ${v(m.voucher)}`,
+                      () => link([{ dispatchId: m.dispatch.id, voucherId: m.voucher.id }], 'Linked.'))}>
+                    Link
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
+        {!links.exact.length ? <p className={SUBTLE}>None.</p> : null}
       </div>
 
       {pickList(`More than one Tally sale fits (${links.choose.length})`, null, links.choose)}
