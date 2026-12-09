@@ -11,6 +11,9 @@
     2. New vouchers by MasterID: ID last+1, +2, ... until 5 misses in a row.
     3. Tally changed more than the new vouchers explain (an edit or delete) ->
        fetch the app's watch list (today's vouchers) again by ID.
+    4. A cycle with no new vouchers -> item lines for up to 20 of the year's
+       header-only vouchers (the app's backfill list), the same by-ID request,
+       sent as a "lines" push. The whole year fills in over a few days.
   At start (the PC is switched off at closing, so this is each morning):
     the header scan (MasterID >= the app's 45-day mark, or AlterID > cursor;
     walks the year, ~23 s) -> roll-call to the app -> fetch what it asks for.
@@ -202,17 +205,17 @@ function Use-Reply($Reply) {
   }
 }
 
-function Push-Replies([string]$Guid, [string[]]$Replies) {
+function Push-Replies([string]$Guid, [string[]]$Replies, [string]$Kind = 'vouchers') {
   $batch = New-Object Collections.Generic.List[string]
   $size = 0
   foreach ($r in $Replies) {
     if ($batch.Count -ge $Config.batchSize -or ($size + $r.Length) -gt $Config.maxPushChars) {
-      Use-Reply (Send-App @{ kind = 'vouchers'; companyGuid = $Guid; replies = $batch.ToArray() })
+      Use-Reply (Send-App @{ kind = $Kind; companyGuid = $Guid; replies = $batch.ToArray() })
       $batch.Clear(); $size = 0
     }
     $batch.Add($r); $size += $r.Length
   }
-  if ($batch.Count) { Use-Reply (Send-App @{ kind = 'vouchers'; companyGuid = $Guid; replies = $batch.ToArray() }) }
+  if ($batch.Count) { Use-Reply (Send-App @{ kind = $Kind; companyGuid = $Guid; replies = $batch.ToArray() }) }
 }
 
 # Fetch by MasterID and keep only what the app wants (sales, credit notes,
@@ -253,6 +256,7 @@ function Start-Check($Company) {
   $cur = $script:Cursors[$Company.Guid]
   if (-not $cur) { return }
   $script:Checked[$Company.Guid] = Get-Date
+  $script:Busy = $true
   $from = $cur.scanFromMasterId
   $t0 = Get-Date
   $xml = Invoke-Tally (Req-Scan $Company.Name $from ([long]$cur.alterIdCursor))
@@ -288,6 +292,7 @@ function Sync-Company($Company) {
     if (Test-Wanted $cur $xml) { $found.Add($xml) }
   }
   if ($found.Count) { Push-Replies $guid $found.ToArray() }
+  if ($seen) { $script:Busy = $true }
 
   # Tally changed more than the new vouchers explain: an edit or a delete.
   if ($before -gt 0 -and ($Company.AltVchId - $before) -gt $seen -and @($cur.watch).Count) {
@@ -296,6 +301,21 @@ function Sync-Company($Company) {
   Log ("{0}: AltVchId {1} -> {2}, {3} new, {4} sent" -f $Company.Name, $before, $Company.AltVchId, $seen, $found.Count)
   $script:State.alt[$guid] = $Company.AltVchId
   Save-State
+}
+
+# Item lines for the year's header-only vouchers, a few per idle cycle. The
+# same small by-ID request as new vouchers, one at a time, on the PC this cycle
+# uses (the first answering one in tallyUrls: list a PC staff don't bill on
+# first). A timeout stops it like any other request: 15 minutes' rest.
+$PerCycle = 20
+if ($null -ne $Config.backfillPerCycle) { $PerCycle = [int]$Config.backfillPerCycle }
+function Fill-Lines($Company) {
+  $ids = @($script:Cursors[$Company.Guid].backfill) | Select-Object -First $PerCycle
+  if (-not $ids) { return }
+  $replies = New-Object Collections.Generic.List[string]
+  foreach ($id in $ids) { $replies.Add((Invoke-Tally (Req-Voucher $Company.Name ([long]$id)))) }
+  Push-Replies $Company.Guid $replies.ToArray() 'lines'
+  Log ("{0}: item lines fetched for {1} older vouchers" -f $Company.Name, $replies.Count)
 }
 
 # ---- The loop ----------------------------------------------------------------
@@ -320,10 +340,14 @@ while ($true) {
       } else {
         $unknown = @($companies | Where-Object { -not $script:Cursors.ContainsKey($_.Guid) })
         if ($unknown.Count -or ((Get-Date) - $script:LastHello).TotalMinutes -ge 60) { Hello $companies }
+        $script:Busy = $false
         foreach ($c in $companies) {
           if (-not $script:Cursors[$c.Guid]) { continue }
           if (-not $script:Checked.ContainsKey($c.Guid)) { Start-Check $c }
           Sync-Company $c
+        }
+        if (-not $script:Busy -and $PerCycle -gt 0) {
+          foreach ($c in $companies) { if ($script:Cursors[$c.Guid]) { Fill-Lines $c } }
         }
         Save-State
       }
