@@ -46,8 +46,10 @@ function Cell({ label, children, className = '' }) {
  *
  * publicView: the copy a customer opens from a WhatsApp link. Same paper,
  * without the staff banners and the dispatch QR (it opens a staff screen).
+ * fromTally: an invoice billed in Tally (lib/tally-display.mjs): no QR codes,
+ * since it is dispatched and paid against Tally, and each line names its godown.
  */
-export function InvoiceDocument({ invoice, seller, company, publicView = false, toolbar = null, children = null }) {
+export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, children = null }) {
   const t = useInvoiceText();
   // dispatch: opens the prefilled dispatch form; einvoice: the portal's signed
   // QR (mandatory on B2B once there is an IRN); upi: lets the customer pay.
@@ -61,7 +63,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
 
   const upiId = seller?.business?.upiId;
   useEffect(() => {
-    if (!issued && !proformaOut) return;
+    if ((!issued && !proformaOut) || fromTally) return;
     // Loaded here, not at the top: only issued invoices and live proformas draw QRs.
     const qrcode = import('qrcode');
     const svg = (text, errorCorrectionLevel = 'M') =>
@@ -75,7 +77,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       invoice.signed_qr ? svg(invoice.signed_qr, 'L') : '',
       upiLink ? svg(upiLink) : '',
     ]).then(([dispatch, einvoice, upi]) => setQr({ dispatch, einvoice, upi }));
-  }, [issued, proformaOut, invoice, upiId, seller, publicView]);
+  }, [issued, proformaOut, invoice, upiId, seller, publicView, fromTally]);
 
   const business = seller?.business || {};
   const branch = seller?.location || {};
@@ -89,7 +91,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
   const proformaRef = invoice.proforma_number
     ? `${invoice.proforma_number}${invoice.proforma_rev ? ` (${t('rev')} ${invoice.proforma_rev})` : ''}`
     : '';
-  const title = isProforma ? t('proformaInvoice') : isEstimate ? t('estimate') : t('taxInvoice');
+  const title = invoice.kind === 'credit_note' ? t('creditNoteTitle') : isProforma ? t('proformaInvoice') : isEstimate ? t('estimate') : t('taxInvoice');
   const irnPending = issued && invoice.einvoice_status === 'pending';
   const watermark = invoice.status === 'cancelled' ? t('cancelled')
     : irnPending ? t('irnPending')
@@ -123,8 +125,10 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
     : [[t('cgst'), rate / 2, sums.cgst], [t('sgst'), rate / 2, sums.sgst]]
   )).filter(([, , amount]) => amount);
 
-  // HSN-wise tax summary, as Rule 46 and Tally print it.
+  // HSN-wise tax summary, as Rule 46 and Tally print it. An untaxed charge
+  // (a Tally cash discount given after tax) is not a taxable value.
   const hsnRows = Object.values(totals.lines.reduce((acc, line, index) => {
+    if (isCharge(invoice.items[index]) && !line.gstRate) return acc;
     const hsn = invoice.items[index].hsnCode || '';
     const row = (acc[`${hsn}|${line.gstRate}`] ??= { hsn, rate: line.gstRate, taxable: 0, cgst: 0, sgst: 0, igst: 0 });
     row.taxable += line.taxable; row.cgst += line.cgst; row.sgst += line.sgst; row.igst += line.igst;
@@ -258,7 +262,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                 <Cell label={t('paymentTerms')} />
                 {/* The tax invoice names the proforma it fulfils. */}
                 <Cell label={t('referenceNo')}>
-                  {!isEstimate && invoice.proforma_number ? `${proformaRef} dt ${printDate(invoice.proforma_date_text)}` : null}
+                  {!isEstimate && invoice.proforma_number ? `${proformaRef} dt ${printDate(invoice.proforma_date_text)}` : invoice.reference || null}
                 </Cell>
                 <Cell label={t('otherReferences')} />
                 <Cell label={t('buyersOrder')} />
@@ -297,7 +301,8 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                     <td className={`${td} pt-1 text-right`}>{index + 1}</td>
                     <td className={`${td} pt-1`}>
                       <p className="font-bold">{item.itemLabel}</p>
-                      {branch.name ? <p className="pl-2 text-[10px] italic">{branchLabel} : {branch.name}</p> : null}
+                      {item.godown ? <p className="pl-2 text-[10px] italic">{t('godown')} : {item.godown}</p>
+                        : branch.name ? <p className="pl-2 text-[10px] italic">{branchLabel} : {branch.name}</p> : null}
                     </td>
                     <td className={`${td} pt-1`}>{item.hsnCode}</td>
                     <td className={`${td} pt-1 text-right`}>{line.gstRate} %</td>
@@ -427,7 +432,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
               ))}
               <tr className="border-t border-black font-bold">
                 <td className={td}>{t('total')}</td>
-                <td className={td}>{fmt(totals.taxableTotal)}</td>
+                <td className={td}>{fmt(hsnRows.reduce((sum, row) => sum + row.taxable, 0))}</td>
                 {totals.interState ? (
                   <><td className={td} /><td className={td}>{fmt(totals.igst)}</td></>
                 ) : (
