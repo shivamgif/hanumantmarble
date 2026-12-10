@@ -8,6 +8,7 @@ import {
   idleStockWhere,
   lastTallySaleCte,
   marginColumns,
+  quietCustomersSql,
   salesLinesCte,
   salesMarginAggregates,
   shippedFilter,
@@ -98,6 +99,19 @@ export const GET = stockRoute(async function GET(request) {
         { label: 'Uncosted Revenue (INR)', accessor: 'uncosted_revenue' },
       ];
       return csvResponse(`leaderboard_${range.startDate}_to_${range.endDate}_${stamp}.csv`, rowsToCsv(headers, rows));
+    }
+
+    if (type === 'quiet') {
+      const rows = await sql(quietCustomersSql(5000));
+      const headers = [
+        { label: 'Customer', accessor: 'customer' },
+        { label: 'Area', accessor: 'area' },
+        { label: 'Phone', accessor: 'phone' },
+        { label: 'Invoices', accessor: 'invoices' },
+        { label: 'First Purchase', accessor: 'first_day' },
+        { label: 'Last Purchase', accessor: 'last_day' },
+      ];
+      return csvResponse(`quiet_customers_${stamp}.csv`, rowsToCsv(headers, rows));
     }
 
     if (type === 'risk') {
