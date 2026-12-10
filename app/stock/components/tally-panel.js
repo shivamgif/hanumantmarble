@@ -7,7 +7,7 @@ import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
-import { scriptOutdated, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
+import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
 /**
  * Settings → Tally (Phase 1: store and check, no stock effect).
@@ -25,6 +25,7 @@ const STATE_LABELS = { ok: 'Checked', held: 'Needs a decision', accepted: 'Accep
 const SUBTLE = 'text-[11px] font-bold text-slate-500';
 const SECTION = 'text-xs font-black uppercase tracking-widest text-slate-500';
 const ROW = 'rounded-lg border border-border/60 p-4';
+const PC_BADGE = { online: 'bg-emerald-100 text-emerald-700', quiet: 'bg-amber-100 text-amber-700', offline: 'bg-rose-100 text-rose-700' };
 
 const when = (value) => (value
   ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -124,20 +125,37 @@ export function TallyPanel() {
           them here. It only reads from Tally, never writes. For now the app stores and checks them; stock does not change.
         </p>
 
-        <div className="mt-4 space-y-2">
+        {data.sources.length ? (
+          <p className="mt-3 text-sm font-bold">
+            {data.sources.filter((s) => s.enabled && pcStatus(s.last_seen_at) === 'online').length} of {data.sources.filter((s) => s.enabled).length} PCs online
+          </p>
+        ) : null}
+        <div className="mt-2 space-y-2">
           {data.sources.length ? data.sources.map((s) => (
             <div key={s.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2 ${s.enabled ? '' : 'opacity-60'}`}>
               <div className="text-sm">
+                <span className={`mr-2 rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${PC_BADGE[pcStatus(s.last_seen_at)]}`}>
+                  {pcStatus(s.last_seen_at)}
+                </span>
                 <b>{s.label}</b> · {s.business_name}
+                {s.pc_name ? (
+                  <div className={SUBTLE}>
+                    On PC {s.pc_name} · {s.tally_url ? `Tally answering at ${s.tally_url}` : <span className="text-rose-500">no Tally answering</span>}
+                  </div>
+                ) : null}
                 <div className={SUBTLE}>
                   Last seen {when(s.last_seen_at)} · last sent {when(s.last_push_at)}
                   {s.last_seen_at ? ` · script ${s.script_version || 'from before 2026-12-10'}` : ''}
                   {s.company_open === false ? <span className="text-amber-600"> · Tally company not open on that PC</span> : null}
                   {!s.enabled ? ' · switched off' : ''}
                 </div>
-                {s.last_seen_at && scriptOutdated(s.script_version) ? (
+                {s.last_seen_at && !s.script_version ? (
                   <div className="text-[11px] font-bold text-amber-600">
-                    That PC runs an older copy of the sync script; the current one is {TALLY_SCRIPT_VERSION}. Ask whoever installed it to copy the new one.
+                    That PC runs an old copy of the sync script that cannot update itself; the current one is {TALLY_SCRIPT_VERSION}. Ask whoever installed it to install the new one.
+                  </div>
+                ) : s.script_version && data.scriptRelease && data.scriptRelease > s.script_version ? (
+                  <div className="text-[11px] font-bold text-amber-600">
+                    Version {data.scriptRelease} is ready: that PC installs it at its next check-in.
                   </div>
                 ) : null}
                 {s.last_error ? <div className="text-[11px] font-bold text-rose-500">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
