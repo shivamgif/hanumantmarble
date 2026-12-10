@@ -5,11 +5,13 @@ import { Package } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { unitKind } from '@/lib/tally-products.mjs';
+import { TallyItems } from './tally-items';
 
 /**
- * Settings → Tally → Products, part 1: spelling fixes for the words in Tally's
- * item names, and what each Tally stock group is in the app (brand, type,
- * division). The app proposes; nothing is saved until a person confirms.
+ * Settings → Tally → Tally products: spelling fixes for the words in Tally's
+ * item names, what each Tally stock group is in the app (brand, type,
+ * division), then each item's product (tally-items.js). The app proposes;
+ * nothing is saved until a person confirms.
  */
 
 const API = '/api/stock/tally-sync/products';
@@ -200,6 +202,8 @@ export function TallyProducts({ ask, send }) {
           </button>
         ) : null}
       </div>
+
+      <TallyItems groups={data.groups} gaps={data.gaps} wordsLeft={data.words.length} ask={ask} send={send} reload={load} />
     </div>
   );
 }
