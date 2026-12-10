@@ -364,7 +364,7 @@ async function createItems(body, user, request) {
 
     const [clash] = await sql(
       `SELECT i.name FROM stock_items i LEFT JOIN stock_sizes s ON s.id = i.size_id
-        WHERE i.is_active AND lower(i.name) = lower($1) AND i.unit_of_measure = $2
+        WHERE i.is_active AND regexp_replace(lower(i.name), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1), '[^a-z0-9]', '', 'g') AND i.unit_of_measure = $2
           AND ($3::text IS NULL OR replace(lower(s.label), ' ', '') IN ($3, $4)) AND ($5::text IS NULL OR i.grade IS NOT DISTINCT FROM $5)`,
       [name, CATEGORY_UOM[t.category], size, size && size.split('x').reverse().join('x'), grade]
     );
