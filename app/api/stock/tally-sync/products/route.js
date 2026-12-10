@@ -7,7 +7,7 @@ import { generateSku, upsertItemMaster } from '@/lib/item-master';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
-  cleanName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sizeOf, unitKind, wordCounts,
+  cleanName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
 // Settings → Tally → Products (Phase 2B): spelling fixes for Tally's words, what
@@ -355,7 +355,7 @@ async function createItems(body, user, request) {
     if (tile && !size) return json({ error: `Give the size of "${label}" (e.g. 600x1200).` }, 400);
     if (tile && !(Number.isInteger(pieces) && pieces >= 1 && pieces <= 50)) return json({ error: `Give the pieces per box of "${label}".` }, 400);
     if (grade && !GRADES.includes(grade)) return json({ error: `"${grade}" is not a grade.` }, 400);
-    const same = `${name.toLowerCase()}|${t.category}|${size}|${grade}`;
+    const same = `${sameProductKey({ name, size, grade })}|${t.category}`;
     if (madeNow.has(same)) {
       await sql(`INSERT INTO tally_links (kind, tally_name, target_id, confirmed_by_user_id) VALUES ('item', $1, $2, $3)`, [t.name, madeNow.get(same), user.id]);
       made.push({ tallyName: t.name, itemId: madeNow.get(same), name, size, pieces, grade, sameAsAbove: true });

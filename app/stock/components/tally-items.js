@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
-import { unitKind } from '@/lib/tally-products.mjs';
+import { sameProductKey, unitKind } from '@/lib/tally-products.mjs';
 import { TabTrack } from './tab-track';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
@@ -95,7 +95,7 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
   const after = () => { loadGroup(open); reload(); };
 
   const list = (picked, describe) => `${picked.slice(0, 10).map((r) => `${spaces(r.name)} → ${describe(r)}`).join('; ')}${picked.length > 10 ? `; and ${picked.length - 10} more` : ''}.`;
-  const makeKey = (r) => { const c = choice[r.name]; return `${spaces(c.name).toLowerCase()}|${c.size || ''}|${c.grade || ''}`; };
+  const makeKey = (r) => sameProductKey(choice[r.name]);
 
   // One confirm, then one pop-up: the links first, then the new products.
   const go = () => {
