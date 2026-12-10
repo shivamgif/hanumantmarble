@@ -1,41 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getRoleFlags, getStockContext, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { perBox } from '@/lib/location-stock.mjs';
-import { godownOrDefault, lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
+import { lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
+import { applyCount } from '@/lib/count-sheet.js';
 import { applyMerge } from '@/lib/product-merge.js';
 import { logAudit } from '@/lib/audit-logger';
-
-/** Apply an approved stock count: each difference on top of what is there now, with a movement for the record. */
-async function applyCount(row, email) {
-  const changes = row.requested_changes;
-  // Counts saved before godowns were tracked were of the default godown.
-  const location = await godownOrDefault(changes.locationId);
-  await lockItems(changes.lines.map((line) => line.itemId));
-  const lines = [];
-  for (const line of [...changes.lines].sort((a, b) => a.itemId - b.itemId)) {
-    const [item] = await sql('SELECT id, sku, unit_of_measure, pieces_per_box FROM stock_items WHERE id = $1', [line.itemId]);
-    if (!item) throw new Error(`${line.sku} no longer exists.`);
-    // main is in pieces (or bags, sqft), broken in boxes: see countDifference.
-    for (const [qty, broken] of [[line.difference.main, false], [line.difference.broken, true]]) {
-      try {
-        await moveStock({
-          item, location, qty, pieces: !broken, broken,
-          movement: {
-            number: `MOV-${row.request_number}-${item.id}-${broken ? 'B' : 'W'}`, type: qty > 0 ? 'adjustment_plus' : 'adjustment_minus',
-            sourceType: 'stock_count', sourceId: row.id, reference: row.request_number, notes: row.reason, createdBy: email,
-          },
-        });
-      } catch (error) {
-        if (!error.statusCode) throw error;
-        throw new Error(`${item.sku} has moved since the count and would go below zero at ${location.name}. Count it again.`);
-      }
-    }
-    // In the stock unit (boxes, bags, sqft), as the valuation counts it.
-    lines.push({ ...line, units: line.difference.main / perBox(item) });
-  }
-  return { ...changes, locationId: location.id, locationName: location.name, lines };
-}
 
 /** Apply an approved move between godowns: out of one, into the other, both logged. */
 async function applyTransfer(row, email) {
@@ -91,6 +60,17 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
     }
   }
   const status = action === 'reject' ? 'rejected' : movesStock ? 'implemented' : 'approved';
+  // A count from a count sheet: approved closes the sheet; rejected opens it again for a recount.
+  if (isCount && row.requested_changes.sheetId) {
+    await sql(
+      `UPDATE stock_count_sheets SET status = $2, updated_at = NOW(),
+              change_request_id = CASE WHEN $2 = 'open' THEN NULL ELSE change_request_id END,
+              submitted_by_user_id = CASE WHEN $2 = 'open' THEN NULL ELSE submitted_by_user_id END,
+              submitted_at = CASE WHEN $2 = 'open' THEN NULL ELSE submitted_at END
+        WHERE id = $1 AND status = 'submitted'`,
+      [row.requested_changes.sheetId, action === 'reject' ? 'open' : 'approved']
+    );
+  }
   const [saved] = await sql(
     `UPDATE stock_change_requests
         SET status = $1, requested_changes = $2, reviewed_by_user_id = $3, reviewed_at = NOW(), reviewed_notes = $4,

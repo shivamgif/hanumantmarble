@@ -451,6 +451,8 @@
       "reason_breakage": "Breakage",
       "reason_lost": "Lost",
       "reason_sample": "Sample given",
+      "reason_opening": "Opening stock",
+      "countSheets": "Count sheets",
       "count_whole": "Boxes / bags",
       "count_pieces": "Loose pieces",
       "count_broken": "Broken",

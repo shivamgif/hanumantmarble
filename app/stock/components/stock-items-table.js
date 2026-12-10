@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { ArrowRightLeft, ClipboardCheck, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Search } from 'lucide-react';
+import { ArrowRightLeft, ClipboardCheck, ClipboardList, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Search } from 'lucide-react';
 import { ItemEditBar, ItemInputs } from './item-edit';
+import { CountSheets } from './count-sheets';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS } from '../lib/stock-utils';
@@ -35,7 +36,7 @@ function stockQty(item, t) {
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, onSaved, onToast, godowns = [], myGodownId = null }) {
+export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, onSaved, onToast, godowns = [], myGodownId = null }) {
   // The godown being counted: this person's own unless they pick another.
   const [picked, setPicked] = useState('');
   const godownId = picked || myGodownId;
@@ -59,6 +60,9 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
         ) : null}
         {['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
           <button type="button" aria-pressed={mode === 'count'} onClick={() => setMode(mode === 'count' ? null : 'count')} className={PILL_BUTTON_CLASS}><ClipboardCheck className="h-4 w-4" /> {t('countStock')}</button>
+        ) : null}
+        {['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
+          <button type="button" aria-pressed={mode === 'sheets'} onClick={() => setMode(mode === 'sheets' ? null : 'sheets')} className={PILL_BUTTON_CLASS}><ClipboardList className="h-4 w-4" /> {t('countSheets')}</button>
         ) : null}
         {['admin', 'manager', 'stock_maintainer'].includes(userRole) && godowns.length > 1 ? (
           <button type="button" aria-pressed={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')} className={PILL_BUTTON_CLASS}><ArrowRightLeft className="h-4 w-4" /> {t('moveStock')}</button>
@@ -95,9 +99,14 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
         </button>
         </div>
       </div>
+      {mode === 'sheets' ? (
+        <div className="glass-panel rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
+          <CountSheets t={t} onToast={onToast} allItems={allItems} onBack={() => setMode(null)} />
+        </div>
+      ) : (
       <div id="current-stock" className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
 
-        {mode ? (
+        {mode && mode !== 'sheets' ? (
           <ItemEditBar
             key={mode} mode={mode} edits={edits} onToast={onToast} onDone={(saved) => { setMode(null); if (saved) onSaved(); }} t={t}
             godowns={godowns} godownId={godownId}
@@ -304,6 +313,7 @@ export function StockItemsTable({ tabs, kpis, pagination, sort, setSort, search,
           />
         </div>
       </div>
+      )}
     </div>
   );
 }
