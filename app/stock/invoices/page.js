@@ -29,7 +29,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { DEFAULT_PAGE_SIZE, getPageCount } from '@/lib/pagination';
 import { InvoiceFormContent, formatRupees, invoiceStatus, useInvoiceText } from '../components/invoice-form';
 import { DraftNotice } from '../components/stock-form-fields';
-import { StockToast } from '../components/stock-toast';
+import { StockToast, useToastNotice } from '../components/stock-toast';
 import { NoteSheet, NotesList, STATUS_TONE } from '../components/credit-notes';
 import {
   CLASSES,
@@ -310,6 +310,7 @@ export default function InvoicesPage() {
   const [editing, setEditing] = useState(null);
   const [formSetup, setFormSetup] = useState(null);
   const [notice, setNotice] = useState(null);
+  useToastNotice(notice);
   const [submitting, setSubmitting] = useState(false);
 
   const form = useForm({ resolver: lazyZodResolver('invoiceFormSchema'), defaultValues: blankInvoice() });

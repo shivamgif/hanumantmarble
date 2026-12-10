@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags } from 'lucide-react';
@@ -120,7 +121,7 @@ export function TallyPanel() {
         if (!res.ok) throw new Error(json.error || 'Could not load Tally status');
         setData(json);
       })
-      .catch((err) => setFeedback({ kind: 'error', message: err.message }));
+      .catch((err) => { setFeedback({ kind: 'error', message: err.message }); toast.error(err.message); });
   }, []);
   useEffect(load, [load]);
 
@@ -133,7 +134,7 @@ export function TallyPanel() {
         setLinks(json);
         setPicked({});
       })
-      .catch((err) => setFeedback({ kind: 'error', message: err.message }))
+      .catch((err) => toast.error(err.message))
       .finally(() => setBusy(false));
   }, []);
   // The matches are worked out when the tab is first opened, not with the page.
@@ -141,17 +142,16 @@ export function TallyPanel() {
 
   async function send(method, body, success, url = API) {
     setBusy(true);
-    setFeedback({ kind: '', message: '' });
     try {
       const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Request failed');
       const rechecked = json.rechecked ? Object.entries(json.rechecked).filter(([, n]) => n).map(([s, n]) => `${n} ${STATE_LABELS[s]?.toLowerCase() || s}`) : [];
-      setFeedback({ kind: 'success', message: `${success}${rechecked.length ? ` Checked again: ${rechecked.join(', ')}.` : ''}` });
+      toast.success(`${success}${rechecked.length ? ` Checked again: ${rechecked.join(', ')}.` : ''}`);
       load();
       return json;
     } catch (err) {
-      setFeedback({ kind: 'error', message: err.message });
+      toast.error(err.message);
       return null;
     } finally {
       setBusy(false);
@@ -219,10 +219,6 @@ export function TallyPanel() {
           </button>
         ))}
       </TabTrack>
-
-      {feedback.message ? (
-        <p role="status" className={`text-sm ${feedback.kind === 'error' ? 'text-rose-600' : 'text-emerald-600'}`}>{feedback.message}</p>
-      ) : null}
 
       {current === 'connection' ? (
         <Card icon={Plug} title="Tally connection"

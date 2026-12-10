@@ -1,12 +1,13 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
 import { Link2Off, Phone } from 'lucide-react';
 import { WhatsAppGlyph } from '@/components/ui/whatsapp-button';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { invoiceTemplate, showPhone, waPhone } from '@/lib/whatsapp.mjs';
-import { ERROR_BOX_CLASS, PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { useInvoiceText } from './invoice-document';
 
 const when = (value, language) =>
@@ -20,10 +21,8 @@ const when = (value, language) =>
 function useWhatsAppSend({ api, t, title, onSent }) {
   const { language } = useLanguage();
   const [request, setRequest] = useState(null);
-  const [error, setError] = useState('');
 
   const send = async (phone) => {
-    setError('');
     // Opened now, inside the tap, or the browser blocks it as a popup; pointed at WhatsApp once the link exists.
     const win = window.open('', '_blank');
     try {
@@ -43,7 +42,7 @@ function useWhatsAppSend({ api, t, title, onSent }) {
       onSent?.();
     } catch (err) {
       win?.close();
-      setError(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -59,12 +58,12 @@ function useWhatsAppSend({ api, t, title, onSent }) {
     onSubmit: send,
   });
 
-  return { open, error, dialog: <ReasonDialog request={request} onClose={() => setRequest(null)} /> };
+  return { open, dialog: <ReasonDialog request={request} onClose={() => setRequest(null)} /> };
 }
 
 /** "WhatsApp" on an invoice page. Only for an issued tax invoice or a live proforma. */
 export function WhatsAppSendButton({ invoice, t, onSent, api = `/api/stock/sales-invoices/${invoice.id}/whatsapp` }) {
-  const { open, error, dialog } = useWhatsAppSend({ api, t, onSent });
+  const { open, dialog } = useWhatsAppSend({ api, t, onSent });
   if (!invoiceTemplate(invoice, '')) return null;
   return (
     <>
@@ -76,7 +75,6 @@ export function WhatsAppSendButton({ invoice, t, onSent, api = `/api/stock/sales
       >
         <WhatsAppGlyph className="h-3.5 w-3.5" /> {t('whatsapp')}
       </button>
-      {error ? <p role="alert" className="self-center text-xs text-rose-600">{error}</p> : null}
       {dialog}
     </>
   );
@@ -90,7 +88,7 @@ export function WhatsAppSendButton({ invoice, t, onSent, api = `/api/stock/sales
  */
 export function PhoneLinks({ phone, api = null, label = '', className = '' }) {
   const t = useInvoiceText();
-  const { open, error, dialog } = useWhatsAppSend({ api, t, title: label });
+  const { open, dialog } = useWhatsAppSend({ api, t, title: label });
   const wa = waPhone(phone);
   if (!phone) return null;
   const link = 'tabular-nums hover:underline underline-offset-2';
@@ -112,7 +110,6 @@ export function PhoneLinks({ phone, api = null, label = '', className = '' }) {
           <Phone className="h-3 w-3" />
         </a>
       ) : null}
-      {error ? <span role="alert" className="text-rose-600">{error}</span> : null}
       {dialog}
     </span>
   );
@@ -122,7 +119,6 @@ export function PhoneLinks({ phone, api = null, label = '', className = '' }) {
 export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange, api = `/api/stock/sales-invoices/${invoiceId}/whatsapp` }) {
   const { language } = useLanguage();
   const [sends, setSends] = useState([]);
-  const [error, setError] = useState('');
   const [request, setRequest] = useState(null);
 
   useEffect(() => {
@@ -135,10 +131,9 @@ export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange, ap
   if (!sends.length) return null;
 
   const turnOff = async (linkId) => {
-    setError('');
     const res = await fetch(`${api}?link=${linkId}`, { method: 'DELETE' });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) setError(json.error || t('whatsappFailed'));
+    if (!res.ok) toast.error(json.error || t('whatsappFailed'));
     onChange();
   };
 
@@ -147,7 +142,6 @@ export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange, ap
       <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
         <WhatsAppGlyph className="h-4 w-4 text-[#25D366]" /> {t('whatsappSends')}
       </h2>
-      {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
       <ul className="divide-y divide-border">
         {sends.map((send) => (
           <li key={send.id} className="flex flex-wrap items-center justify-between gap-2 py-2">

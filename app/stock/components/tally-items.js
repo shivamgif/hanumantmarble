@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
@@ -52,7 +53,6 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
   const [choice, setChoice] = useState({}); // Tally name → choice
   const [typed, setTyped] = useState({}); // Tally name → text in "other product"
   const [progress, setProgress] = useState(''); // while batches are sent
-  const [done, setDone] = useState('');
 
   const loadGroup = useCallback((key) => {
     setError('');
@@ -98,8 +98,6 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
       if (current.length >= size && (!next || keyOf(next) !== keyOf(r))) { batches.push(current); current = []; }
     });
     if (current.length) batches.push(current);
-    setError('');
-    setDone('');
     let sent = 0;
     try {
       for (const batch of batches) {
@@ -109,9 +107,9 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
         if (!res.ok) throw new Error(json.error || 'The server did not answer in time.');
         sent += batch.length;
       }
-      setDone(finish(sent));
+      toast.success(finish(sent));
     } catch (err) {
-      setError(`${err.message} ${sent ? `The first ${sent.toLocaleString('en-IN')} are done; the rest are still in the list.` : 'Nothing was saved from this batch.'}`);
+      toast.error(`${err.message} ${sent ? `The first ${sent.toLocaleString('en-IN')} are done; the rest are still in the list.` : 'Nothing was saved from this batch.'}`);
     } finally {
       setProgress('');
       after();
@@ -238,7 +236,6 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
           <datalist id="tally-item-products">{view.products.map((p) => <option key={p.id} value={productLabel(p)} />)}</datalist>
           <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2">
             {progress ? <span className="text-[11px] font-bold text-amber-600">{progress} Keep this page open.</span> : null}
-            {done && !progress ? <span className="text-[11px] font-bold text-emerald-600">{done}</span> : null}
             {toLink.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(progress)} onClick={linkAll}>Link {plural(toLink.length, 'item', 'items')}</button> : null}
             {toCreate.length && view.groupLinked ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(progress)} onClick={createAll}>Make {plural(toCreate.length, 'product', 'products')}</button> : null}
             {toCreate.length && !view.groupLinked ? (

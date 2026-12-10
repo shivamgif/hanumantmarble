@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { MessageCircle, PackageCheck, Plus, X } from 'lucide-react';
 import { ListSkeleton } from '@/components/ui/skeleton';
@@ -28,7 +29,6 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
   const [supplierName, setSupplierName] = useState('');
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState([{ itemId: '', qty: '' }]);
-  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const items = (activeItems || []).filter((item) => itemKind(item) === kind);
   const low = items.filter((item) => Number(item.reorder_level) > 0 && onHand(item) <= Number(item.reorder_level));
@@ -37,12 +37,11 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
   async function submit(event) {
     event.preventDefault();
     setSaving(true);
-    setError('');
     try {
       await request('POST', { supplierName, notes, items: rows.filter((row) => row.itemId) });
       onSaved();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setSaving(false);
     }
@@ -85,7 +84,6 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
       </ul>
       <button type="button" onClick={() => setRows((all) => [...all, { itemId: '', qty: '' }])} className={PILL_BUTTON_CLASS}><Plus className="h-3.5 w-3.5" /> {t('addItem')}</button>
       <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('notes')} aria-label={t('notes')} className={FORM_INPUT_CLASS} />
-      {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={PILL_BUTTON_CLASS}>{t('cancel')}</button>
         <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>{t('saveOrder')}</button>
@@ -113,7 +111,7 @@ export function PurchaseOrdersSheet({ open, onOpenChange, startNew, canOrder, ca
 
   const finish = (order, action, title) => setConfirm({
     title: `${title} · ${order.po_number}`, description: order.supplier_name, inputType: 'none', confirmText: title, tone: 'rose',
-    onSubmit: () => request('PATCH', { id: order.id, action }).then(load).catch((err) => setError(err.message)),
+    onSubmit: () => request('PATCH', { id: order.id, action }).then(load).catch((err) => toast.error(err.message)),
   });
   const send = (order) => {
     const key = phoneKey(order.supplier_phone);

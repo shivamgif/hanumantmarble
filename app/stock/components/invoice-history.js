@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { History, MessageSquare, Send } from 'lucide-react';
 import { ERROR_BOX_CLASS, FORM_INPUT_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
@@ -42,7 +43,7 @@ export function InvoiceHistory({ invoiceId, t }) {
       setText('');
       load();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setPosting(false);
     }

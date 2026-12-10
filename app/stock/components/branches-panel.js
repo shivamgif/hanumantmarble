@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Crosshair, MapPin, Plus, RotateCcw } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
@@ -36,15 +37,13 @@ const BRANCH_TYPES = ['warehouse', 'showroom', 'yard', 'other'];
 /** Ask the browser where it is, at the precision of the NUMERIC(9,6) column. */
 function useMyLocation(onFix) {
   const [locating, setLocating] = useState(false);
-  const [geoError, setGeoError] = useState('');
 
   function locate() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoError('This browser cannot report a location.');
+      toast.warning('This browser cannot report a location.');
       return;
     }
     setLocating(true);
-    setGeoError('');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         // 6 dp is ~0.1 m and matches the column precision exactly.
@@ -52,7 +51,7 @@ function useMyLocation(onFix) {
         setLocating(false);
       },
       (err) => {
-        setGeoError(
+        toast.warning(
           err.code === err.PERMISSION_DENIED
             ? 'Location permission denied. Allow it, or type the coordinates.'
             : 'Could not get a location fix. Try outdoors, or type the coordinates.'
@@ -63,7 +62,7 @@ function useMyLocation(onFix) {
     );
   }
 
-  return { locate, locating, geoError };
+  return { locate, locating };
 }
 
 /**
@@ -76,7 +75,7 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore }) {
   const [businessId, setBusinessId] = useState(branch.businessId == null ? '' : String(branch.businessId));
   const [lat, setLat] = useState(branch.latitude ?? '');
   const [lng, setLng] = useState(branch.longitude ?? '');
-  const { locate, locating, geoError } = useMyLocation((a, b) => {
+  const { locate, locating } = useMyLocation((a, b) => {
     setLat(a);
     setLng(b);
   });
@@ -211,7 +210,6 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore }) {
           </button>
         )}
       </div>
-      {geoError ? <p className="mt-2 text-[11px] font-bold text-amber-600">{geoError}</p> : null}
     </div>
   );
 }
@@ -328,9 +326,8 @@ export function BranchesPanel({ onChanged }) {
   const [businesses, setBusinesses] = useState(null);
   const [loading, setLoading] = useState(true);
   const [canManage, setCanManage] = useState(false);
-  const [feedback, setFeedback] = useState({ kind: '', message: '' });
   const [form, setForm] = useState({ name: '', locationType: 'warehouse', latitude: '', longitude: '' });
-  const { locate, locating, geoError } = useMyLocation((a, b) =>
+  const { locate, locating } = useMyLocation((a, b) =>
     setForm((f) => ({ ...f, latitude: a, longitude: b }))
   );
 
@@ -346,7 +343,7 @@ export function BranchesPanel({ onChanged }) {
         setBranches(json.locations || []);
         setCanManage(Boolean(json.canManage));
       })
-      .catch((err) => setFeedback({ kind: 'error', message: err.message }))
+      .catch((err) => toast.error(err.message))
       .finally(() => setLoading(false));
     fetch('/api/stock/businesses', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
@@ -357,7 +354,6 @@ export function BranchesPanel({ onChanged }) {
   useEffect(load, [load]);
 
   async function send(options, successMessage, url = '/api/stock/locations') {
-    setFeedback({ kind: '', message: '' });
     try {
       const res = await fetch(url, {
         headers: { 'Content-Type': 'application/json' },
@@ -365,12 +361,12 @@ export function BranchesPanel({ onChanged }) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Request failed');
-      setFeedback({ kind: 'success', message: successMessage });
+      toast.success(successMessage);
       load();
       onChanged?.();
       return json;
     } catch (err) {
-      setFeedback({ kind: 'error', message: err.message });
+      toast.error(err.message);
       return null;
     }
   }
@@ -457,7 +453,6 @@ export function BranchesPanel({ onChanged }) {
               geofencing are per branch either way.
             </p>
           ) : null}
-          {geoError ? <p className="w-full text-[11px] font-bold text-amber-600">{geoError}</p> : null}
         </form>
       ) : null}
 
@@ -535,11 +530,6 @@ export function BranchesPanel({ onChanged }) {
         )}
       </div>
 
-      {feedback.message ? (
-        <p className={`mt-2 text-xs font-bold ${feedback.kind === 'error' ? 'text-rose-500' : 'text-emerald-600'}`}>
-          {feedback.message}
-        </p>
-      ) : null}
     </div>
   );
 }

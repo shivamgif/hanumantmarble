@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -23,10 +24,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
   const [settings, setSettings] = useState(null);
   const [holidays, setHolidays] = useState([]);
   const [devices, setDevices] = useState([]);
-  // Feedback is scoped to the section that produced it. A single page-level
-  // message rendered far below meant a rejected PIN reported its reason
-  // off-screen, so the form just appeared to do nothing.
-  const [feedback, setFeedback] = useState({ scope: '', kind: '', message: '' });
   const [error, setError] = useState('');
   const [newToken, setNewToken] = useState('');
   const [holidayForm, setHolidayForm] = useState({ date: '', name: '' });
@@ -54,11 +51,10 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
 
   useEffect(load, [load]);
 
-  // `scope` names the section, so the reply lands next to the button that
-  // triggered it rather than at the bottom of the page.
+  // Replies are toasts, so a rejected PIN is never reported off-screen.
+  // ponytail: `scope` is unused now; callers still pass it.
   async function post(url, options, onDone, scope = '') {
     setError('');
-    setFeedback({ scope: '', kind: '', message: '' });
     try {
       const res = await fetch(url, {
         headers: { 'Content-Type': 'application/json' },
@@ -69,21 +65,12 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
       onDone?.(json);
       return json;
     } catch (err) {
-      setFeedback({ scope, kind: 'error', message: err.message });
+      toast.error(err.message);
       return null;
     }
   }
 
-  const say = (scope, message) => setFeedback({ scope, kind: 'success', message });
-
-  function Feedback({ scope }) {
-    if (feedback.scope !== scope || !feedback.message) return null;
-    return (
-      <p className={`mt-2 text-xs font-bold ${feedback.kind === 'error' ? 'text-rose-500' : 'text-emerald-600'}`}>
-        {feedback.message}
-      </p>
-    );
-  }
+  const say = (_scope, message) => toast.success(message);
 
   if (!settings) {
     return error ? (
@@ -171,7 +158,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
         <div className="mt-4 flex items-center justify-end gap-2">
           <button type="submit" className={PILL_PRIMARY_BUTTON_CLASS}>Save rules</button>
         </div>
-        <Feedback scope="rules" />
       </form>
 
       {/* Kiosk PINs */}
@@ -234,7 +220,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
             </button>
           </div>
         </div>
-        <Feedback scope="pin" />
       </form>
 
       {/* Holidays */}
@@ -308,7 +293,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
           ))}
           {!holidays.length ? <p className="text-xs font-bold text-slate-500">No holidays configured.</p> : null}
         </div>
-        <Feedback scope="holidays" />
       </div>
 
       {/* Staff: home branch + whether they are tracked at all */}
@@ -390,7 +374,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
           ))}
           {!employees.length ? <p className="text-xs font-bold text-slate-500">No active employees.</p> : null}
         </div>
-        <Feedback scope="staff" />
       </div>
 
       {/* Branches — add a site, set its geofence anchor, retire it. Shared with
@@ -495,7 +478,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
           ))}
           {!devices.length ? <p className="text-xs font-bold text-slate-500">No kiosk devices paired.</p> : null}
         </div>
-        <Feedback scope="devices" />
       </div>
 
       {/* Only whole-page load failures land here now; everything a button

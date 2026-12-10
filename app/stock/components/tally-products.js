@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
@@ -36,7 +37,6 @@ export function TallyProducts({ ask, send }) {
   const [choice, setChoice] = useState({}); // 'group\tunit|field' → value
   const [newNames, setNewNames] = useState({}); // same key → typed name
   const [pasted, setPasted] = useState('');
-  const [pasteNote, setPasteNote] = useState('');
 
   const load = useCallback(() => {
     fetch(API, { cache: 'no-store' })
@@ -49,7 +49,6 @@ export function TallyProducts({ ask, send }) {
         setChoice({});
         setNewNames({});
         setPasted('');
-        setPasteNote('');
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -77,11 +76,11 @@ export function TallyProducts({ ask, send }) {
     setEdits((m) => ({ ...m, ...Object.fromEntries([...list].filter(([, fix]) => fix)) }));
     const listed = new Set(data.words.map((w) => w.word));
     const other = [...list.keys()].filter((w) => !listed.has(w)).length;
-    setPasteNote([
+    toast({ type: bad.length ? 'warning' : 'success', message: [
       `${plural(list.size, 'word', 'words')} marked`,
       other ? `${other} of them not on the list (saved too)` : '',
       bad.length ? `${plural(bad.length, 'line', 'lines')} not understood: ${bad.slice(0, 3).join(' · ')}${bad.length > 3 ? ' …' : ''}` : '',
-    ].filter(Boolean).join('; ') + '. Check, then Save.');
+    ].filter(Boolean).join('; ') + '. Check, then Save.' });
   };
   const mark = (w, decision) => setWords((m) => {
     const next = { ...m };
@@ -168,7 +167,6 @@ export function TallyProducts({ ask, send }) {
             placeholder={'TIOLET → TOILET\nARCADIA ok'} className={`${FORM_INPUT_CLASS} mt-2 w-full font-mono`} />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className={PILL_BUTTON_CLASS} disabled={!pasted.trim()} onClick={markPasted}>Mark these words</button>
-            {pasteNote ? <span className={SUBTLE}>{pasteNote}</span> : null}
           </div>
         </details>
         <div className="flex flex-wrap gap-2">

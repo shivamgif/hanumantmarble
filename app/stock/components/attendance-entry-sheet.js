@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -34,12 +35,10 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
   const [draft, setDraft] = useState(() => draftFrom(entry));
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null);
-  const [error, setError] = useState('');
 
   useEffect(() => {
     if (open) {
       setDraft(draftFrom(entry));
-      setError('');
     }
   }, [open, entry]);
 
@@ -47,7 +46,6 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
 
   async function send(url, method, body) {
     setSaving(true);
-    setError('');
     try {
       const res = await fetch(url, {
         method,
@@ -58,7 +56,7 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
       if (!res.ok) throw new Error(json.error || 'Save failed');
       onSaved?.();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setSaving(false);
     }
@@ -179,7 +177,6 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
             <input id="entry-note" value={draft.note} onChange={set('note')} placeholder="Optional" className={FORM_INPUT_CLASS} />
           </div>
 
-          <p role="alert" className="text-xs font-bold text-rose-500 empty:hidden">{error}</p>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             {!isNew ? (

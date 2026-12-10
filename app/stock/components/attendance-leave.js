@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Check, X } from 'lucide-react';
@@ -57,7 +58,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       setForm({ userId: '', fromDate: '', toDate: '', leaveType: 'paid', reason: '' });
       load();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setSaving(false);
     }
@@ -75,7 +76,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       if (!res.ok) throw new Error(json.error || 'Failed to update');
       load();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     }
   }
 
@@ -87,7 +88,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       if (!res.ok) throw new Error(json.error || 'Failed to withdraw');
       load();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     }
   }
 

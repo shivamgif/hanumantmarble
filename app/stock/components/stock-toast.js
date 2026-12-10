@@ -52,16 +52,28 @@ function ToastItem({ toast, onDismiss }) {
   );
 }
 
-// `action: { label, onClick }` adds one button, for a failure worth retrying.
-// Pass each new message as a fresh `toast` object; they stack, newest at the
-// bottom, and each one leaves on its own.
-export function StockToast({ toast }) {
+// One stack for the whole app, mounted once in the stock shell. Call
+// `toast.success(msg)` / `toast.error(msg)` / `toast.warning(msg)` from
+// anywhere, or `toast({ type, message, action })`. `action: { label, onClick }`
+// adds one button, for a failure worth retrying.
+const listeners = new Set();
+export function toast(t) {
+  if (!t?.message) return;
+  listeners.forEach((fn) => fn(t));
+}
+toast.success = (message, extra) => toast({ type: 'success', message, ...extra });
+toast.error = (message, extra) => toast({ type: 'error', message, ...extra });
+toast.warning = (message, extra) => toast({ type: 'warning', message, ...extra });
+
+export function Toaster() {
   const [items, setItems] = useState([]);
   const dismiss = useCallback((id) => setItems((list) => list.filter((t) => t.id !== id)), []);
 
   useEffect(() => {
-    if (toast) setItems((list) => [...list, { ...toast, id: ++nextId }].slice(-MAX_STACK));
-  }, [toast]);
+    const add = (t) => setItems((list) => [...list, { ...t, id: ++nextId }].slice(-MAX_STACK));
+    listeners.add(add);
+    return () => listeners.delete(add);
+  }, []);
 
   return (
     <div className="pointer-events-none fixed bottom-6 right-6 z-[9999] flex w-[min(24rem,calc(100vw-3rem))] flex-col items-end gap-2" aria-live="polite">
@@ -70,4 +82,15 @@ export function StockToast({ toast }) {
       ))}
     </div>
   );
+}
+
+// Older pages pass a fresh `toast` object as a prop; forward it to the stack.
+export function StockToast({ toast: t }) {
+  useEffect(() => { if (t) toast(t); }, [t]);
+  return null;
+}
+
+// For `{ type, message }` notice state: every notice but 'loading' becomes a toast.
+export function useToastNotice(notice) {
+  useEffect(() => { if (notice && notice.type !== 'loading') toast(notice); }, [notice]);
 }

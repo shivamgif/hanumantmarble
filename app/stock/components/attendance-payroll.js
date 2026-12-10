@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AlertTriangle, BookOpen, Download, Settings2 } from 'lucide-react';
@@ -92,7 +93,8 @@ function StatutorySheet({ row, onClose, onSaved }) {
               }));
               onSaved();
             } catch (err) {
-              setState({ busy: false, error: err.message });
+              setState({ busy: false, error: '' });
+              toast.error(err.message);
             }
           }}>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pfApplicable} onChange={(e) => set({ pfApplicable: e.target.checked })} /> PF applies</label>
@@ -103,7 +105,6 @@ function StatutorySheet({ row, onClose, onSaved }) {
               <input value={form.esiIpNumber} inputMode="numeric" maxLength={10} onChange={(e) => set({ esiIpNumber: e.target.value })} className={FORM_INPUT_CLASS} /></label>
             <label className="block"><span className={FORM_LABEL_CLASS}>Salary TDS per month (section 192, ₹)</span>
               <input type="number" min="0" step="1" value={form.tdsMonthly} onChange={(e) => set({ tdsMonthly: e.target.value })} className={FORM_INPUT_CLASS} /></label>
-            {state.error ? <p className="text-sm text-rose-500">{state.error}</p> : null}
             <button type="submit" disabled={state.busy} className={PILL_PRIMARY_BUTTON_CLASS}>Save</button>
           </form>
         ) : null}
@@ -120,7 +121,6 @@ export function AttendancePayroll() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [editing, setEditing] = useState(null);
   const [businesses, setBusinesses] = useState([]);
-  const [notice, setNotice] = useState('');
   const { user } = useAuthUser();
   const { accessRole } = useStockAccess(user);
   const isApprover = getRoleFlags(accessRole).canApprove;
@@ -133,14 +133,13 @@ export function AttendancePayroll() {
   }, [isApprover]);
 
   async function postToBooks(businessId) {
-    setNotice('');
     try {
       const json = await readJson(await fetch('/api/stock/attendance/payroll', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month, businessId }),
       }));
-      setNotice(json.voucher ? `Posted ${json.voucher.voucher_number} for ${json.staff} staff. Posting again replaces it.` : 'Nothing to post for this month.');
+      toast.success(json.voucher ? `Posted ${json.voucher.voucher_number} for ${json.staff} staff. Posting again replaces it.` : 'Nothing to post for this month.');
     } catch (err) {
-      setNotice(err.message);
+      toast.error(err.message);
     }
   }
 
@@ -205,7 +204,6 @@ export function AttendancePayroll() {
       </div>
 
       {error ? <p className="mb-2 text-xs font-bold text-rose-500">{error}</p> : null}
-      {notice ? <p className="mb-2 rounded-lg bg-slate-500/10 px-4 py-2 text-xs font-bold">{notice}</p> : null}
 
       {data?.missingSalary?.length ? (
         <p className="mb-4 flex items-start gap-2 rounded-lg bg-muted px-4 py-2 text-[11px] font-bold text-amber-700">

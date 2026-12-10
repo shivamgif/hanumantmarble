@@ -21,7 +21,6 @@ import { useWatch } from 'react-hook-form';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
-import { plainError } from '@/lib/plain-error.mjs';
 import { FORM_LABEL_CLASS, FORM_INPUT_CLASS } from '../lib/stock-utils';
 
 const MAX_RESULTS = 200;
@@ -129,25 +128,6 @@ function MobilePickerSheet({ open, onOpenChange, title, placeholder, searchValue
         </div>
       </SheetContent>
     </Sheet>
-  );
-}
-
-export function InlineNotice({ notice }) {
-  const { language } = useLanguage();
-  if (!notice) return null;
-
-  const toneClasses =
-    notice.type === 'error'
-      ? 'border-border bg-muted text-red-600 dark:text-red-400'
-      : notice.type === 'warning'
-        ? 'border-border bg-muted text-amber-700 dark:text-amber-400'
-        : 'border-border bg-muted text-emerald-600 dark:text-emerald-400';
-
-  return (
-    <div className={`flex items-start gap-2 rounded-lg border px-4 py-4 text-[11px] font-bold leading-relaxed shadow-card animate-scale-in ${toneClasses}`}>
-      <span className="mt-1 inline-block shrink-0 h-1.5 w-1.5 rounded-full bg-current opacity-80" />
-      {notice.type === 'error' ? plainError(notice.message, language) : notice.message}
-    </div>
   );
 }
 

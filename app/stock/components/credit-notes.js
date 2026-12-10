@@ -1,4 +1,5 @@
 'use client';
+import { toast } from '@/app/stock/components/stock-toast';
 import { SelectField } from '@/components/ui/select';
 
 // Credit and debit notes on the Invoices page: the "raise" sheet and the list.
@@ -79,7 +80,6 @@ export function NoteSheet({ request, onClose, onSaved, t }) {
   const submit = async (event) => {
     event.preventDefault();
     setSubmitting(true);
-    setError('');
     try {
       const json = await readJson(await fetch('/api/stock/notes', {
         method: 'POST',
@@ -94,7 +94,7 @@ export function NoteSheet({ request, onClose, onSaved, t }) {
       }));
       onSaved(json.message || t('creditNoteSaved'));
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setSubmitting(false);
     }
@@ -203,7 +203,6 @@ export function NoteSheet({ request, onClose, onSaved, t }) {
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={1000} className={FORM_INPUT_CLASS} />
             </label>
 
-            {error ? <p className="text-sm text-rose-500">{error}</p> : null}
             <button type="submit" disabled={submitting || !picked.length} className={PILL_PRIMARY_BUTTON_CLASS}>
               {submitting ? t('submitting') : t('submitEstimate')}
             </button>
