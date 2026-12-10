@@ -37,7 +37,7 @@ function startChoice(row) {
   if (row.link) return { to: 'product', id: row.link.targetId, on: false };
   if (row.proposal.kind === 'match') return { to: 'product', id: row.proposal.id, on: row.state === 'match' };
   if (row.proposal.kind === 'pick') return { to: 'product', id: null, on: false };
-  return { to: 'create', ...row.create, pieces: row.create.pieces ?? '', on: true };
+  return { to: 'create', ...row.create, pieces: row.create.pieces ?? '', on: !row.create.doubtful };
 }
 
 export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
@@ -88,7 +88,7 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
     () => send('PATCH', { action: 'link_items', items: toLink.map((r) => ({ tallyName: r.name, targetId: choice[r.name].id })) },
       `${plural(toLink.length, 'item', 'items')} linked.`, API).then((json) => { if (json) after(); }));
   const createAll = () => ask(`Make ${plural(toCreate.length, 'product', 'products')} from Tally?`,
-    `${list(toCreate, (r) => { const c = choice[r.name]; return [spaces(c.name), c.size, c.pieces ? `${c.pieces} pcs` : null, c.grade].filter(Boolean).join(' · '); })} Brand, type and division come from the stock group. Rates and stock stay empty.`,
+    `${list(toCreate, (r) => { const c = choice[r.name]; return [spaces(c.name), c.size, c.pieces ? `${c.pieces} pcs` : null, c.grade, r.create.type].filter(Boolean).join(' · '); })} Brand and division come from the stock group, and the type too unless shown. The same product twice is made once and both are linked. Rates and stock stay empty.`,
     () => send('PATCH', {
       action: 'create_items',
       items: toCreate.map((r) => { const c = choice[r.name]; return { tallyName: r.name, name: spaces(c.name), size: c.size || null, pieces: c.pieces ? Number(c.pieces) : null, grade: c.grade || null }; }),
@@ -148,7 +148,8 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
                 {r.create.piecesGuessed && String(c.pieces) === String(r.create.pieces) ? <span className={`text-[11px] font-bold text-amber-600`}>Pieces guessed from the app&apos;s {r.create.size} tiles: check</span> : null}
                 {!r.create.pieces && !c.pieces ? <span className={`text-[11px] font-bold text-amber-600`}>Give the pieces per box</span> : null}
               </>
-            ) : null}
+            ) : r.create.type ? <span className={SUBTLE}>Type: {r.create.type}</span> : null}
+            {r.create.doubtful ? <span className="text-[11px] font-bold text-amber-600">Negative in Tally and never on a sale or purchase here: left unticked</span> : null}
           </div>
         ) : null}
       </div>
