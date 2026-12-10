@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
-import { unitKind } from '@/lib/tally-products.mjs';
+import { parseWordList, unitKind } from '@/lib/tally-products.mjs';
 import { TallyItems } from './tally-items';
 
 /**
@@ -35,6 +35,8 @@ export function TallyProducts({ ask, send }) {
   const [shown, setShown] = useState(PAGE);
   const [choice, setChoice] = useState({}); // 'group\tunit|field' → value
   const [newNames, setNewNames] = useState({}); // same key → typed name
+  const [pasted, setPasted] = useState('');
+  const [pasteNote, setPasteNote] = useState('');
 
   const load = useCallback(() => {
     fetch(API, { cache: 'no-store' })
@@ -46,6 +48,8 @@ export function TallyProducts({ ask, send }) {
         setEdits({});
         setChoice({});
         setNewNames({});
+        setPasted('');
+        setPasteNote('');
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -61,6 +65,23 @@ export function TallyProducts({ ask, send }) {
     ask(`Save ${plural(rows.length, 'word', 'words')}?`,
       `${rows.slice(0, 15).map((r) => (r.fix ? `${r.word} → ${r.fix}` : `${r.word} is right`)).join('; ')}${rows.length > 15 ? `; and ${rows.length - 15} more` : ''}. Fixes apply to every product name the app makes from Tally, now and later.`,
       () => send('PATCH', { action: 'fix_words', words: rows }, `${plural(rows.length, 'word', 'words')} saved.`, API).then((json) => { if (json) load(); }));
+  };
+  // A pasted list only marks the words; Save (with its confirm step) stores them.
+  const markPasted = () => {
+    const { words: list, bad } = parseWordList(pasted);
+    setWords((m) => {
+      const next = { ...m };
+      for (const [word, fix] of list) next[word] = fix ? { fix } : { keep: true };
+      return next;
+    });
+    setEdits((m) => ({ ...m, ...Object.fromEntries([...list].filter(([, fix]) => fix)) }));
+    const listed = new Set(data.words.map((w) => w.word));
+    const other = [...list.keys()].filter((w) => !listed.has(w)).length;
+    setPasteNote([
+      `${plural(list.size, 'word', 'words')} marked`,
+      other ? `${other} of them not on the list (saved too)` : '',
+      bad.length ? `${plural(bad.length, 'line', 'lines')} not understood: ${bad.slice(0, 3).join(' · ')}${bad.length > 3 ? ' …' : ''}` : '',
+    ].filter(Boolean).join('; ') + '. Check, then Save.');
   };
   const mark = (w, decision) => setWords((m) => {
     const next = { ...m };
@@ -137,6 +158,19 @@ export function TallyProducts({ ask, send }) {
           );
         })}
         {!data.words.length ? <p className={SUBTLE}>Nothing to look at. Words come from Tally&apos;s item list.</p> : null}
+        <details className="text-sm">
+          <summary className={`cursor-pointer ${SUBTLE}`}>Paste a list</summary>
+          <p className={`mt-1 ${SUBTLE}`}>
+            One word a line: <b>WORD → FIX</b>, or <b>WORD ok</b> when it is right as it is. The words are marked here;
+            nothing is saved until you press Save.
+          </p>
+          <textarea aria-label="Spelling list" rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)}
+            placeholder={'TIOLET → TOILET\nARCADIA ok'} className={`${FORM_INPUT_CLASS} mt-2 w-full font-mono`} />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" className={PILL_BUTTON_CLASS} disabled={!pasted.trim()} onClick={markPasted}>Mark these words</button>
+            {pasteNote ? <span className={SUBTLE}>{pasteNote}</span> : null}
+          </div>
+        </details>
         <div className="flex flex-wrap gap-2">
           {decidedWords.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={saveWords}>Save {plural(decidedWords.length, 'word', 'words')}</button> : null}
           {data.words.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, data.words.length - shown)} more</button> : null}
@@ -165,10 +199,10 @@ export function TallyProducts({ ask, send }) {
           Each Tally stock group and unit, with the items that have stock or moved this year. The brand, type and division
           picked here are what new products from that group get; each product can still be changed when it is made.
         </p>
-        {data.groups.map((g) => {
+        {data.groups.map((g, i) => {
           const category = unitKind(g.unit).category;
           return (
-            <div key={gKey(g)} className="rounded-lg border border-border/40 px-4 py-2 text-sm">
+            <div key={gKey(g)} id={`tally-group-${i}`} className="rounded-lg border border-border/40 px-4 py-2 text-sm">
               <b>{label(g)}</b>
               <div className={SUBTLE}>{plural(g.items, 'item', 'items')} · {groupStatus(g)}</div>
               <div className={SUBTLE} title={g.examples.join('\n')}>e.g. {g.examples.map(spaces).join(' · ')}</div>
