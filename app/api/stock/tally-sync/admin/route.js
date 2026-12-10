@@ -19,14 +19,16 @@ const guard = tallyAdminGuard;
 const VOUCHER_COLS = `v.id, v.company_id, v.kind, v.voucher_type, v.voucher_number, v.voucher_date::text AS voucher_date,
   v.party_ledger, v.grand_total, v.state, v.problems, v.alter_id, v.missing_since, v.decision_note, v.updated_at`;
 
-// App dispatches with a typed Tally number and no confirmed link yet, and the
-// Tally sales they could belong to. Only proposals: nothing is linked here.
+// App dispatches with a typed Tally number and no confirmed link yet.
+const UNLINKED_DISPATCH = `o.tally_voucher_id IS NULL AND COALESCE(o.invoice_number, '') <> ''
+  AND o.approval_status <> 'rejected' AND o.status NOT IN ('cancelled', 'draft')`;
+
+// Those dispatches, and the Tally sales they could belong to. Only proposals: nothing is linked here.
 async function linkCandidates(dispatchIds = null) {
   const [dispatches, vouchers] = await Promise.all([
     sql(`SELECT o.id, o.shipment_number, o.invoice_number, o.dispatch_date::date::text AS date, c.name AS customer
            FROM stock_outbound_shipments o LEFT JOIN stock_customers c ON c.id = o.customer_id
-          WHERE o.tally_voucher_id IS NULL AND COALESCE(o.invoice_number, '') <> ''
-            AND o.approval_status <> 'rejected' AND o.status NOT IN ('cancelled', 'draft')
+          WHERE ${UNLINKED_DISPATCH}
             AND ($1::bigint[] IS NULL OR o.id = ANY($1::bigint[]))`, [dispatchIds]),
     sql(`SELECT id, kind, voucher_number, voucher_date::text AS date, party_ledger, grand_total
            FROM tally_vouchers WHERE kind = 'sale' AND deleted_in_tally_at IS NULL`),
@@ -219,7 +221,8 @@ export const GET = stockRoute(async function GET(request) {
     // Names nobody has linked yet (Names, below).
     sql(`SELECT COUNT(DISTINCT l.tally_item) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'item' AND k.tally_name = l.tally_item))::int AS items,
                 COUNT(DISTINCT l.godown) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'godown' AND k.tally_name = l.godown))::int AS godowns,
-                COUNT(DISTINCT v.salesman_raw) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'salesman' AND k.tally_name = v.salesman_raw))::int AS salesmen
+                COUNT(DISTINCT v.salesman_raw) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'salesman' AND k.tally_name = v.salesman_raw))::int AS salesmen,
+                (SELECT COUNT(*)::int FROM stock_outbound_shipments o WHERE ${UNLINKED_DISPATCH}) AS dispatches
            FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id`),
     sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
   ]);

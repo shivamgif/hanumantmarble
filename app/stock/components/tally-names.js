@@ -12,8 +12,8 @@ import { SelectField } from '@/components/ui/select';
  */
 
 const API = '/api/stock/tally-sync/admin';
-const SUBTLE = 'text-[11px] font-bold text-slate-500';
-const SECTION = 'text-xs font-black uppercase tracking-widest text-slate-500';
+const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
+const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
 const spaces = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(n) === 1 ? one : many}`;
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');

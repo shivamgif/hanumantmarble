@@ -1,29 +1,29 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, Link2, Plug, RefreshCw } from 'lucide-react';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags } from 'lucide-react';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
 
 /**
- * Settings → Tally (Phase 1: store and check, no stock effect).
- *
- * The Tally PC's script sends every sale, credit note and transfer here. This
- * panel shows whether it is connected and what needs a person: a new Tally
- * company or series to confirm, vouchers held because Tally's figures don't add
- * up, vouchers gone from Tally, and old dispatches to link to their Tally
- * invoice. Nothing changes without a button here, and every button asks first.
+ * Settings → Tally. The Tally PC's script sends every sale, credit note and
+ * transfer here. At the top, what needs a person, counted; below, one tab per
+ * job: the connection, what to review (new series, held vouchers, vouchers gone
+ * from Tally), Tally's names, its products, and old dispatches to link to their
+ * Tally invoice. Nothing changes without a button here, and every button asks first.
  */
 
 const API = '/api/stock/tally-sync/admin';
 const KIND_LABELS = { sale: 'Sale', credit_note: 'Credit note (return)', transfer: 'Godown transfer', purchase: 'Purchase (stored only)', ignore: 'Not synced' };
 const STATE_LABELS = { ok: 'Checked', held: 'Needs a decision', accepted: 'Accepted', ignored: 'Ignored', history: 'Old (headers only)' };
-const SUBTLE = 'text-[11px] font-bold text-slate-500';
-const SECTION = 'text-xs font-black uppercase tracking-widest text-slate-500';
-const ROW = 'rounded-lg border border-border/60 p-4';
+const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
+const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
+const ROW = 'rounded-lg border border-border p-4';
 
 const when = (value) => (value
   ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -31,17 +31,77 @@ const when = (value) => (value
 const rupees = (n) => (n == null ? '' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
 const day = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const spaces = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const count = (n) => Number(n || 0).toLocaleString('en-IN');
 
+/** "4 min ago", "3 h ago", "2 days ago". */
+function ago(value) {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
+}
+
+/**
+ * How the Tally PC is doing, from its newest heartbeat: it checks in every two
+ * minutes, so ten minutes of silence is worth a look and a day is a problem.
+ */
+function health(sources) {
+  const on = sources.filter((s) => s.enabled);
+  const seen = on.map((s) => s.last_seen_at).filter(Boolean).sort().at(-1);
+  if (!on.length) return { tone: 'bg-slate-400', text: 'Not connected' };
+  if (!seen) return { tone: 'bg-rose-500', text: 'Never seen' };
+  const minutes = (Date.now() - new Date(seen).getTime()) / 60000;
+  const problem = on.some((s) => s.company_open === false || (s.last_error_at && s.last_error_at > (s.last_push_at || '')));
+  return {
+    tone: minutes > 24 * 60 ? 'bg-rose-500' : minutes > 10 || problem ? 'bg-amber-500' : 'bg-emerald-500',
+    text: ago(seen),
+  };
+}
+
+/** A voucher on one line; a sale or credit note opens as the invoice it is. */
 function Voucher({ v }) {
+  const name = `${spaces(v.voucher_type)} ${v.voucher_number}`;
   return (
     <span>
-      <b>{spaces(v.voucher_type)} {v.voucher_number}</b> · {day(v.voucher_date)} · {spaces(v.party_ledger)} {v.grand_total != null ? `· ${rupees(v.grand_total)}` : ''}
+      {['sale', 'credit_note'].includes(v.kind)
+        ? <Link href={`/stock/invoices/tally/${v.id}`} className="font-semibold text-brand-primary hover:underline">{name}</Link>
+        : <b>{name}</b>}
+      {' '}· {day(v.voucher_date)} · {spaces(v.party_ledger)} {v.grand_total != null ? `· ${rupees(v.grand_total)}` : ''}
     </span>
   );
 }
 
+/** One card: a title with its count, one line on what it is for, and the longer story folded away. */
+function Card({ icon: Icon, title, n, lead, how, children }) {
+  return (
+    <div className={CLASSES.card}>
+      <h2 className={`${CLASSES.title} flex items-center gap-2`}>
+        {Icon ? <Icon className="h-4 w-4 text-slate-400" /> : null}{title}
+        {n != null ? <span className="font-normal text-slate-500">{count(n)}</span> : null}
+      </h2>
+      {lead ? <p className={`mt-1 ${SUBTLE}`}>{lead}</p> : null}
+      {how ? (
+        <details className="mt-1">
+          <summary className={`cursor-pointer ${SUBTLE} hover:text-foreground`}>How this works</summary>
+          <p className={`mt-1 max-w-3xl ${SUBTLE}`}>{how}</p>
+        </details>
+      ) : null}
+      <div className="mt-4">{children}</div>
+    </div>
+  );
+}
+
+const TABS = [
+  { key: 'review', label: 'To review', icon: AlertTriangle },
+  { key: 'connection', label: 'Connection', icon: Plug },
+  { key: 'names', label: 'Names', icon: Tags },
+  { key: 'products', label: 'Products', icon: Package },
+  { key: 'links', label: 'Dispatch links', icon: Link2 },
+];
+
 export function TallyPanel() {
   const [data, setData] = useState(null);
+  const [tab, setTab] = useState(null);
   const [links, setLinks] = useState(null);
   const [kinds, setKinds] = useState({});
   const [picked, setPicked] = useState({});
@@ -74,6 +134,8 @@ export function TallyPanel() {
       .catch((err) => setFeedback({ kind: 'error', message: err.message }))
       .finally(() => setBusy(false));
   }, []);
+  // The matches are worked out when the tab is first opened, not with the page.
+  useEffect(() => { if (tab === 'links' && !links) loadLinks(); }, [tab, links, loadLinks]);
 
   async function send(method, body, success, url = API) {
     setBusy(true);
@@ -104,7 +166,7 @@ export function TallyPanel() {
   if (!data) {
     return (
       <div className={CLASSES.card}>
-        <p className="py-8 text-center text-xs font-bold text-slate-400">{feedback.message || 'Loading…'}</p>
+        <p className={`py-8 text-center ${SUBTLE}`}>{feedback.message || 'Loading…'}</p>
       </div>
     );
   }
@@ -113,212 +175,262 @@ export function TallyPanel() {
   const newTypes = data.types.filter((t) => !t.confirmed_at);
   const kindOf = (t) => kinds[t.id] || t.proposed_kind;
   const totals = Object.fromEntries(data.totals.map((t) => [t.state, t]));
+  const toReview = newCompanies.length + newTypes.length + data.held.length + data.missing.length;
+  const namesToLink = (data.notLinked.godowns || 0) + (data.notLinked.salesmen || 0);
+  // Opens where the work is.
+  const current = tab || (toReview ? 'review' : 'connection');
+  const badge = { review: toReview, names: namesToLink, products: data.notLinked.items, links: data.notLinked.dispatches };
+  const status = health(data.sources);
+
+  // The strip at the top: each number is a way into its tab.
+  const stats = [
+    { label: 'Tally PC last seen', value: <span className="inline-flex items-center gap-2 whitespace-nowrap"><span className={`h-2 w-2 shrink-0 rounded-full ${status.tone}`} />{status.text}</span>, tab: 'connection' },
+    { label: 'Needs a decision', value: count(data.held.length), warn: data.held.length, tab: 'review' },
+    { label: 'Gone from Tally', value: count(data.missing.length), warn: data.missing.length, tab: 'review' },
+    { label: 'New series', value: count(newTypes.length + newCompanies.length), warn: newTypes.length + newCompanies.length, tab: 'review' },
+    { label: 'Names to link', value: count(namesToLink), tab: 'names' },
+    { label: 'Items to link', value: count(data.notLinked.items), tab: 'products' },
+    { label: 'Dispatches to link', value: count(data.notLinked.dispatches), tab: 'links' },
+    { label: 'Vouchers stored', value: count(Object.values(totals).reduce((n, t) => n + t.n, 0)), tab: 'connection' },
+  ];
 
   return (
     <div className="space-y-4">
-      <div className={CLASSES.card}>
-        <h2 className={`${CLASSES.title} flex items-center gap-2`}><Plug className="h-4 w-4" /> Tally connection</h2>
-        <p className={`mt-1 ${SUBTLE}`}>
-          A small script on the PC running Tally reads new sales, credit notes and transfers every two minutes and sends
-          them here. It only reads from Tally, never writes. For now the app stores and checks them; stock does not change.
-        </p>
-
-        <div className="mt-4 space-y-2">
-          {data.sources.length ? data.sources.map((s) => (
-            <div key={s.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2 ${s.enabled ? '' : 'opacity-60'}`}>
-              <div className="text-sm">
-                <b>{s.label}</b> · {s.business_name}
-                <div className={SUBTLE}>
-                  Last seen {when(s.last_seen_at)} · last sent {when(s.last_push_at)}
-                  {s.company_open === false ? <span className="text-amber-600"> · Tally company not open on that PC</span> : null}
-                  {!s.enabled ? ' · switched off' : ''}
-                </div>
-                {s.last_error ? <div className="text-[11px] font-bold text-rose-500">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
-              </div>
-              <button
-                type="button" disabled={busy} className={PILL_BUTTON_CLASS}
-                onClick={() => ask(
-                  s.enabled ? `Switch off "${s.label}"?` : `Switch on "${s.label}"?`,
-                  s.enabled ? 'The app will refuse what this PC sends until it is switched on again. Nothing stored is removed.' : 'The app will accept what this PC sends again.',
-                  () => send('PATCH', { action: 'set_source_enabled', id: s.id, enabled: !s.enabled }, s.enabled ? 'Switched off.' : 'Switched on.')
-                )}
-              >
-                {s.enabled ? 'Switch off' : 'Switch on'}
-              </button>
-            </div>
-          )) : <p className={SUBTLE}>No Tally PC connected yet.</p>}
-        </div>
-
-        <form
-          className={`mt-4 flex flex-wrap items-end gap-2 ${ROW}`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const business = data.businesses.find((b) => String(b.id) === form.businessId);
-            ask(
-              'Make a new connection?',
-              `A one-time key for "${form.label.trim()}" (${business?.trade_name || 'pick a business'}). Vouchers it sends must carry GSTIN ${business?.gstin || '—'}. The key is shown once: paste it into the installer on the Tally PC.`,
-              () => send('POST', form, 'Connection made. Copy the key now: it is not shown again.').then((json) => {
-                if (json) { setToken(json.token); setForm({ label: '', businessId: '' }); }
-              })
-            );
-          }}
-        >
-          <div className="min-w-[12rem] flex-1">
-            <label className={FORM_LABEL_CLASS} htmlFor="tally-label">New connection</label>
-            <input id="tally-label" required value={form.label} placeholder="Office server PC" className={FORM_INPUT_CLASS}
-              onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} />
-          </div>
-          <div>
-            <label className={FORM_LABEL_CLASS} htmlFor="tally-business">Business</label>
-            <SelectField id="tally-business" required value={form.businessId} className={FORM_INPUT_CLASS}
-              onChange={(e) => setForm((f) => ({ ...f, businessId: e.target.value }))}>
-              <option value="">Pick…</option>
-              {data.businesses.map((b) => <option key={b.id} value={b.id}>{b.trade_name} ({b.gstin || 'no GSTIN'})</option>)}
-            </SelectField>
-          </div>
-          <button type="submit" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}>Make key</button>
-        </form>
-        {token ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
-            <code className="break-all text-xs">{token}</code>
-            <button type="button" className={PILL_BUTTON_CLASS} onClick={() => navigator.clipboard?.writeText(token)}>
-              <Copy className="h-3.5 w-3.5" /> Copy
+      <div className={CLASSES.cardCompact}>
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+          {stats.map(({ label, value, warn, tab: target }) => (
+            <button key={label} type="button" onClick={() => setTab(target)}
+              className="rounded-lg px-2 py-1 text-left transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+              <dt className={SUBTLE}>{label}</dt>
+              <dd className={`text-lg font-semibold leading-tight tabular-nums ${warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`}>{value}</dd>
             </button>
-            <p className={`w-full ${SUBTLE}`}>Shown once. Anyone with this key can send vouchers for this business: keep it only on the Tally PC.</p>
-          </div>
-        ) : null}
-
-        <p className={`mt-4 ${SUBTLE}`}>
-          Stored: {Object.entries(STATE_LABELS).map(([s, label]) => `${label} ${totals[s]?.n || 0}`).join(' · ')}.
-          {' '}Tally names not linked to the app yet: {data.notLinked.items} items, {data.notLinked.godowns} godowns, {data.notLinked.salesmen} salespeople (link them under Tally names, below).
-        </p>
+          ))}
+        </dl>
       </div>
 
-      {newCompanies.length || newTypes.length ? (
-        <div className={CLASSES.card}>
-          <h2 className={CLASSES.title}>New in Tally: confirm what it is</h2>
-          <p className={`mt-1 ${SUBTLE}`}>Vouchers from a company or series nobody has confirmed are held. Confirming checks them again.</p>
-          {newCompanies.map((c) => (
-            <div key={c.id} className={`mt-2 flex flex-wrap items-center justify-between gap-2 ${ROW}`}>
-              <div className="text-sm"><b>{c.name}</b> <span className={SUBTLE}>books {day(c.fy_start)} to {day(c.fy_end)}</span></div>
-              <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}
-                onClick={() => ask(`Confirm the Tally company "${c.name}"?`,
-                  `Its vouchers will be accepted for checking as the books of ${day(c.fy_start)} to ${day(c.fy_end)}. Held vouchers from it are checked again.`,
-                  () => send('PATCH', { action: 'confirm_company', id: c.id }, 'Company confirmed.'))}>
-                Confirm company
-              </button>
+      <TabTrack role="tablist">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button key={key} type="button" role="tab" aria-selected={current === key} onClick={() => setTab(key)} className={tabButtonClass(current === key)}>
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 truncate">{label}</span>
+            {badge[key] ? <span className="rounded-full bg-muted px-2 text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">{count(badge[key])}</span> : null}
+          </button>
+        ))}
+      </TabTrack>
+
+      {feedback.message ? (
+        <p role="status" className={`text-sm ${feedback.kind === 'error' ? 'text-rose-600' : 'text-emerald-600'}`}>{feedback.message}</p>
+      ) : null}
+
+      {current === 'connection' ? (
+        <Card icon={Plug} title="Tally connection"
+          lead="The Tally PC sends new sales, credit notes and transfers every two minutes. It only reads from Tally."
+          how="A small script on the PC running Tally reads new vouchers every two minutes and sends them here. It never writes to Tally. The app stores and checks each voucher; for now stock does not change. Each PC gets its own key, made below; switching a PC off makes the app refuse what it sends, and nothing stored is removed.">
+          <div className="space-y-2">
+            {data.sources.length ? data.sources.map((s) => (
+              <div key={s.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2 ${s.enabled ? '' : 'opacity-60'}`}>
+                <div className="text-sm">
+                  <span className="font-medium">{s.label}</span> <span className="text-slate-500">· {s.business_name}</span>
+                  <div className={SUBTLE}>
+                    Last seen {when(s.last_seen_at)} · last sent {when(s.last_push_at)}
+                    {s.company_open === false ? <span className="text-amber-600"> · Tally company not open on that PC</span> : null}
+                    {!s.enabled ? ' · switched off' : ''}
+                  </div>
+                  {s.last_error ? <div className="text-xs text-rose-600">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
+                </div>
+                <button
+                  type="button" disabled={busy} className={PILL_BUTTON_CLASS}
+                  onClick={() => ask(
+                    s.enabled ? `Switch off "${s.label}"?` : `Switch on "${s.label}"?`,
+                    s.enabled ? 'The app will refuse what this PC sends until it is switched on again. Nothing stored is removed.' : 'The app will accept what this PC sends again.',
+                    () => send('PATCH', { action: 'set_source_enabled', id: s.id, enabled: !s.enabled }, s.enabled ? 'Switched off.' : 'Switched on.')
+                  )}
+                >
+                  {s.enabled ? 'Switch off' : 'Switch on'}
+                </button>
+              </div>
+            )) : <p className={SUBTLE}>No Tally PC connected yet.</p>}
+          </div>
+
+          <form
+            className={`mt-4 flex flex-wrap items-end gap-2 ${ROW}`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const business = data.businesses.find((b) => String(b.id) === form.businessId);
+              ask(
+                'Make a new connection?',
+                `A one-time key for "${form.label.trim()}" (${business?.trade_name || 'pick a business'}). Vouchers it sends must carry GSTIN ${business?.gstin || '—'}. The key is shown once: paste it into the installer on the Tally PC.`,
+                () => send('POST', form, 'Connection made. Copy the key now: it is not shown again.').then((json) => {
+                  if (json) { setToken(json.token); setForm({ label: '', businessId: '' }); }
+                })
+              );
+            }}
+          >
+            <div className="min-w-[12rem] flex-1">
+              <label className={FORM_LABEL_CLASS} htmlFor="tally-label">New connection</label>
+              <input id="tally-label" required value={form.label} placeholder="Office server PC" className={FORM_INPUT_CLASS}
+                onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} />
             </div>
-          ))}
-          {newTypes.length ? (
-            <div className="mt-4 space-y-2">
-              <h3 className={SECTION}>Series ({newTypes.length})</h3>
-              <div className="max-h-96 space-y-1 overflow-y-auto">
-                {newTypes.map((t) => (
-                  <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 px-4 py-2 text-sm">
-                    <span>{spaces(t.name)} <span className={SUBTLE}>under {t.parent || '—'}</span></span>
-                    <SelectField aria-label={`Meaning of ${t.name}`} value={kindOf(t)} className={`${FORM_INPUT_CLASS} w-56`}
-                      onChange={(e) => setKinds((k) => ({ ...k, [t.id]: e.target.value }))}>
-                      {Object.entries(KIND_LABELS).map(([k, label]) => <option key={k} value={k}>{label}{k === t.proposed_kind ? ' (proposed)' : ''}</option>)}
-                    </SelectField>
+            <div>
+              <label className={FORM_LABEL_CLASS} htmlFor="tally-business">Business</label>
+              <SelectField id="tally-business" required value={form.businessId} className={FORM_INPUT_CLASS}
+                onChange={(e) => setForm((f) => ({ ...f, businessId: e.target.value }))}>
+                <option value="">Pick…</option>
+                {data.businesses.map((b) => <option key={b.id} value={b.id}>{b.trade_name} ({b.gstin || 'no GSTIN'})</option>)}
+              </SelectField>
+            </div>
+            <button type="submit" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}>Make key</button>
+          </form>
+          {token ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
+              <code className="break-all text-xs">{token}</code>
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => navigator.clipboard?.writeText(token)}>
+                <Copy className="h-3.5 w-3.5" /> Copy
+              </button>
+              <p className={`w-full ${SUBTLE}`}>Shown once. Anyone with this key can send vouchers for this business: keep it only on the Tally PC.</p>
+            </div>
+          ) : null}
+
+          <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
+            {Object.entries(STATE_LABELS).map(([s, label]) => (
+              <div key={s}>
+                <dt className={SUBTLE}>{label}</dt>
+                <dd className="text-sm font-semibold tabular-nums">
+                  {count(totals[s]?.n)}{totals[s]?.today ? <span className={`ml-1 font-normal ${SUBTLE}`}>+{count(totals[s].today)} today</span> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      ) : null}
+
+      {current === 'review' ? (
+        <>
+          {!toReview ? (
+            <div className={CLASSES.card}>
+              <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><ListChecks className="h-4 w-4 text-emerald-600" /> Nothing to review. Everything Tally sent checks out.</p>
+            </div>
+          ) : null}
+
+          {newCompanies.length || newTypes.length ? (
+            <Card title="New in Tally: confirm what it is" n={newCompanies.length + newTypes.length}
+              lead="Vouchers from a company or series nobody has confirmed are held. Confirming checks them again.">
+              {newCompanies.map((c) => (
+                <div key={c.id} className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${ROW}`}>
+                  <div className="text-sm"><span className="font-medium">{c.name}</span> <span className={SUBTLE}>books {day(c.fy_start)} to {day(c.fy_end)}</span></div>
+                  <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}
+                    onClick={() => ask(`Confirm the Tally company "${c.name}"?`,
+                      `Its vouchers will be accepted for checking as the books of ${day(c.fy_start)} to ${day(c.fy_end)}. Held vouchers from it are checked again.`,
+                      () => send('PATCH', { action: 'confirm_company', id: c.id }, 'Company confirmed.'))}>
+                    Confirm company
+                  </button>
+                </div>
+              ))}
+              {newTypes.length ? (
+                <div className="space-y-2">
+                  <h3 className={SECTION}>Series <span className="font-normal text-slate-500">{newTypes.length}</span></h3>
+                  <div className="max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                    {newTypes.map((t) => (
+                      <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+                        <span>{spaces(t.name)} <span className={SUBTLE}>under {t.parent || '—'}</span></span>
+                        <SelectField aria-label={`Meaning of ${t.name}`} value={kindOf(t)} className={`${FORM_INPUT_CLASS} w-56`}
+                          onChange={(e) => setKinds((k) => ({ ...k, [t.id]: e.target.value }))}>
+                          {Object.entries(KIND_LABELS).map(([k, label]) => <option key={k} value={k}>{label}{k === t.proposed_kind ? ' (proposed)' : ''}</option>)}
+                        </SelectField>
+                      </div>
+                    ))}
+                  </div>
+                  <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}
+                    onClick={() => {
+                      const n = Object.fromEntries(Object.keys(KIND_LABELS).map((k) => [k, newTypes.filter((t) => kindOf(t) === k).length]));
+                      const changed = newTypes.filter((t) => kindOf(t) !== t.proposed_kind).length;
+                      ask(`Confirm these ${newTypes.length} series?`,
+                        `${Object.entries(n).filter(([, c]) => c).map(([k, c]) => `${c} ${KIND_LABELS[k].toLowerCase()}`).join(', ')}${changed ? `; ${changed} changed from the proposal` : ''}. Held vouchers are checked again.`,
+                        () => send('PATCH', { action: 'confirm_types', types: newTypes.map((t) => ({ id: t.id, kind: kindOf(t) })) }, 'Series confirmed.'));
+                    }}>
+                    Confirm {newTypes.length} series
+                  </button>
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {data.held.length ? (
+            <Card title="Needs a decision" n={data.held.length}
+              lead="Tally's own figures look wrong or unclear. Fix it in Tally, or decide here."
+              how="Fixing the voucher in Tally checks it again by itself. Otherwise accept it as it is (with a reason): the app then uses it with these problems, and holds it again if Tally changes it with a new problem. Or ignore it: it stays stored for the record, but the app never acts on it.">
+              <div className="space-y-2">
+                {data.held.map((v) => (
+                  <div key={v.id} className={ROW}>
+                    <div className="text-sm"><Voucher v={v} /></div>
+                    <ul className="mt-1 list-disc pl-4 text-xs text-slate-600 dark:text-slate-300">
+                      {v.problems.map((p, i) => <li key={i}>{p.message}</li>)}
+                    </ul>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
+                        onClick={() => ask(`Accept ${spaces(v.voucher_type)} ${v.voucher_number} as it is?`,
+                          'The app will use it with the problems above. If Tally changes it later with a new problem, it is held again.',
+                          (note) => send('PATCH', { action: 'accept', id: v.id, note }, 'Accepted.'), { reason: true, required: true, confirmText: 'Accept' })}>
+                        Accept as is
+                      </button>
+                      <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
+                        onClick={() => ask(`Ignore ${spaces(v.voucher_type)} ${v.voucher_number}?`,
+                          'It stays stored for the record, but the app will never act on it, even if Tally changes it.',
+                          (note) => send('PATCH', { action: 'ignore', id: v.id, note }, 'Ignored.'), { reason: true, confirmText: 'Ignore' })}>
+                        Ignore
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
-              <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}
-                onClick={() => {
-                  const count = Object.fromEntries(Object.keys(KIND_LABELS).map((k) => [k, newTypes.filter((t) => kindOf(t) === k).length]));
-                  const changed = newTypes.filter((t) => kindOf(t) !== t.proposed_kind).length;
-                  ask(`Confirm these ${newTypes.length} series?`,
-                    `${Object.entries(count).filter(([, n]) => n).map(([k, n]) => `${n} ${KIND_LABELS[k].toLowerCase()}`).join(', ')}${changed ? `; ${changed} changed from the proposal` : ''}. Held vouchers are checked again.`,
-                    () => send('PATCH', { action: 'confirm_types', types: newTypes.map((t) => ({ id: t.id, kind: kindOf(t) })) }, 'Series confirmed.'));
-                }}>
-                Confirm {newTypes.length} series
-              </button>
-            </div>
+            </Card>
           ) : null}
-        </div>
-      ) : null}
 
-      <div className={CLASSES.card}>
-        <h2 className={CLASSES.title}>Needs a decision ({data.held.length})</h2>
-        <p className={`mt-1 ${SUBTLE}`}>
-          Held because Tally&apos;s own figures look wrong or unclear. Fixing it in Tally checks it again by itself; otherwise
-          accept it as it is (with a reason) or ignore it (never used by the app).
-        </p>
-        <div className="mt-2 space-y-2">
-          {data.held.map((v) => (
-            <div key={v.id} className={ROW}>
-              <div className="text-sm"><Voucher v={v} /></div>
-              <ul className="mt-1 list-disc pl-4 text-xs text-slate-600 dark:text-slate-300">
-                {v.problems.map((p, i) => <li key={i}>{p.message}</li>)}
-              </ul>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
-                  onClick={() => ask(`Accept ${spaces(v.voucher_type)} ${v.voucher_number} as it is?`,
-                    'The app will use it with the problems above. If Tally changes it later with a new problem, it is held again.',
-                    (note) => send('PATCH', { action: 'accept', id: v.id, note }, 'Accepted.'), { reason: true, required: true, confirmText: 'Accept' })}>
-                  Accept as is
-                </button>
-                <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
-                  onClick={() => ask(`Ignore ${spaces(v.voucher_type)} ${v.voucher_number}?`,
-                    'It stays stored for the record, but the app will never act on it, even if Tally changes it.',
-                    (note) => send('PATCH', { action: 'ignore', id: v.id, note }, 'Ignored.'), { reason: true, confirmText: 'Ignore' })}>
-                  Ignore
-                </button>
+          {data.missing.length ? (
+            <Card title="Gone from Tally" n={data.missing.length}
+              lead="The script no longer finds these in Tally. Check Tally: confirm a deletion, or keep it.">
+              <div className="space-y-2">
+                {data.missing.map((v) => (
+                  <div key={v.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2`}>
+                    <div className="text-sm"><Voucher v={v} /> <span className={SUBTLE}>missing since {when(v.missing_since)}</span></div>
+                    <div className="flex gap-2">
+                      <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
+                        onClick={() => ask(`Confirm ${spaces(v.voucher_type)} ${v.voucher_number} was deleted in Tally?`,
+                          'It is kept for the record and marked deleted.',
+                          () => send('PATCH', { action: 'confirm_deleted', id: v.id }, 'Marked deleted.'))}>
+                        Deleted in Tally
+                      </button>
+                      <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
+                        onClick={() => ask(`Keep ${spaces(v.voucher_type)} ${v.voucher_number}?`,
+                          'The flag is cleared. If the next check still cannot find it, it comes back here.',
+                          () => send('PATCH', { action: 'keep', id: v.id }, 'Kept.'))}>
+                        Still in Tally
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-          ))}
-          {!data.held.length ? <p className={SUBTLE}>Nothing waiting.</p> : null}
-        </div>
-      </div>
-
-      {data.missing.length ? (
-        <div className={CLASSES.card}>
-          <h2 className={CLASSES.title}>Gone from Tally ({data.missing.length})</h2>
-          <p className={`mt-1 ${SUBTLE}`}>The script no longer finds these in Tally. Check Tally: if deleted there, confirm it; if it is still there, keep it.</p>
-          <div className="mt-2 space-y-2">
-            {data.missing.map((v) => (
-              <div key={v.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2`}>
-                <div className="text-sm"><Voucher v={v} /> <span className={SUBTLE}>missing since {when(v.missing_since)}</span></div>
-                <div className="flex gap-2">
-                  <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
-                    onClick={() => ask(`Confirm ${spaces(v.voucher_type)} ${v.voucher_number} was deleted in Tally?`,
-                      'It is kept for the record and marked deleted.',
-                      () => send('PATCH', { action: 'confirm_deleted', id: v.id }, 'Marked deleted.'))}>
-                    Deleted in Tally
-                  </button>
-                  <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
-                    onClick={() => ask(`Keep ${spaces(v.voucher_type)} ${v.voucher_number}?`,
-                      'The flag is cleared. If the next check still cannot find it, it comes back here.',
-                      () => send('PATCH', { action: 'keep', id: v.id }, 'Kept.'))}>
-                    Still in Tally
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+            </Card>
+          ) : null}
+        </>
       ) : null}
 
-      <TallyNames ask={ask} send={send} />
+      {current === 'names' ? <TallyNames ask={ask} send={send} /> : null}
 
-      <TallyProducts ask={ask} send={send} />
+      {current === 'products' ? <TallyProducts ask={ask} send={send} /> : null}
 
-      <div className={CLASSES.card}>
-        <h2 className={`${CLASSES.title} flex items-center gap-2`}><Link2 className="h-4 w-4" /> Dispatch links</h2>
-        <p className={`mt-1 ${SUBTLE}`}>
-          Dispatches typed before the sync carry the Tally number staff typed. Each is matched to the Tally sale with that
-          number (same series, within 7 days). Nothing is linked until you confirm.
-        </p>
-        <button type="button" disabled={busy} className={`mt-2 ${PILL_BUTTON_CLASS}`} onClick={loadLinks}>
-          <RefreshCw className="h-3.5 w-3.5" /> {links ? 'Find again' : 'Find links'}
-        </button>
-        {links ? <LinkLists links={links} picked={picked} setPicked={setPicked} busy={busy} ask={ask}
-          link={(pairs, success) => send('PATCH', { action: 'link_dispatches', links: pairs }, success).then((json) => { if (json) loadLinks(); })} /> : null}
-      </div>
-
-      {feedback.message ? (
-        <p className={`text-xs font-bold ${feedback.kind === 'error' ? 'text-rose-500' : 'text-emerald-600'}`}>{feedback.message}</p>
+      {current === 'links' ? (
+        <Card icon={Link2} title="Dispatch links" n={data.notLinked.dispatches}
+          lead="Dispatches typed before the sync, matched to their Tally sale. Nothing is linked until you confirm."
+          how="Each dispatch carries the Tally number staff typed. It is matched to the Tally sale with that number in the same series, invoiced within 7 days. Linked, the dispatch's invoice number opens the Tally invoice, and the invoice lists the dispatch.">
+          <button type="button" disabled={busy} className={PILL_BUTTON_CLASS} onClick={loadLinks}>
+            <RefreshCw className={`h-3.5 w-3.5 ${busy && !links ? 'animate-spin' : ''}`} /> {links ? 'Find again' : 'Finding…'}
+          </button>
+          {links ? <LinkLists links={links} picked={picked} setPicked={setPicked} busy={busy} ask={ask}
+            link={(pairs, success) => send('PATCH', { action: 'link_dispatches', links: pairs }, success).then((json) => { if (json) loadLinks(); })} /> : null}
+        </Card>
       ) : null}
+
       <ReasonDialog request={dialog} onClose={() => setDialog(null)} />
     </div>
   );

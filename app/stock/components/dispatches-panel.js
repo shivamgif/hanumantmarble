@@ -1,6 +1,7 @@
 'use client';
 
 import { ListSkeleton } from '@/components/ui/skeleton';
+import Link from 'next/link';
 import { Fragment, useCallback, useState } from 'react';
 import { BarChart3, Plus, Search, CalendarDays, ArrowDown, ArrowUp, Send } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +17,8 @@ import { ProductSalesReport } from './product-sales-report';
 import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
 import { EmptyList, ExportButton, PeriodSelect } from './list-tools';
 import { ErrorBox } from './error-box';
+import { PhoneLinks } from './invoice-whatsapp';
+import { invoiceHref, whatsappApi } from '@/lib/tally-invoice-roles.mjs';
 
 // Approved invoices still to ship: picking one fills the form like scanning its QR.
 function InvoicePicker({ invoices = [], value, onPick, onClear, disabled }) {
@@ -129,10 +132,17 @@ export function DispatchesPanel({
     ? groupRowsByDay(dispatchPagination.rows, dispatchDateOf, { today: tc.today, yesterday: tc.yesterday, locale: tc.dateLocale })
     : dispatchPagination.rows.map((d) => ({ key: d.id, label: formatDateTime(dispatchDateOf(d)), rows: [d] }));
   const dispatchWhen = (d) => (dispatchGrouped ? formatTime(dispatchDateOf(d), tc.dateLocale) : formatDateTime(dispatchDateOf(d)));
-  // A phone number is something you tap to call, not a way into the preview.
-  const phoneLink = (d) => (d.customer_phone_number ? (
-    <a href={`tel:${d.customer_phone_number}`} onClick={(e) => e.stopPropagation()} className="tabular-nums text-slate-600 hover:underline dark:text-slate-300">{d.customer_phone_number}</a>
-  ) : null);
+  // The number sends the dispatch's invoice on WhatsApp (the icon calls); neither opens the preview.
+  const phoneLink = (d) => (
+    <PhoneLinks phone={d.customer_phone_number} api={whatsappApi(d, userRole)} label={d.invoice_number || ''} className="text-slate-600 dark:text-slate-300" />
+  );
+  // The invoice number opens the invoice itself; without one, the dispatch number is just its name.
+  const invoiceLink = (d) => {
+    const href = d.invoice_number ? invoiceHref(d, userRole) : null;
+    return href
+      ? <Link href={href} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="text-brand-primary hover:underline underline-offset-2">{d.invoice_number}</Link>
+      : <span className="text-foreground">{d.invoice_number || d.shipment_number}</span>;
+  };
 
   return (
     <div className="stock-tab-panel" key="stock-panel-dispatches">
@@ -262,7 +272,7 @@ export function DispatchesPanel({
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
                       {phoneLink(d)}
                       {d.customer_phone_number ? <span aria-hidden="true">·</span> : null}
-                      <span className="text-foreground">{d.invoice_number || d.shipment_number}</span>
+                      {invoiceLink(d)}
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">{dispatchWhen(d)}</span>
                     </p>
@@ -379,7 +389,7 @@ export function DispatchesPanel({
                     <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       {phoneLink(d)}
                       {d.customer_phone_number ? <span aria-hidden="true">·</span> : null}
-                      <span className="text-brand-primary group-hover/row:underline underline-offset-2">{d.invoice_number || d.shipment_number}</span>
+                      {invoiceLink(d)}
                       <span aria-hidden="true">·</span><span className="tabular-nums">{dispatchWhen(d)}</span>
                     </div>
                   </td>

@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
-import { sql } from '@/lib/db';
-import { normalizeStockRole, recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
+import { normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { canViewInvoice, loadSalesInvoice, salesInvoiceGuard, sellerFor } from '@/lib/sales-invoices';
-import { linkOrigin, sendCustomerMessage } from '@/lib/whatsapp';
-import { showPhone, waPhone } from '@/lib/whatsapp.mjs';
+import { linkOrigin, listSends, revokeLink, sendCustomerMessage, whatsappTarget } from '@/lib/whatsapp';
+import { waPhone } from '@/lib/whatsapp.mjs';
 
 /**
  * An invoice sent to customers on WhatsApp: GET lists every send with its
@@ -27,20 +26,7 @@ async function gate(request, context, { write = false } = {}) {
 export const GET = stockRoute(async function GET(request, context) {
   const access = await gate(request, context);
   if (access.error) return access.error;
-  // ponytail: newest 50 sends; an invoice sent more often than that is not a real case.
-  const sends = await sql(
-    `SELECT m.id, m.to_phone, m.channel, m.status, m.created_at, u.name AS sent_by,
-            l.id AS link_id, l.expires_at, l.revoked_at, l.view_count, l.last_viewed_at,
-            (l.revoked_at IS NULL AND l.expires_at > NOW()) AS link_live
-     FROM stock_whatsapp_messages m
-     LEFT JOIN stock_invoice_links l ON l.id = m.link_id
-     LEFT JOIN stock_app_users u ON u.id = m.created_by_user_id
-     WHERE m.sales_invoice_id = $1
-     ORDER BY m.created_at DESC, m.id DESC
-     LIMIT 50`,
-    [access.invoice.id]
-  );
-  return NextResponse.json({ sends });
+  return NextResponse.json({ sends: await listSends(whatsappTarget('app', access.invoice.id)) });
 });
 
 export const POST = stockRoute(async function POST(request, context) {
@@ -67,21 +53,8 @@ export const DELETE = stockRoute(async function DELETE(request, context) {
   const access = await gate(request, context, { write: true });
   if (access.error) return access.error;
   const linkId = Number(new URL(request.url).searchParams.get('link'));
-  const [revoked] = await sql(
-    `UPDATE stock_invoice_links l SET revoked_at = NOW()
-     FROM stock_whatsapp_messages m
-     WHERE l.id = $1 AND l.sales_invoice_id = $2 AND l.revoked_at IS NULL AND m.link_id = l.id
-     RETURNING m.to_phone`,
-    [linkId, access.invoice.id]
-  );
-  if (!revoked) return NextResponse.json({ error: 'That link is already closed.' }, { status: 404 });
-  await recordTimelineEvent({
-    eventType: 'other',
-    entityType: 'sales_invoice',
-    entityId: access.invoice.id,
-    summary: `WhatsApp link to ${showPhone(revoked.to_phone)} turned off`,
-    details: { action: 'whatsapp_revoke', linkId },
-    userId: access.appUser.id,
-  });
+  if (!(await revokeLink(whatsappTarget('app', access.invoice.id), linkId, access.appUser.id))) {
+    return NextResponse.json({ error: 'That link is already closed.' }, { status: 404 });
+  }
   return NextResponse.json({ ok: true });
 });

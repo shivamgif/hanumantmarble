@@ -7,6 +7,7 @@ import { MessageCircle, Phone, Plus, UserRound } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
+import { invoiceHref } from '@/lib/tally-invoice-roles.mjs';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { formatRupees, invoiceStatus, useInvoiceText } from '../../components/invoice-form';
@@ -74,15 +75,21 @@ export default function CustomerPage() {
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <List title={t('title')} rows={invoices} empty={t('noInvoices')}>
           {(row) => (
-            <li key={row.id}>
-              <Link href={`/stock/invoices/${row.id}`} className={ROW}>
+            <li key={`${row.source}-${row.id}`}>
+              <Link href={row.source === 'tally' ? `/stock/invoices/tally/${row.id}` : `/stock/invoices/${row.id}`} className={ROW}>
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-foreground">{row.number || `${t('estimate')} #${row.id}`}{row.tallyNumber && row.tallyNumber !== row.number ? ` · Tally ${row.tallyNumber}` : ''}</span>
-                  <span className="text-xs text-muted-foreground">{formatDateTime(row.createdAt)}</span>
+                  <span className="text-xs text-muted-foreground">{formatDateTime(row.date)}{row.source === 'tally' ? ` · ${t('billedInTally')}` : ''}</span>
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="block font-semibold tabular-nums">{formatRupees(row.total)}</span>
-                  <span className={`text-xs ${STATUS_TONE[invoiceStatus(row)]?.replace('bg-muted', '')}`}>{t(invoiceStatus(row))}</span>
+                  {row.source === 'tally' ? (
+                    <span className="text-xs text-muted-foreground">
+                      {row.deleted ? t('deletedInTally') : row.kind === 'credit_note' ? t('creditNote') : row.dispatches ? t('dispatched') : t('notDispatched')}
+                    </span>
+                  ) : (
+                    <span className={`text-xs ${STATUS_TONE[invoiceStatus(row)]?.replace('bg-muted', '')}`}>{t(invoiceStatus(row))}</span>
+                  )}
                 </span>
               </Link>
             </li>
@@ -104,14 +111,20 @@ export default function CustomerPage() {
         </List>
         <List title={t('dispatches')} rows={dispatches} empty={t('noDispatches')}>
           {(row) => (
-            <li key={row.id}>
-              <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className={ROW}>
-                <span className="min-w-0">
-                  <span className="block truncate font-medium text-foreground">{row.invoice_number || row.shipment_number}</span>
-                  <span className="text-xs text-muted-foreground">{formatDateTime(row.created_at)} · {row.approval_status.replace(/_/g, ' ')}</span>
+            // Two links in one row: the dispatch, and the invoice its number names.
+            <li key={row.id} className={ROW}>
+              <span className="min-w-0">
+                <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className="block truncate font-medium text-foreground hover:underline">{row.shipment_number}</Link>
+                <span className="text-xs text-muted-foreground">
+                  {row.invoice_number ? (
+                    invoiceHref(row, accessRole)
+                      ? <Link href={invoiceHref(row, accessRole)} className="text-brand-primary hover:underline">{row.invoice_number}</Link>
+                      : row.invoice_number
+                  ) : null}
+                  {row.invoice_number ? ' · ' : ''}{formatDateTime(row.created_at)} · {row.approval_status.replace(/_/g, ' ')}
                 </span>
-                {row.value != null ? <span className="shrink-0 tabular-nums">{formatRupees(row.value)} <span className="text-xs text-muted-foreground">{t('exclGst')}</span></span> : null}
-              </Link>
+              </span>
+              {row.value != null ? <span className="shrink-0 tabular-nums">{formatRupees(row.value)} <span className="text-xs text-muted-foreground">{t('exclGst')}</span></span> : null}
             </li>
           )}
         </List>

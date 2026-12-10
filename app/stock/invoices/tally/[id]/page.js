@@ -8,6 +8,7 @@ import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../../components/invoice-document';
 import { formatRupees } from '../../../components/invoice-form';
 import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
+import { WhatsAppSendButton, WhatsAppSends } from '../../../components/invoice-whatsapp';
 
 const NOTE = 'rounded-lg px-4 py-2 text-sm font-medium print:hidden';
 
@@ -18,6 +19,7 @@ export default function TallyInvoicePage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [company, setCompany] = useState(null);
+  const [sentKey, setSentKey] = useState(0);
 
   useEffect(() => {
     fetch('/api/stock/company', { cache: 'no-store' })
@@ -39,6 +41,7 @@ export default function TallyInvoicePage() {
   if (error) return <div className={CLASSES.contentWrap}><p className="text-sm text-rose-500">{error}</p></div>;
   if (!data?.invoice) return <PageSkeleton />;
   const { invoice } = data;
+  const api = `/api/stock/tally-invoices/${invoice.id}/whatsapp`;
 
   const toolbar = (
     <div className="space-y-2 print:hidden">
@@ -53,6 +56,7 @@ export default function TallyInvoicePage() {
               · {t('appRef')} {data.appInvoice.number || `#${data.appInvoice.id}`}
             </Link>
           ) : null}
+          {data.canSend ? <WhatsAppSendButton invoice={invoice} api={api} t={t} onSent={() => setSentKey((k) => k + 1)} /> : null}
           {data.linesLoaded ? (
             <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
               <Printer className="h-3.5 w-3.5" /> {t('print')}
@@ -78,7 +82,7 @@ export default function TallyInvoicePage() {
             </li>
           ))}
         </ul>
-      ) : <p className="text-sm text-slate-500">{t('noDispatches')}</p>}
+      ) : <p className="text-sm text-slate-500">{t('noLinkedDispatches')}</p>}
     </section>
   );
 
@@ -108,6 +112,7 @@ export default function TallyInvoicePage() {
 
   return (
     <InvoiceDocument invoice={invoice} seller={data.seller} company={company} fromTally toolbar={toolbar}>
+      <WhatsAppSends invoiceId={invoice.id} api={api} t={t} canShare={data.canSend} refreshKey={sentKey} onChange={() => setSentKey((k) => k + 1)} />
       {dispatches}
     </InvoiceDocument>
   );
