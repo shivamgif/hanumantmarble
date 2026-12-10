@@ -3,6 +3,8 @@ import { getRoleFlags, getStockContext, notifyUsers, recordTimelineEvent, resolv
 import { sql } from '@/lib/db';
 import { perBox } from '@/lib/location-stock.mjs';
 import { godownOrDefault, lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
+import { applyMerge } from '@/lib/product-merge.js';
+import { logAudit } from '@/lib/audit-logger';
 
 /** Apply an approved stock count: each difference on top of what is there now, with a movement for the record. */
 async function applyCount(row, email) {
@@ -74,15 +76,16 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
 
   const isCount = row.request_type === 'adjust' && row.source_entity_type === 'stock_item' && row.requested_changes?.lines;
   const isTransfer = row.request_type === 'transfer';
-  const movesStock = isCount || isTransfer;
+  const isMerge = row.request_type === 'update' && row.source_entity_type === 'stock_item' && row.requested_changes?.merge === true;
+  const movesStock = isCount || isTransfer || isMerge;
   // A correction moves no stock, so whoever asked for it may close it.
   if (row.request_type !== 'correct' && Number(row.requested_by_user_id) === Number(appUser.id)) {
-    return NextResponse.json({ error: `Another approver must review what you ${isTransfer ? 'moved' : 'counted'}.` }, { status: 403 });
+    return NextResponse.json({ error: `Another approver must review what you ${isMerge ? 'asked to merge' : isTransfer ? 'moved' : 'counted'}.` }, { status: 403 });
   }
   let changes = row.requested_changes;
   if (action === 'approve' && movesStock) {
     try {
-      changes = await (isTransfer ? applyTransfer : applyCount)(row, session.user.email);
+      changes = await (isMerge ? applyMerge : isTransfer ? applyTransfer : applyCount)(row, session.user.email);
     } catch (error) {
       return NextResponse.json({ error: error.message }, { status: 409 }); // rolls back every line
     }
@@ -97,7 +100,14 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       WHERE id = $5 RETURNING *`,
     [status, JSON.stringify(changes), appUser.id, String(notes || '').trim().slice(0, 500) || null, id]
   );
-  const summary = `${isCount ? 'Stock count' : isTransfer ? 'Stock move' : 'Change request'} ${row.request_number} ${action === 'reject' ? 'rejected' : 'approved'}`;
+  if (isMerge && action === 'approve') {
+    await logAudit({
+      action: 'merge_items', entityType: 'stock_items', entityId: changes.dropId, userId: appUser.id, userEmail: session.user.email,
+      details: `${changes.dropName} (#${changes.dropId}) merged into ${changes.keepName} (#${changes.keepId}) by ${row.request_number}`,
+      changes: { keepId: changes.keepId, dropId: changes.dropId, requestedBy: row.requested_by_user_id, isActive: false }, request,
+    });
+  }
+  const summary = `${isMerge ? 'Product merge' : isCount ? 'Stock count' : isTransfer ? 'Stock move' : 'Change request'} ${row.request_number} ${action === 'reject' ? 'rejected' : 'approved'}`;
   await recordTimelineEvent({
     eventType: action === 'reject' ? 'change_rejected' : 'change_approved',
     entityType: 'change_request', entityId: id, summary, userId: appUser.id,

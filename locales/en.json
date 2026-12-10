@@ -809,7 +809,7 @@
       "noPurchases": "Never purchased",
       "yes": "Yes",
       "no": "No",
-      "duplicateItemsNote": "Two products count as one candidate only when they share a brand, type, size and grade — Commercial and Premium of one design are different tiles at different prices and never appear here. Names one slip apart are compared only when their numbers match, because a tile's code is its identity, and a single-letter code such as (P) or (M) marks a variant rather than a typo. The cost gap is the evidence: the same tile bought twice was bought at about the same price. Nothing here is merged — this is a list to read.",
+      "duplicateItemsNote": "Two products count as one candidate only when they share a brand, type, size and grade — Commercial and Premium of one design are different tiles at different prices and never appear here. Names one slip apart are compared only when their numbers match, because a tile's code is its identity, and a single-letter code such as (P) or (M) marks a variant rather than a typo. The cost gap is the evidence: the same tile bought twice was bought at about the same price. Merge asks to fold one product into the other; a second admin or manager approves it before any stock moves.",
       "tabMyPerformance": "My Performance",
       "freightTrips": "Truck Trips",
       "freightTripsSubtitle": "Each lorry charged once, however many invoices it carried. Rows are trucks that brought more than one invoice on a day, whatever the driver was called",
