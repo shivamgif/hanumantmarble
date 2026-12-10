@@ -7,7 +7,7 @@ import { generateSku, upsertItemMaster } from '@/lib/item-master';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
-  cleanName, fixCandidates, gradeOf, indexProducts, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sizeOf, unitKind, wordCounts,
+  cleanName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
 // Settings → Tally → Products (Phase 2B): spelling fixes for Tally's words, what
@@ -19,7 +19,8 @@ const WORD = /^[A-Z]{3,30}$/;
 const groupKey = (group, unit) => `${group ?? ''}\t${unit ?? ''}`;
 
 // Items worth a product: in Tally's latest list with stock, or sold/bought this year (or already linked).
-const ACTIVE_ITEMS = `SELECT i.name, i.stock_group, i.unit, i.closing_qty FROM tally_items i
+const ACTIVE_ITEMS = `SELECT i.name, i.stock_group, i.unit, i.closing_qty,
+    EXISTS (SELECT 1 FROM tally_voucher_lines l WHERE l.tally_item = i.name) AS moved FROM tally_items i
   WHERE i.in_tally AND (COALESCE(i.closing_qty, 0) <> 0 OR EXISTS (SELECT 1 FROM tally_voucher_lines l WHERE l.tally_item = i.name)
     OR EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'item' AND k.tally_name = i.name))`;
 const PRODUCTS = `SELECT i.id, i.name, s.label AS size_label, i.pieces_per_box, i.grade, i.unit_of_measure, i.brand_id, i.division_id
@@ -45,7 +46,7 @@ async function itemRows(fixes) {
     const l = link.get(i.name);
     const unit = itemUnit(i.unit ?? '', i.name);
     return {
-      name: i.name, group: i.stock_group ?? '', unit, closing: Number(i.closing_qty ?? 0),
+      name: i.name, group: i.stock_group ?? '', unit, closing: Number(i.closing_qty ?? 0), moved: Boolean(i.moved),
       link: l ? { targetId: Number(l.target_id), by: l.confirmed_by, at: l.confirmed_at } : null,
       proposal: l ? null : proposeProduct({ ...i, unit }, index, fixes),
     };
@@ -139,7 +140,8 @@ async function groupItems(key) {
   const fixes = await fixesMap();
   const [{ rows, index, products }, [groupLink]] = await Promise.all([
     itemRows(fixes),
-    sql(`SELECT meta FROM tally_links WHERE kind = 'group' AND tally_name = $1`, [key]),
+    sql(`SELECT l.meta, t.name AS type FROM tally_links l LEFT JOIN stock_types t ON t.id = l.target_id
+          WHERE l.kind = 'group' AND l.tally_name = $1`, [key]),
   ]);
   const mine = rows.filter((r) => groupKey(r.group, r.unit) === key);
   if (!mine.length) return null;
@@ -161,7 +163,13 @@ async function groupItems(key) {
         ...r,
         state: stateOf(r),
         others: id ? sharedBy.get(id).filter((n) => n !== r.name) : [],
-        create: { name: cleanName(r.name, fixes), size, pieces: pieces ?? guess, piecesGuessed: !pieces && guess != null, grade: category === 'tile' ? gradeOf(r.name) : null },
+        create: {
+          name: cleanName(r.name, fixes, { tile: category === 'tile' }), size, pieces: pieces ?? guess, piecesGuessed: !pieces && guess != null,
+          grade: category === 'tile' ? gradeOf(r.name) : null,
+          type: groupLink?.type && category !== 'tile' ? itemType(r.name, groupLink.type) : null,
+          // Negative in Tally and never on a stored sale or purchase: left unticked (decided 2026-12-10).
+          doubtful: r.closing < 0 && !r.moved,
+        },
       };
     }),
     products: products.filter((p) => p.unit_of_measure === CATEGORY_UOM[category]).map((p) => ({
@@ -330,6 +338,7 @@ async function createItems(body, user, request) {
   const tally = await tallyItemsNamed(rows.map((r) => String(r.tallyName ?? '')));
   const named = await lists();
   const made = [];
+  const madeNow = new Map(); // same product twice in one batch: made once, both linked
   for (const r of rows) {
     const t = tally.get(String(r.tallyName ?? ''));
     if (!t) return json({ error: `"${r.tallyName}" is not in Tally's item list.` }, 400);
@@ -345,6 +354,12 @@ async function createItems(body, user, request) {
     if (tile && !size) return json({ error: `Give the size of "${label}" (e.g. 600x1200).` }, 400);
     if (tile && !(Number.isInteger(pieces) && pieces >= 1 && pieces <= 50)) return json({ error: `Give the pieces per box of "${label}".` }, 400);
     if (grade && !GRADES.includes(grade)) return json({ error: `"${grade}" is not a grade.` }, 400);
+    const same = `${name.toLowerCase()}|${t.category}|${size}|${grade}`;
+    if (madeNow.has(same)) {
+      await sql(`INSERT INTO tally_links (kind, tally_name, target_id, confirmed_by_user_id) VALUES ('item', $1, $2, $3)`, [t.name, madeNow.get(same), user.id]);
+      made.push({ tallyName: t.name, itemId: madeNow.get(same), name, size, pieces, grade, sameAsAbove: true });
+      continue;
+    }
 
     const [clash] = await sql(
       `SELECT i.name FROM stock_items i LEFT JOIN stock_sizes s ON s.id = i.size_id
@@ -356,7 +371,8 @@ async function createItems(body, user, request) {
 
     const byId = (list, id) => named[list].find((x) => x.id === Number(id))?.name;
     const brandName = byId('brands', t.meta?.brandId);
-    const typeName = byId('types', t.type_id);
+    const groupType = byId('types', t.type_id);
+    const typeName = tile ? groupType : itemType(t.name, groupType);
     // Same code (SKU) as a product made earlier: never overwrite it from here (the purchase upsert would).
     const [sameSku] = await sql('SELECT name FROM stock_items WHERE sku = $1', [generateSku({ brandName, typeName, sizeLabel: size, itemName: name, grade })]);
     if (sameSku) return json({ error: `"${sameSku.name}" already has the code "${name}" would get: link "${label}" to it instead.` }, 409);
@@ -379,11 +395,12 @@ async function createItems(body, user, request) {
       `INSERT INTO tally_links (kind, tally_name, target_id, confirmed_by_user_id) VALUES ('item', $1, $2, $3)`,
       [t.name, item.id, user.id]
     );
-    made.push({ tallyName: t.name, itemId: Number(item.id), name, size, pieces, grade });
+    made.push({ tallyName: t.name, itemId: Number(item.id), name, size, pieces, grade, type: typeName });
+    madeNow.set(same, Number(item.id));
   }
   await logAudit({ action: 'tally_create_items', entityType: 'stock_items', entityId: made[0].itemId, userId: user.id, userEmail: user.email,
     changes: { items: made }, details: `${made.length} product${made.length === 1 ? '' : 's'} made from Tally`, request });
-  return json({ ok: true, created: made.length });
+  return json({ ok: true, created: made.filter((m) => !m.sameAsAbove).length, linkedToSame: made.filter((m) => m.sameAsAbove).length });
 }
 
 /** Gives a salesperson a division their Tally sales need: { userId, divisionId }. */
