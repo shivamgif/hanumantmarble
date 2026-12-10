@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Tags } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
+import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
  * Settings → Tally → Names: what Tally's godowns, series and salesman tags are
@@ -22,9 +23,10 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-
 const godownValue = (x) => (!x ? '' : x.role === 'broken' ? 'broken' : x.create ? 'create' : x.targetId ? `${x.role}:${x.targetId}` : '');
 const KINDS = { godown: 'godowns', series: 'series', salesman: 'salesmen' };
 
-export function TallyNames({ ask, send }) {
+export function TallyNames({ ask, send, run }) {
   const [data, setData] = useState(null);
   const [choice, setChoice] = useState({});
+  const [sel, setSel] = useState(new Set()); // 'kind|name' ticked
   const [names, setNames] = useState({});
   const [error, setError] = useState('');
 
@@ -36,6 +38,7 @@ export function TallyNames({ ask, send }) {
         setData(json);
         setChoice({});
         setNames({});
+        setSel(new Set());
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -73,34 +76,62 @@ export function TallyNames({ ask, send }) {
     const [role, id] = v.split(':');
     return { kind, tallyName: row.name, role, targetId: Number(id) };
   };
-  const confirm = (kind, title) => {
-    const rows = pending(kind);
+  const ticked = (kind) => pending(kind).filter((r) => sel.has(keyOf(kind, r)));
+  const tick = (kind, rows, on) => setSel((s0) => {
+    const next = new Set(s0);
+    for (const r of rows) { if (on) next.add(keyOf(kind, r)); else next.delete(keyOf(kind, r)); }
+    return next;
+  });
+  const confirm = (kind, one, many) => {
+    const rows = ticked(kind);
+    const title = rows.length === 1 ? one : many;
     ask(`Confirm ${rows.length} ${title}?`,
       `${rows.slice(0, 12).map((r) => `${spaces(r.name)} → ${describe(kind, r)}`).join('; ')}${rows.length > 12 ? `; and ${rows.length - 12} more` : ''}.`,
-      () => send('PATCH', { action: 'link_names', links: rows.map((r) => payload(kind, r)) }, `${rows.length} linked.`).then((json) => { if (json) load(); }));
+      () => run({ title: `Linking ${plural(rows.length, one, many)}`, finish: (n) => `${plural(n, one, many)} linked.`, after: load,
+        steps: [{ label: 'Linking', rows, size: 500, url: API, body: (b) => ({ action: 'link_names', links: b.map((r) => payload(kind, r)) }) }] }));
   };
-  const pick = (kind, row) => (e) => setChoice((c) => ({ ...c, [keyOf(kind, row)]: e.target.value }));
+  // Picking a different answer ticks the row.
+  const pick = (kind, row) => (e) => { setChoice((c) => ({ ...c, [keyOf(kind, row)]: e.target.value })); tick(kind, [row], true); };
   const status = (kind, row) => {
     const v = valueOf(kind, row);
-    if (row.link && v === linked(kind, row)) return <span className="text-emerald-600">Linked{row.link.by ? ` by ${row.link.by}` : ''} {day(row.link.at)}</span>;
-    if (row.link) return <span className="text-amber-600">Changed: confirm to save</span>;
-    if (!v) return <span className="text-amber-600">Pick one</span>;
-    if (kind === 'salesman' && row.proposal.why === 'name' && v === proposed(kind, row)) return <span className="text-amber-600">Proposed by name only: check</span>;
-    return v === proposed(kind, row) ? 'Proposed' : 'Your choice';
+    if (row.link && v === linked(kind, row)) return <Chip tone="green" title={`${row.link.by || ''} ${day(row.link.at)}`}>Linked</Chip>;
+    if (row.link) return <Chip tone="amber">Changed</Chip>;
+    if (!v) return <Chip tone="amber">Pick one</Chip>;
+    if (kind === 'salesman' && row.proposal.why === 'name' && v === proposed(kind, row)) return <Chip tone="amber">By name only: check</Chip>;
+    return v === proposed(kind, row) ? <Chip tone="blue">Proposed</Chip> : <Chip>Your choice</Chip>;
   };
-  const confirmButton = (kind, one, many) => {
-    const n = pending(kind).length;
-    return n ? <button type="button" className={`mt-2 ${PILL_PRIMARY_BUTTON_CLASS}`} onClick={() => confirm(kind, n === 1 ? one : many)}>Confirm {plural(n, one, many)}</button> : null;
+  // One section: a grid of rows (tick · Tally name · what it is in the app), then the select-all bar.
+  const section = (kind, rows, detail, select, one, many) => {
+    const open = pending(kind);
+    const on = ticked(kind);
+    const cols = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)]';
+    return (
+      <>
+        <div className={LIST_CLASS}>
+          <div className={`${HEAD_CLASS} ${cols}`}><span /><span>In Tally</span><span>In the app</span></div>
+          {rows.map((r) => {
+            const k = keyOf(kind, r);
+            const can = open.includes(r);
+            return (
+              <div key={r.name} className={`${rowClass(sel.has(k) && can)} ${cols}`}>
+                <RowCheck label={`Select ${spaces(r.name)}`} checked={sel.has(k) && can} disabled={!can} onChange={(v) => tick(kind, [r], v)} />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2"><b className="font-medium" title={r.name}>{spaces(r.name)}</b>{status(kind, r)}</div>
+                  <div className={SUBTLE}>{detail(r)}</div>
+                </div>
+                <div className="col-start-2 flex flex-wrap items-center gap-2 md:col-start-auto">{select(r)}</div>
+              </div>
+            );
+          })}
+        </div>
+        {open.length ? (
+          <SelectBar total={open.length} selected={on.length} label="Select all to confirm" onAll={(v) => tick(kind, open, v)}>
+            {on.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={() => confirm(kind, one, many)}>Confirm {plural(on.length, one, many)}</button> : null}
+          </SelectBar>
+        ) : null}
+      </>
+    );
   };
-  const row = (kind, r, detail, select) => (
-    <div key={r.name} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 px-4 py-2 text-sm">
-      <div className="min-w-[12rem]">
-        <b title={r.name}>{spaces(r.name)}</b>
-        <div className={SUBTLE}>{detail} · {status(kind, r)}</div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">{select}</div>
-    </div>
-  );
   const stockPlaces = data.locations.filter((l) => l.type === 'warehouse' || l.type === 'yard');
   const showrooms = data.locations.filter((l) => l.type === 'showroom');
   const notStored = data.purchases.filter((t) => t.kind === 'ignore');
@@ -115,9 +146,9 @@ export function TallyNames({ ask, send }) {
 
       <div className="mt-4 space-y-2">
         <h3 className={SECTION}>Godowns ({data.godowns.length})</h3>
-        {data.godowns.map((r) => row('godown', r, plural(r.lines, 'line', 'lines'), (
+        {data.godowns.length ? section('godown', data.godowns, (r) => plural(r.lines, 'line', 'lines'), (r) => (
           <>
-            <SelectField aria-label={`What ${r.name} is`} value={valueOf('godown', r)} className={`${FORM_INPUT_CLASS} w-72`} onChange={pick('godown', r)}>
+            <SelectField aria-label={`What ${r.name} is`} value={valueOf('godown', r)} className={`${FORM_INPUT_CLASS} min-w-0 flex-1`} onChange={pick('godown', r)}>
               <option value="">Pick…</option>
               {stockPlaces.map((l) => <option key={l.id} value={`stock:${l.id}`}>Godown: {l.name}</option>)}
               {showrooms.map((l) => <option key={l.id} value={`display:${l.id}`}>Display stock at {l.name}</option>)}
@@ -125,25 +156,22 @@ export function TallyNames({ ask, send }) {
               <option value="create">New godown…</option>
             </SelectField>
             {valueOf('godown', r) === 'create' ? (
-              <input aria-label={`Name of the new godown for ${r.name}`} value={createName(r)} placeholder="Godown name" className={`${FORM_INPUT_CLASS} w-48`}
-                onChange={(e) => setNames((n) => ({ ...n, [r.name]: e.target.value }))} />
+              <input aria-label={`Name of the new godown for ${r.name}`} value={createName(r)} placeholder="Godown name" className={`${FORM_INPUT_CLASS} min-w-0 flex-1`}
+                onChange={(e) => { setNames((n) => ({ ...n, [r.name]: e.target.value })); tick('godown', [r], true); }} />
             ) : null}
           </>
-        )))}
-        {!data.godowns.length ? <p className={SUBTLE}>No Tally lines with a godown yet.</p> : null}
-        {confirmButton('godown', 'godown', 'godowns')}
+        ), 'godown', 'godowns') : <p className={SUBTLE}>No Tally lines with a godown yet.</p>}
       </div>
 
       <div className="mt-6 space-y-2">
         <h3 className={SECTION}>Series → branch ({data.series.length})</h3>
         <p className={SUBTLE}>Which branch each sale and credit-note series bills from. The invoice list&apos;s branch filter uses it.</p>
-        {data.series.map((r) => row('series', r, `${r.kind === 'credit_note' ? 'Credit notes' : 'Sales'} · ${plural(r.vouchers, 'voucher', 'vouchers')}`, (
-          <SelectField aria-label={`Branch of ${r.name}`} value={valueOf('series', r)} className={`${FORM_INPUT_CLASS} w-56`} onChange={pick('series', r)}>
+        {data.series.length ? section('series', data.series, (r) => `${r.kind === 'credit_note' ? 'Credit notes' : 'Sales'} · ${plural(r.vouchers, 'voucher', 'vouchers')}`, (r) => (
+          <SelectField aria-label={`Branch of ${r.name}`} value={valueOf('series', r)} className={`${FORM_INPUT_CLASS} min-w-0 flex-1`} onChange={pick('series', r)}>
             <option value="">Pick…</option>
             {data.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </SelectField>
-        )))}
-        {confirmButton('series', 'series', 'series')}
+        ), 'series', 'series') : null}
       </div>
 
       <div className="mt-6 space-y-2">
@@ -151,14 +179,12 @@ export function TallyNames({ ask, send }) {
         <p className={SUBTLE}>
           The salesman tag on Tally invoices, matched by phone. A linked salesperson sees these invoices as theirs.
         </p>
-        {data.salesmen.map((r) => row('salesman', r, `${plural(r.vouchers, 'invoice', 'invoices')}, last ${day(r.last)}`, (
-          <SelectField aria-label={`Salesperson for ${r.name}`} value={valueOf('salesman', r)} className={`${FORM_INPUT_CLASS} w-64`} onChange={pick('salesman', r)}>
+        {data.salesmen.length ? section('salesman', data.salesmen, (r) => `${plural(r.vouchers, 'invoice', 'invoices')}, last ${day(r.last)}`, (r) => (
+          <SelectField aria-label={`Salesperson for ${r.name}`} value={valueOf('salesman', r)} className={`${FORM_INPUT_CLASS} min-w-0 flex-1`} onChange={pick('salesman', r)}>
             <option value="">Pick…</option>
             {data.users.map((u) => <option key={u.id} value={u.id}>{u.name}{u.phone ? ` (${u.phone})` : ''}</option>)}
           </SelectField>
-        )))}
-        {!data.salesmen.length ? <p className={SUBTLE}>No Tally invoices with a salesman tag yet (old invoices get theirs as their items load).</p> : null}
-        {confirmButton('salesman', 'salesperson', 'salespeople')}
+        ), 'salesperson', 'salespeople') : <p className={SUBTLE}>No Tally invoices with a salesman tag yet (old invoices get theirs as their items load).</p>}
       </div>
 
       {notStored.length ? (

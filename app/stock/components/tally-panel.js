@@ -10,6 +10,7 @@ import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
+import { BatchDialog, Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass, useBatchRun } from './tally-batch';
 import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
 /**
@@ -113,6 +114,8 @@ export function TallyPanel() {
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [feedback, setFeedback] = useState({ kind: '', message: '' });
+  const [gone, setGone] = useState(new Set()); // vouchers gone from Tally, ticked
+  const batch = useBatchRun();
 
   const load = useCallback(() => {
     fetch(API, { cache: 'no-store' })
@@ -157,6 +160,9 @@ export function TallyPanel() {
       setBusy(false);
     }
   }
+
+  // Long lists go in batches, with the progress pop-up; the panel reloads when it closes.
+  const run = (opts) => batch.run({ ...opts, after: () => { opts.after?.(); load(); } });
 
   // Every change asks first and says what will happen.
   const ask = (title, description, run, { reason = false, required = false, confirmText = 'Confirm' } = {}) => setDialog({
@@ -348,11 +354,15 @@ export function TallyPanel() {
               {newTypes.length ? (
                 <div className="space-y-2">
                   <h3 className={SECTION}>Series <span className="font-normal text-slate-500">{newTypes.length}</span></h3>
-                  <div className="max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                  <div className={`${LIST_CLASS} max-h-[28rem] overflow-y-auto`}>
+                    <div className={`${HEAD_CLASS} sticky top-0 z-[1] md:grid-cols-[minmax(0,1fr)_14rem]`}><span>Series</span><span>What it is</span></div>
                     {newTypes.map((t) => (
-                      <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-                        <span>{spaces(t.name)} <span className={SUBTLE}>under {t.parent || '—'}</span></span>
-                        <SelectField aria-label={`Meaning of ${t.name}`} value={kindOf(t)} className={`${FORM_INPUT_CLASS} w-56`}
+                      <div key={t.id} className={`${rowClass(false)} md:grid-cols-[minmax(0,1fr)_14rem]`}>
+                        <span className="min-w-0">
+                          <span className="font-medium">{spaces(t.name)}</span>
+                          <span className={`block ${SUBTLE}`}>under {t.parent || '—'}</span>
+                        </span>
+                        <SelectField aria-label={`Meaning of ${t.name}`} value={kindOf(t)} className={FORM_INPUT_CLASS}
                           onChange={(e) => setKinds((k) => ({ ...k, [t.id]: e.target.value }))}>
                           {Object.entries(KIND_LABELS).map(([k, label]) => <option key={k} value={k}>{label}{k === t.proposed_kind ? ' (proposed)' : ''}</option>)}
                         </SelectField>
@@ -378,14 +388,15 @@ export function TallyPanel() {
             <Card title="Needs a decision" n={data.held.length}
               lead="Tally's own figures look wrong or unclear. Fix it in Tally, or decide here."
               how="Fixing the voucher in Tally checks it again by itself. Otherwise accept it as it is (with a reason): the app then uses it with these problems, and holds it again if Tally changes it with a new problem. Or ignore it: it stays stored for the record, but the app never acts on it.">
-              <div className="space-y-2">
+              <div className={LIST_CLASS}>
+                <div className={`${HEAD_CLASS} md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_auto]`}><span>Voucher</span><span>What looks wrong</span><span /></div>
                 {data.held.map((v) => (
-                  <div key={v.id} className={ROW}>
-                    <div className="text-sm"><Voucher v={v} /></div>
-                    <ul className="mt-1 list-disc pl-4 text-xs text-slate-600 dark:text-slate-300">
+                  <div key={v.id} className={`${rowClass(false)} md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_auto]`}>
+                    <div className="min-w-0 text-sm"><Voucher v={v} /></div>
+                    <ul className="list-disc pl-4 text-xs text-slate-600 dark:text-slate-300">
                       {v.problems.map((p, i) => <li key={i}>{p.message}</li>)}
                     </ul>
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2 md:justify-end">
                       <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
                         onClick={() => ask(`Accept ${spaces(v.voucher_type)} ${v.voucher_number} as it is?`,
                           'The app will use it with the problems above. If Tally changes it later with a new problem, it is held again.',
@@ -408,11 +419,13 @@ export function TallyPanel() {
           {data.missing.length ? (
             <Card title="Gone from Tally" n={data.missing.length}
               lead="The script no longer finds these in Tally. Check Tally: confirm a deletion, or keep it.">
-              <div className="space-y-2">
+              <div className={LIST_CLASS}>
                 {data.missing.map((v) => (
-                  <div key={v.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2`}>
-                    <div className="text-sm"><Voucher v={v} /> <span className={SUBTLE}>missing since {when(v.missing_since)}</span></div>
-                    <div className="flex gap-2">
+                  <div key={v.id} className={`${rowClass(gone.has(v.id))} grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_auto]`}>
+                    <RowCheck label={`Select ${spaces(v.voucher_type)} ${v.voucher_number}`} checked={gone.has(v.id)}
+                      onChange={(on) => setGone((g) => { const next = new Set(g); if (on) next.add(v.id); else next.delete(v.id); return next; })} />
+                    <div className="min-w-0 text-sm"><Voucher v={v} /> <span className={`block ${SUBTLE}`}>missing since {when(v.missing_since)}</span></div>
+                    <div className="col-span-2 flex gap-2 md:col-span-1">
                       <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
                         onClick={() => ask(`Confirm ${spaces(v.voucher_type)} ${v.voucher_number} was deleted in Tally?`,
                           'It is kept for the record and marked deleted.',
@@ -429,14 +442,29 @@ export function TallyPanel() {
                   </div>
                 ))}
               </div>
+              <SelectBar total={data.missing.length} selected={data.missing.filter((v) => gone.has(v.id)).length}
+                onAll={(on) => setGone(on ? new Set(data.missing.map((v) => v.id)) : new Set())}>
+                {[['confirm_deleted', 'Deleted in Tally', 'marked deleted', 'Each is kept for the record and marked deleted.'],
+                  ['keep', 'Still in Tally', 'kept', 'The flags are cleared. Any the next check still cannot find come back here.']].map(([action, label, done, what]) => {
+                  const rows = data.missing.filter((v) => gone.has(v.id));
+                  return rows.length ? (
+                    <button key={action} type="button" className={PILL_BUTTON_CLASS}
+                      onClick={() => ask(`${label}: ${rows.length} vouchers?`, `${rows.slice(0, 8).map((v) => `${spaces(v.voucher_type)} ${v.voucher_number}`).join(', ')}${rows.length > 8 ? ` and ${rows.length - 8} more` : ''}. ${what}`,
+                        () => run({ title: `${label}: ${rows.length} vouchers`, finish: (k) => `${k} ${done}.`, after: () => setGone(new Set()),
+                          steps: [{ label: 'Saving', rows, size: 1, url: API, body: ([v]) => ({ action, id: v.id }) }] }))}>
+                      {label} ({rows.length})
+                    </button>
+                  ) : null;
+                })}
+              </SelectBar>
             </Card>
           ) : null}
         </>
       ) : null}
 
-      {current === 'names' ? <TallyNames ask={ask} send={send} /> : null}
+      {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 
-      {current === 'products' ? <TallyProducts ask={ask} send={send} /> : null}
+      {current === 'products' ? <TallyProducts ask={ask} send={send} run={run} /> : null}
 
       {current === 'links' ? (
         <Card icon={Link2} title="Dispatch links" n={data.notLinked.dispatches}
@@ -446,11 +474,15 @@ export function TallyPanel() {
             <RefreshCw className={`h-3.5 w-3.5 ${busy && !links ? 'animate-spin' : ''}`} /> {links ? 'Find again' : 'Finding…'}
           </button>
           {links ? <LinkLists links={links} picked={picked} setPicked={setPicked} busy={busy} ask={ask}
-            link={(pairs, success) => send('PATCH', { action: 'link_dispatches', links: pairs }, success).then((json) => { if (json) loadLinks(); })} /> : null}
+            link={(pairs, success) => (pairs.length === 1
+              ? send('PATCH', { action: 'link_dispatches', links: pairs }, success).then((json) => { if (json) loadLinks(); })
+              : run({ title: `Linking ${pairs.length} dispatches`, finish: (k) => `${k} dispatches linked.`, after: loadLinks,
+                steps: [{ label: 'Linking', rows: pairs, size: 500, url: API, body: (b) => ({ action: 'link_dispatches', links: b }) }] }))} /> : null}
         </Card>
       ) : null}
 
       <ReasonDialog request={dialog} onClose={() => setDialog(null)} />
+      <BatchDialog job={batch.job} onClose={batch.close} onStop={batch.stop} />
     </div>
   );
 }
@@ -458,6 +490,7 @@ export function TallyPanel() {
 const SAMPLE = 100;
 
 function LinkLists({ links, picked, setPicked, busy, ask, link }) {
+  const [ticked, setTicked] = useState(new Set()); // "customer looks different" rows, ticked
   const agree = links.exact.filter((m) => m.nameAgrees);
   const differ = links.exact.filter((m) => !m.nameAgrees);
   const d = (x) => `${x.number || `#${x.id}`} (Tally no. ${x.tallyNumber}, ${day(x.date)}${x.customer ? `, ${x.customer}` : ''})`;
@@ -466,75 +499,98 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
     prefix: 'Branch prefix left off or different (BHM/, AHM/)',
     late: 'Loaded 8–31 days after the invoice',
   };
-  const pickList = (title, note, rows) => (rows.length ? (
-    <div>
-      <h3 className={SECTION}>{title}</h3>
-      {note ? <p className={SUBTLE}>{note}</p> : null}
-      <div className="mt-2 space-y-2">
-        {rows.map((m) => (
-          <div key={m.dispatch.id} className={`${ROW} text-xs`}>
-            <div>{d(m.dispatch)}</div>
-            {m.why ? <div className={SUBTLE}>{WHY[m.why]}</div> : null}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <SelectField aria-label="Tally sale" value={picked[m.dispatch.id] || ''} className={`${FORM_INPUT_CLASS} max-w-xl`}
+  const PAIR = 'md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]';
+  const head = (cols, a, b) => <div className={`${HEAD_CLASS} sticky top-0 z-[1] ${cols}`}>{a}{b}</div>;
+  const list = (pairs) => `${pairs.slice(0, 8).map((p) => p.text).join('; ')}${pairs.length > 8 ? `; and ${pairs.length - 8} more` : ''}.`;
+  const confirmPairs = (pairs) => ask(`Link ${pairs.length === 1 ? 'this dispatch' : `${pairs.length} dispatches`}?`, list(pairs),
+    () => link(pairs.map(({ dispatchId, voucherId }) => ({ dispatchId, voucherId })), pairs.length === 1 ? 'Linked.' : `${pairs.length} dispatches linked.`));
+
+  const pickList = (title, note, rows) => {
+    if (!rows.length) return null;
+    const chosen = rows.filter((m) => picked[m.dispatch.id]).map((m) => {
+      const x = m.vouchers.find((o) => String(o.id) === String(picked[m.dispatch.id]));
+      return { dispatchId: m.dispatch.id, voucherId: x.id, text: `${d(m.dispatch)} → ${v(x)}` };
+    });
+    return (
+      <div>
+        <h3 className={SECTION}>{title}</h3>
+        {note ? <p className={SUBTLE}>{note}</p> : null}
+        <div className={`mt-2 max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>
+          {head(`${PAIR}`, <span>Dispatch</span>, <span>Tally sale</span>)}
+          {rows.map((m) => (
+            <div key={m.dispatch.id} className={`${rowClass(Boolean(picked[m.dispatch.id]))} ${PAIR}`}>
+              <div className="min-w-0 text-xs">
+                <div className="font-medium text-slate-800 dark:text-slate-100">{d(m.dispatch)}</div>
+                {m.why ? <Chip tone="amber">{WHY[m.why]}</Chip> : null}
+              </div>
+              <SelectField aria-label="Tally sale" value={picked[m.dispatch.id] || ''} className={FORM_INPUT_CLASS}
                 onChange={(e) => setPicked((p) => ({ ...p, [m.dispatch.id]: e.target.value }))}>
                 <option value="">Pick the Tally sale…</option>
                 {m.vouchers.map((x) => <option key={x.id} value={x.id}>{v(x)}</option>)}
               </SelectField>
-              <button type="button" disabled={busy || !picked[m.dispatch.id]} className={PILL_BUTTON_CLASS}
-                onClick={() => {
-                  const x = m.vouchers.find((o) => String(o.id) === String(picked[m.dispatch.id]));
-                  ask('Link this dispatch?', `${d(m.dispatch)} → ${v(x)}`,
-                    () => link([{ dispatchId: m.dispatch.id, voucherId: x.id }], 'Linked.'));
-                }}>
-                Link
-              </button>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
+        {chosen.length ? (
+          <SelectBar total={chosen.length} selected={chosen.length} label="Picked" onAll={(on) => { if (!on) setPicked((p) => Object.fromEntries(Object.entries(p).filter(([id]) => !rows.some((m) => String(m.dispatch.id) === id)))); }}>
+            <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS} onClick={() => confirmPairs(chosen)}>Link {chosen.length} picked</button>
+          </SelectBar>
+        ) : null}
       </div>
-    </div>
-  ) : null);
+    );
+  };
+
+  const differTicked = differ.filter((m) => ticked.has(m.dispatch.id));
   return (
-    <div className="mt-4 space-y-4">
+    <div className="mt-4 space-y-6">
       <div>
         <h3 className={SECTION}>One match each ({links.exact.length})</h3>
         <p className={SUBTLE}>Same series and number, invoice within 7 days of the dispatch.</p>
         {agree.length ? (
           <>
-            <h4 className="mt-3 text-xs font-semibold">Customer agrees ({agree.length})</h4>
-            <div className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-border/40">
+            <h4 className="mt-3 flex items-center gap-2 text-xs font-semibold"><Chip tone="green">Customer agrees</Chip> {count(agree.length)}</h4>
+            <div className={`mt-2 max-h-80 overflow-y-auto ${LIST_CLASS}`}>
+              {head(PAIR, <span>Dispatch</span>, <span>Tally sale</span>)}
               {agree.slice(0, SAMPLE).map((m) => (
-                <div key={m.dispatch.id} className="border-b border-border/30 px-4 py-2 text-xs last:border-0">
-                  {d(m.dispatch)} → <b>{v(m.voucher)}</b>
+                <div key={m.dispatch.id} className={`${rowClass(false)} ${PAIR} text-xs`}>
+                  <span className="min-w-0">{d(m.dispatch)}</span>
+                  <b className="min-w-0 font-medium">{v(m.voucher)}</b>
                 </div>
               ))}
             </div>
-            {agree.length > SAMPLE ? <p className={SUBTLE}>The first {SAMPLE} of {agree.length}, to look over.</p> : null}
+            {agree.length > SAMPLE ? <p className={`mt-1 ${SUBTLE}`}>The first {SAMPLE} of {count(agree.length)}, to look over.</p> : null}
             <button type="button" disabled={busy} className={`mt-2 ${PILL_PRIMARY_BUTTON_CLASS}`}
               onClick={() => ask(`Link all ${agree.length} dispatches?`,
                 `Each is linked to the Tally sale with the same number, dated within 7 days, whose party matches the dispatch's customer.`,
                 () => link(agree.map((m) => ({ dispatchId: m.dispatch.id, voucherId: m.voucher.id })), `${agree.length} dispatches linked.`))}>
-              Link all {agree.length}
+              Link all {count(agree.length)}
             </button>
           </>
         ) : null}
         {differ.length ? (
           <>
-            <h4 className="mt-4 text-xs font-semibold">Customer looks different: please check ({differ.length})</h4>
-            <p className={SUBTLE}>The number fits, but the app customer and the Tally party don't look alike. Link only if it is the same buyer.</p>
-            <div className="mt-1 max-h-96 overflow-y-auto rounded-lg border border-border/40">
+            <h4 className="mt-6 flex items-center gap-2 text-xs font-semibold"><Chip tone="amber">Customer looks different</Chip> {count(differ.length)}</h4>
+            <p className={SUBTLE}>The number fits, but the app customer and the Tally party don&apos;t look alike. Tick only the ones that are the same buyer.</p>
+            <div className={`mt-2 max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>
+              {head(`md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)]`, <><span /><span>Dispatch</span></>, <span>Tally sale</span>)}
               {differ.map((m) => (
-                <div key={m.dispatch.id} className="flex items-center justify-between gap-2 border-b border-border/30 px-4 py-2 text-xs last:border-0">
-                  <span>{d(m.dispatch)} → <b>{v(m.voucher)}</b></span>
-                  <button type="button" disabled={busy} className={PILL_BUTTON_CLASS}
-                    onClick={() => ask('Link this dispatch?', `${d(m.dispatch)} → ${v(m.voucher)}`,
-                      () => link([{ dispatchId: m.dispatch.id, voucherId: m.voucher.id }], 'Linked.'))}>
-                    Link
-                  </button>
-                </div>
+                <label key={m.dispatch.id} className={`${rowClass(ticked.has(m.dispatch.id))} cursor-pointer grid-cols-[auto_minmax(0,1fr)] text-xs md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)]`}>
+                  <RowCheck label={`Select dispatch ${m.dispatch.number || m.dispatch.id}`} checked={ticked.has(m.dispatch.id)}
+                    onChange={(on) => setTicked((t) => { const next = new Set(t); if (on) next.add(m.dispatch.id); else next.delete(m.dispatch.id); return next; })} />
+                  <span className="min-w-0">{d(m.dispatch)}</span>
+                  <b className="col-start-2 min-w-0 font-medium md:col-start-auto">{v(m.voucher)}</b>
+                </label>
               ))}
             </div>
+            <SelectBar total={differ.length} selected={differTicked.length}
+              onAll={(on) => setTicked(on ? new Set(differ.map((m) => m.dispatch.id)) : new Set())}>
+              {differTicked.length ? (
+                <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}
+                  onClick={() => confirmPairs(differTicked.map((m) => ({ dispatchId: m.dispatch.id, voucherId: m.voucher.id, text: `${d(m.dispatch)} → ${v(m.voucher)}` })))}>
+                  Link {differTicked.length}
+                </button>
+              ) : null}
+            </SelectBar>
           </>
         ) : null}
         {!links.exact.length ? <p className={SUBTLE}>None.</p> : null}
@@ -546,11 +602,11 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
         links.suggest)}
 
       <div>
-        <h3 className={SECTION}>No Tally sale found ({links.noneCount})</h3>
+        <h3 className={SECTION}>No Tally sale found ({count(links.noneCount)})</h3>
         <p className={SUBTLE}>Usually a typing slip in the Tally number, or a sale not in the Tally books loaded so far. Listed only.</p>
         {links.none.length ? (
-          <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-border/40">
-            {links.none.map((x) => <div key={x.id} className="border-b border-border/30 px-4 py-2 text-xs last:border-0">{d(x)}</div>)}
+          <div className={`mt-2 max-h-64 overflow-y-auto ${LIST_CLASS}`}>
+            {links.none.map((x) => <div key={x.id} className={`${rowClass(false)} text-xs`}>{d(x)}</div>)}
           </div>
         ) : null}
       </div>
