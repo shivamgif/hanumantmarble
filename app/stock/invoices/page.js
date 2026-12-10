@@ -4,10 +4,10 @@ import { ListSkeleton } from '@/components/ui/skeleton';
 import { TabTrack } from '../components/tab-track';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useContext, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { Ban, Check, Clock, Copy, Download, ExternalLink, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
+import { Ban, Check, Clock, Copy, Download, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
@@ -16,6 +16,9 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
+import { invoiceTemplate } from '@/lib/whatsapp.mjs';
+import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
+import { PhoneLinks } from '../components/invoice-whatsapp';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SelectField } from '@/components/ui/select';
@@ -165,39 +168,57 @@ async function loadInvoiceBranches() {
 }
 
 const TAG = 'rounded-lg px-2 py-1 text-xs font-medium';
+// One grid for the header and every row: a table on wide screens; on a phone,
+// customer | amount, products | quantity, status | actions.
+const GRID = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_7rem_8.5rem_minmax(0,1fr)_10rem] md:items-center';
+const stop = (event) => event.stopPropagation();
 
-/** An invoice billed in Tally, as a row of the one list. Read-only: it opens the invoice page. */
-function TallyRow({ invoice, checkboxSpace, t }) {
-  const tag = invoice.deleted ? [STATUS_TONE.cancelled, t('deletedInTally')]
-    : invoice.kind === 'credit_note' ? [STATUS_TONE.part_sent, t('creditNote')]
-      : invoice.dispatches ? [STATUS_TONE.dispatched, invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
-        : null;
+/** The number a row is known by: the invoice number, else the proforma's, else the estimate's. */
+const rowNumber = (invoice, t) => invoice.invoice_number || invoice.proforma_number || `${t('estimate')} #${invoice.id}`;
+
+/** Where a row's number sends the invoice on WhatsApp; null when it cannot go (the number then opens a chat). */
+function sendApi(invoice, role) {
+  if (role === 'read_only_admin') return null;
+  if (invoice.source === 'tally') {
+    return invoice.kind === 'sale' && invoice.lines_loaded && !invoice.held && !invoice.deleted ? `/api/stock/tally-invoices/${invoice.id}/whatsapp` : null;
+  }
+  return invoiceTemplate(invoice, '') ? `/api/stock/sales-invoices/${invoice.id}/whatsapp` : null;
+}
+
+/** A row's status and the other numbers it goes by. */
+function InvoiceTags({ invoice, t }) {
+  if (invoice.source === 'tally') {
+    const tag = invoice.deleted ? [STATUS_TONE.cancelled, t('deletedInTally')]
+      : invoice.kind === 'credit_note' ? [STATUS_TONE.part_sent, t('creditNote')]
+        : invoice.dispatches ? [STATUS_TONE.dispatched, invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
+          : [STATUS_TONE.approved, t('notDispatched')];
+    return (
+      <>
+        <span className={`${TAG} ${tag[0]}`}>{tag[1]}</span>
+        {invoice.held ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('heldInTally')}</span> : null}
+        {invoice.customerDiffers ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('customerDiffers')}</span> : null}
+        {invoice.app_ref ? <span className="text-xs text-slate-500">{t('appRef')} {invoice.app_ref}</span> : null}
+      </>
+    );
+  }
+  const status = invoiceStatus(invoice);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4">
-      {checkboxSpace ? <Checkbox aria-hidden="true" tabIndex={-1} disabled className="invisible" /> : null}
-      <div className="min-w-[12rem] flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-slate-900 dark:text-slate-100">{invoice.invoice_number}</span>
-          {tag ? <span className={`${TAG} ${tag[0]}`}>{tag[1]}</span> : null}
-          {invoice.held ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('heldInTally')}</span> : null}
-          {invoice.customerDiffers ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('customerDiffers')}</span> : null}
-          {invoice.app_ref ? <span className="text-xs text-slate-500">{t('appRef')} {invoice.app_ref}</span> : null}
-        </div>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-          {invoice.customer_id ? <Link href={`/stock/customers/${invoice.customer_id}`} className="hover:underline">{invoice.bill_to_name}</Link> : invoice.bill_to_name}
-          {invoice.locality ? <span className="text-slate-500"> · {invoice.locality}</span> : null}
-        </p>
-        <p className="text-xs text-slate-500">
-          {[invoice.location_name, invoice.salesperson_name].filter(Boolean).join(' · ') || '—'} · {formatDateTime(invoice.invoice_date_text)}
-        </p>
-      </div>
-      <span className="text-sm font-semibold tabular-nums">{formatRupees(invoice.grand_total)}</span>
-      <div className="flex flex-wrap items-center gap-2">
-        <Link href={`/stock/invoices/tally/${invoice.id}`} className={PILL_BUTTON_CLASS}>
-          <ExternalLink className="h-3.5 w-3.5" /> {t('open')}
-        </Link>
-      </div>
-    </li>
+    <>
+      <span className={`${TAG} ${STATUS_TONE[status]}`}>{t(status)}</span>
+      {invoice.proforma_number && !invoice.invoice_number ? (
+        <span className={`${TAG} bg-muted text-sky-700 dark:text-sky-400`}>
+          {t('proforma')}{invoice.proforma_rev ? ` · ${t('rev')} ${invoice.proforma_rev}` : ''} · {t('validUntil')} {invoice.proforma_valid_until_text?.split('-').reverse().join('-')}
+        </span>
+      ) : null}
+      {invoice.proforma_number && invoice.invoice_number ? <span className="text-xs text-slate-500">{invoice.proforma_number}</span> : null}
+      {invoice.status === 'approved' && invoice.einvoice_status === 'pending' ? (
+        <span className={`${TAG} bg-muted text-rose-700 dark:text-rose-400`}>{t('irnPending')}</span>
+      ) : null}
+      {invoice.dispatch_invoice_number && invoice.dispatch_invoice_number !== invoice.invoice_number ? (
+        <span className="text-xs text-slate-500">Tally {invoice.dispatch_invoice_number}</span>
+      ) : null}
+      {invoice.dispatch_number ? <span className="text-xs text-slate-500">{invoice.dispatch_number}</span> : null}
+    </>
   );
 }
 
@@ -813,142 +834,181 @@ export default function InvoicesPage() {
               ) : null}
             </div>
           ) : null}
-          <ul className="divide-y divide-border">
-            {invoices.map((invoice) => {
-              if (invoice.source === 'tally') return <TallyRow key={`tally-${invoice.id}`} invoice={invoice} checkboxSpace={approvable.length > 0} t={t} />;
-              const status = invoiceStatus(invoice);
-              const busy = busyId === invoice.id;
-              return (
-                <li key={`app-${invoice.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4">
-                  {approvable.length ? (
-                    <Checkbox
-                      aria-label={t('select')}
-                      checked={selected.has(invoice.id)}
-                      onChange={() => toggleSelected(invoice.id)}
-                      disabled={bulkRunning || !canApproveInvoice(invoice)}
-                      className={canApproveInvoice(invoice) ? undefined : 'invisible'}
-                    />
-                  ) : null}
-                  <div className="min-w-[12rem] flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
-                        {invoice.invoice_number || invoice.proforma_number || `${t('estimate')} #${invoice.id}`}
-                      </span>
-                      <span className={`rounded-lg px-2 py-1 text-xs font-medium ${STATUS_TONE[status]}`}>{t(status)}</span>
-                      {invoice.proforma_number && !invoice.invoice_number ? (
-                        <span className="rounded-lg bg-muted px-2 py-1 text-xs font-medium text-sky-700 dark:text-sky-400">
-                          {t('proforma')}{invoice.proforma_rev ? ` · ${t('rev')} ${invoice.proforma_rev}` : ''} · {t('validUntil')} {invoice.proforma_valid_until_text?.split('-').reverse().join('-')}
-                        </span>
-                      ) : null}
-                      {invoice.proforma_number && invoice.invoice_number ? <span className="text-xs text-slate-500">{invoice.proforma_number}</span> : null}
-                      {invoice.status === 'approved' && invoice.einvoice_status === 'pending' ? (
-                        <span className="rounded-lg bg-muted px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-400">{t('irnPending')}</span>
-                      ) : null}
-                      {invoice.dispatch_invoice_number && invoice.dispatch_invoice_number !== invoice.invoice_number ? (
-                        <span className="text-xs text-slate-500">Tally {invoice.dispatch_invoice_number}</span>
-                      ) : null}
-                      {invoice.dispatch_number ? <span className="text-xs text-slate-500">{invoice.dispatch_number}</span> : null}
-                    </div>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                      {invoice.customer_id ? <Link href={`/stock/customers/${invoice.customer_id}`} className="hover:underline">{invoice.bill_to_name}</Link> : invoice.bill_to_name}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {invoice.location_name} · {invoice.salesperson_name || '—'}
-                      {invoice.referred_by_name ? ` · ${t('ref')}: ${invoice.referred_by_name}` : ''} · {formatDateTime(invoice.created_at)}
-                    </p>
-                  </div>
-                  <span className="text-sm font-semibold tabular-nums">{formatRupees(invoice.grand_total)}</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/stock/invoices/${invoice.id}`} className={PILL_BUTTON_CLASS}>
-                      <ExternalLink className="h-3.5 w-3.5" /> {t('open')}
-                    </Link>
-                    {/* One primary action on the row; the rest live in the ⋯ menu. */}
-                    {canApproveInvoice(invoice) ? (
-                      <button
-                        type="button"
-                        disabled={busy || bulkRunning}
-                        onClick={() => setReasonDialog({
-                          title: t('approve'),
-                          description: t('approveConfirm', { customer: invoice.bill_to_name, total: formatRupees(invoice.grand_total) }),
-                          inputType: 'none',
-                          confirmText: t('approve'),
-                          onSubmit: () => act(invoice, 'approve'),
-                        })}
-                        className={PILL_PRIMARY_BUTTON_CLASS}
-                      >
-                        <Check className="h-3.5 w-3.5" /> {t('approve')}
-                      </button>
-                    ) : canEdit(invoice) ? (
-                      <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={PILL_BUTTON_CLASS}>
-                        <Pencil className="h-3.5 w-3.5" /> {isApprover ? t('review') : t('edit')}
-                      </button>
-                    ) : null}
-                    <RowMenu
-                      busy={busy}
-                      label={t('moreActions')}
-                      items={[
-                        canApproveInvoice(invoice) && canEdit(invoice) && {
-                          icon: Pencil, label: t('review'), onSelect: () => openEstimateForm(invoice),
-                        },
-                        canRaise && { icon: Copy, label: t('copyEstimate'), onSelect: () => openEstimateForm(invoice, { copy: true }) },
-                        isApprover && invoice.status === 'pending' && !invoice.dispatch_id && {
-                          icon: FileBadge,
-                          label: invoice.proforma_number ? t('extendProforma') : t('issueProforma'),
-                          onSelect: () => issueProforma(invoice),
-                        },
-                        isApprover && invoice.status === 'approved' && !invoice.fully_sent && {
-                          icon: PackageCheck,
-                          label: t('closeDelivery'),
-                          onSelect: () => setReasonDialog({
-                            title: `${t('closeDelivery')} · ${invoice.invoice_number}`, description: t('closeDeliveryDesc'), inputType: 'none',
-                            confirmText: t('closeDelivery'), dismissText: t('goBack'), onSubmit: () => act(invoice, 'close_delivery'),
-                          }),
-                        },
-                        isApprover && invoice.delivery_closed_at && { icon: RotateCcw, label: t('reopenDelivery'), onSelect: () => act(invoice, 'reopen_delivery') },
-                        isApprover && invoice.status === 'approved' && {
-                          icon: FileMinus, label: t('creditNote'), onSelect: () => setCreditNoteRequest({ invoiceId: invoice.id }),
-                        },
-                        isApprover && invoice.status === 'approved' && {
-                          icon: FilePlus, label: t('debitNote'), onSelect: () => setCreditNoteRequest({ invoiceId: invoice.id, kind: 'debit' }),
-                        },
-                        // Own estimates wait for another approver (server enforces it too).
-                        canApproveInvoice(invoice) && {
-                          icon: X,
-                          label: deletable(invoice) ? t('rejectAndDelete') : t('reject'),
-                          danger: true,
-                          onSelect: () => setReasonDialog({
-                            title: deletable(invoice) ? t('rejectAndDelete') : t('reject'),
-                            description: `${invoice.bill_to_name} · ${formatRupees(invoice.grand_total)}${deletable(invoice) ? ` · ${t('deleteEstimateConfirm')}` : ''}`,
-                            placeholder: t('rejectReason'),
-                            required: true,
-                            confirmText: deletable(invoice) ? t('rejectAndDelete') : t('reject'),
-                            dismissText: t('goBack'),
-                            tone: 'rose',
-                            onSubmit: (reason) => act(invoice, 'reject', { reason }),
-                          }),
-                        },
-                        canCancel(invoice) && {
-                          icon: Ban,
-                          label: deletable(invoice) ? t('deleteEstimate') : t('cancelInvoice'),
-                          danger: true,
-                          onSelect: () => setReasonDialog({
-                            title: deletable(invoice) ? t('deleteEstimate') : t('cancelInvoice'),
-                            description: deletable(invoice)
-                              ? `${t('estimate')} #${invoice.id} · ${invoice.bill_to_name} · ${t('deleteEstimateConfirm')}`
-                              : `${invoice.invoice_number || invoice.proforma_number || `${t('estimate')} #${invoice.id}`} · ${t('cancelConfirm')}`,
-                            inputType: 'none',
-                            confirmText: deletable(invoice) ? t('deleteEstimate') : t('cancelInvoice'),
-                            dismissText: t('goBack'),
-                            tone: 'rose',
-                            onSubmit: () => act(invoice, 'cancel'),
-                          }),
-                        },
-                      ]}
-                    />
-                  </div>
-                </li>
-              );
-            })}
+          {invoices.length ? <div className={`${GRID} hidden border-b border-border bg-muted px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 md:grid`}>
+            <span>{td('customer')}</span>
+            <span>{td('products')}</span>
+            <span className="text-right">{td('quantities')}</span>
+            <span className="text-right">{t('amount')}</span>
+            <span>{td('status')}</span>
+            <span />
+          </div> : null}
+          <ul>
+            {groupRowsByDay(invoices, (row) => row.invoice_date_text || row.created_at, {
+              today: td('today'), yesterday: td('yesterday'), locale: language === 'hi' ? 'hi-IN' : 'en-IN',
+            }).map((group) => (
+              <Fragment key={group.key}>
+                <li className="border-b border-border bg-muted/60 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</li>
+                {group.rows.map((invoice) => {
+                  const tally = invoice.source === 'tally';
+                  const href = tally ? `/stock/invoices/tally/${invoice.id}` : `/stock/invoices/${invoice.id}`;
+                  const number = rowNumber(invoice, t);
+                  const busy = !tally && busyId === invoice.id;
+                  // The whole row opens the invoice; ⌘/Ctrl-click in a new tab, like a link.
+                  const open = (event) => (event.metaKey || event.ctrlKey ? window.open(href, '_blank') : router.push(href));
+                  return (
+                    <li
+                      key={`${invoice.source}-${invoice.id}`}
+                      role="link"
+                      tabIndex={0}
+                      onClick={open}
+                      onKeyDown={(event) => { if (event.key === 'Enter') open(event); }}
+                      className={`group/row ${GRID} cursor-pointer border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-border/60 focus-visible:bg-muted focus-visible:outline-none`}
+                    >
+                      <div className="order-1 min-w-0 md:order-none">
+                        <div className="flex min-w-0 items-center gap-2">
+                          {approvable.length ? (
+                            <span onClick={stop} onKeyDown={stop} className="flex">
+                              <Checkbox
+                                aria-label={t('select')}
+                                checked={!tally && selected.has(invoice.id)}
+                                onChange={() => toggleSelected(invoice.id)}
+                                disabled={tally || bulkRunning || !canApproveInvoice(invoice)}
+                                className={!tally && canApproveInvoice(invoice) ? undefined : 'invisible'}
+                              />
+                            </span>
+                          ) : null}
+                          <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                            {invoice.customer_id
+                              ? <Link href={`/stock/customers/${invoice.customer_id}`} onClick={stop} className="hover:underline">{invoice.bill_to_name}</Link>
+                              : invoice.bill_to_name}
+                            {invoice.locality ? <span className="font-normal text-slate-500"> · {invoice.locality}</span> : null}
+                          </p>
+                        </div>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
+                          {invoice.phone ? (
+                            <>
+                              <PhoneLinks phone={invoice.phone} api={sendApi(invoice, accessRole)} label={number} />
+                              <span aria-hidden="true">·</span>
+                            </>
+                          ) : null}
+                          <span className="font-medium text-brand-primary underline-offset-2 group-hover/row:underline">{number}</span>
+                          {tally ? null : <><span aria-hidden="true">·</span><span className="tabular-nums">{formatTime(invoice.created_at, language === 'hi' ? 'hi-IN' : 'en-IN')}</span></>}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {[invoice.location_name, invoice.salesperson_name, invoice.referred_by_name ? `${t('ref')}: ${invoice.referred_by_name}` : ''].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                      <p className="order-3 min-w-0 truncate text-sm text-slate-700 dark:text-slate-300 md:order-none" title={invoice.products || undefined}>
+                        {invoice.products || (tally && !invoice.lines_loaded ? <span className="text-xs text-slate-500">{t('itemsComing')}</span> : '—')}
+                      </p>
+                      <div className="order-4 text-right text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100 md:order-none">
+                        {invoice.quantities?.length ? invoice.quantities.map(({ unit, qty }) => (
+                          <div key={unit}>{qty.toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-[11px] font-normal text-slate-500">{unit}</span></div>
+                        )) : <span className="text-slate-400">—</span>}
+                      </div>
+                      <div className="order-2 text-right md:order-none">
+                        <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatRupees(invoice.grand_total)}</p>
+                        {Number(invoice.taxable_total) ? (
+                          <p className="text-[11px] tabular-nums text-slate-500">{formatRupees(invoice.taxable_total)} {t('exclGst')}</p>
+                        ) : null}
+                      </div>
+                      <div className="order-5 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
+                        <InvoiceTags invoice={invoice} t={t} />
+                      </div>
+                      <div className="order-6 flex items-center justify-end gap-2 md:order-none" onClick={stop} onKeyDown={stop}>
+                        {tally ? null : (
+                          <>
+                            {/* One primary action on the row; the rest live in the ⋯ menu. */}
+                            {canApproveInvoice(invoice) ? (
+                              <button
+                                type="button"
+                                disabled={busy || bulkRunning}
+                                onClick={() => setReasonDialog({
+                                  title: t('approve'),
+                                  description: t('approveConfirm', { customer: invoice.bill_to_name, total: formatRupees(invoice.grand_total) }),
+                                  inputType: 'none',
+                                  confirmText: t('approve'),
+                                  onSubmit: () => act(invoice, 'approve'),
+                                })}
+                                className={PILL_PRIMARY_BUTTON_CLASS}
+                              >
+                                <Check className="h-3.5 w-3.5" /> {t('approve')}
+                              </button>
+                            ) : canEdit(invoice) ? (
+                              <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={PILL_BUTTON_CLASS}>
+                                <Pencil className="h-3.5 w-3.5" /> {isApprover ? t('review') : t('edit')}
+                              </button>
+                            ) : null}
+                            <RowMenu
+                              busy={busy}
+                              label={t('moreActions')}
+                              items={[
+                                canApproveInvoice(invoice) && canEdit(invoice) && {
+                                  icon: Pencil, label: t('review'), onSelect: () => openEstimateForm(invoice),
+                                },
+                                canRaise && { icon: Copy, label: t('copyEstimate'), onSelect: () => openEstimateForm(invoice, { copy: true }) },
+                                isApprover && invoice.status === 'pending' && !invoice.dispatch_id && {
+                                  icon: FileBadge,
+                                  label: invoice.proforma_number ? t('extendProforma') : t('issueProforma'),
+                                  onSelect: () => issueProforma(invoice),
+                                },
+                                isApprover && invoice.status === 'approved' && !invoice.fully_sent && {
+                                  icon: PackageCheck,
+                                  label: t('closeDelivery'),
+                                  onSelect: () => setReasonDialog({
+                                    title: `${t('closeDelivery')} · ${invoice.invoice_number}`, description: t('closeDeliveryDesc'), inputType: 'none',
+                                    confirmText: t('closeDelivery'), dismissText: t('goBack'), onSubmit: () => act(invoice, 'close_delivery'),
+                                  }),
+                                },
+                                isApprover && invoice.delivery_closed_at && { icon: RotateCcw, label: t('reopenDelivery'), onSelect: () => act(invoice, 'reopen_delivery') },
+                                isApprover && invoice.status === 'approved' && {
+                                  icon: FileMinus, label: t('creditNote'), onSelect: () => setCreditNoteRequest({ invoiceId: invoice.id }),
+                                },
+                                isApprover && invoice.status === 'approved' && {
+                                  icon: FilePlus, label: t('debitNote'), onSelect: () => setCreditNoteRequest({ invoiceId: invoice.id, kind: 'debit' }),
+                                },
+                                // Own estimates wait for another approver (server enforces it too).
+                                canApproveInvoice(invoice) && {
+                                  icon: X,
+                                  label: deletable(invoice) ? t('rejectAndDelete') : t('reject'),
+                                  danger: true,
+                                  onSelect: () => setReasonDialog({
+                                    title: deletable(invoice) ? t('rejectAndDelete') : t('reject'),
+                                    description: `${invoice.bill_to_name} · ${formatRupees(invoice.grand_total)}${deletable(invoice) ? ` · ${t('deleteEstimateConfirm')}` : ''}`,
+                                    placeholder: t('rejectReason'),
+                                    required: true,
+                                    confirmText: deletable(invoice) ? t('rejectAndDelete') : t('reject'),
+                                    dismissText: t('goBack'),
+                                    tone: 'rose',
+                                    onSubmit: (reason) => act(invoice, 'reject', { reason }),
+                                  }),
+                                },
+                                canCancel(invoice) && {
+                                  icon: Ban,
+                                  label: deletable(invoice) ? t('deleteEstimate') : t('cancelInvoice'),
+                                  danger: true,
+                                  onSelect: () => setReasonDialog({
+                                    title: deletable(invoice) ? t('deleteEstimate') : t('cancelInvoice'),
+                                    description: deletable(invoice)
+                                      ? `${t('estimate')} #${invoice.id} · ${invoice.bill_to_name} · ${t('deleteEstimateConfirm')}`
+                                      : `${invoice.invoice_number || invoice.proforma_number || `${t('estimate')} #${invoice.id}`} · ${t('cancelConfirm')}`,
+                                    inputType: 'none',
+                                    confirmText: deletable(invoice) ? t('deleteEstimate') : t('cancelInvoice'),
+                                    dismissText: t('goBack'),
+                                    tone: 'rose',
+                                    onSubmit: () => act(invoice, 'cancel'),
+                                  }),
+                                },
+                              ]}
+                            />
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </Fragment>
+            ))}
           </ul>
           </>
         )}

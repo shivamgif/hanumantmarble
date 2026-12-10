@@ -1,33 +1,33 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Link2Off } from 'lucide-react';
+import { Link2Off, Phone } from 'lucide-react';
 import { WhatsAppGlyph } from '@/components/ui/whatsapp-button';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { invoiceTemplate, showPhone, waPhone } from '@/lib/whatsapp.mjs';
 import { ERROR_BOX_CLASS, PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { useInvoiceText } from './invoice-document';
 
 const when = (value, language) =>
   new Date(value).toLocaleString(language === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * "WhatsApp": confirm or change the customer's number, then WhatsApp opens with
- * the message and a 30-day link filled in; the sender presses send. Only for
- * an issued tax invoice or a live proforma.
+ * The send dialog: confirm or change the customer's number, then WhatsApp opens
+ * with the message and a 30-day link filled in; the sender presses send.
+ * `api`: the invoice's …/whatsapp route (app or Tally invoice).
  */
-export function WhatsAppSendButton({ invoice, t, onSent }) {
+function useWhatsAppSend({ api, t, title, onSent }) {
   const { language } = useLanguage();
   const [request, setRequest] = useState(null);
   const [error, setError] = useState('');
-  if (!invoiceTemplate(invoice, '')) return null;
 
   const send = async (phone) => {
     setError('');
     // Opened now, inside the tap, or the browser blocks it as a popup; pointed at WhatsApp once the link exists.
     const win = window.open('', '_blank');
     try {
-      const res = await fetch(`/api/stock/sales-invoices/${invoice.id}/whatsapp`, {
+      const res = await fetch(api, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, language }),
@@ -40,58 +40,103 @@ export function WhatsAppSendButton({ invoice, t, onSent }) {
       } else {
         window.location.href = json.waUrl;
       }
-      onSent();
+      onSent?.();
     } catch (err) {
       win?.close();
       setError(err.message);
     }
   };
 
+  const open = (phone) => setRequest({
+    title: title ? `${t('whatsappSendTitle')} · ${title}` : t('whatsappSendTitle'),
+    description: t('whatsappSendHint'),
+    inputType: 'tel',
+    placeholder: t('whatsappNumber'),
+    initialValue: waPhone(phone) ? String(phone) : '',
+    isValid: (value) => Boolean(waPhone(value)),
+    confirmText: t('whatsappOpen'),
+    dismissText: t('goBack'),
+    onSubmit: send,
+  });
+
+  return { open, error, dialog: <ReasonDialog request={request} onClose={() => setRequest(null)} /> };
+}
+
+/** "WhatsApp" on an invoice page. Only for an issued tax invoice or a live proforma. */
+export function WhatsAppSendButton({ invoice, t, onSent, api = `/api/stock/sales-invoices/${invoice.id}/whatsapp` }) {
+  const { open, error, dialog } = useWhatsAppSend({ api, t, onSent });
+  if (!invoiceTemplate(invoice, '')) return null;
   return (
     <>
       <button
         type="button"
-        onClick={() => setRequest({
-          title: t('whatsappSendTitle'),
-          description: t('whatsappSendHint'),
-          inputType: 'tel',
-          placeholder: t('whatsappNumber'),
-          initialValue: waPhone(invoice.bill_to_phone) ? String(invoice.bill_to_phone) : '',
-          isValid: (value) => Boolean(waPhone(value)),
-          confirmText: t('whatsappOpen'),
-          dismissText: t('goBack'),
-          onSubmit: send,
-        })}
+        onClick={() => open(invoice.bill_to_phone)}
         // WhatsApp's own green, as the storefront's chat button uses it.
         className={`${PILL_BASE} bg-[#25D366] text-white hover:bg-[#20BD5A]`}
       >
         <WhatsAppGlyph className="h-3.5 w-3.5" /> {t('whatsapp')}
       </button>
       {error ? <p role="alert" className="self-center text-xs text-rose-600">{error}</p> : null}
-      <ReasonDialog request={request} onClose={() => setRequest(null)} />
+      {dialog}
     </>
   );
 }
 
+/**
+ * A customer's number in a list. Tapping the number sends `api`'s invoice on
+ * WhatsApp (the dialog above); with no invoice to send it opens a WhatsApp
+ * chat. The phone icon calls. Clicks stay here: the row around it opens
+ * something else.
+ */
+export function PhoneLinks({ phone, api = null, label = '', className = '' }) {
+  const t = useInvoiceText();
+  const { open, error, dialog } = useWhatsAppSend({ api, t, title: label });
+  const wa = waPhone(phone);
+  if (!phone) return null;
+  const link = 'tabular-nums hover:underline underline-offset-2';
+  return (
+    <span
+      className={`inline-flex items-center gap-1 ${className}`}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {api && wa ? (
+        <button type="button" onClick={() => open(phone)} title={t('whatsappSendTitle')} className={`${link} inline-flex items-center gap-1`}>
+          <WhatsAppGlyph className="h-3 w-3 text-[#25D366]" aria-hidden="true" />{phone}
+        </button>
+      ) : wa ? (
+        <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" title={t('whatsapp')} className={link}>{phone}</a>
+      ) : <span className="tabular-nums">{phone}</span>}
+      {wa ? (
+        <a href={`tel:+${wa}`} aria-label={t('call')} title={t('call')} className="rounded p-0.5 text-slate-400 hover:bg-muted hover:text-foreground">
+          <Phone className="h-3 w-3" />
+        </a>
+      ) : null}
+      {error ? <span role="alert" className="text-rose-600">{error}</span> : null}
+      {dialog}
+    </span>
+  );
+}
+
 /** Every send of this invoice: to whom, by whom, how often opened; a live link can be turned off. */
-export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange }) {
+export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange, api = `/api/stock/sales-invoices/${invoiceId}/whatsapp` }) {
   const { language } = useLanguage();
   const [sends, setSends] = useState([]);
   const [error, setError] = useState('');
   const [request, setRequest] = useState(null);
 
   useEffect(() => {
-    fetch(`/api/stock/sales-invoices/${invoiceId}/whatsapp`, { cache: 'no-store' })
+    fetch(api, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { sends: [] }))
       .then((json) => setSends(json.sends || []))
       .catch(() => setSends([]));
-  }, [invoiceId, refreshKey]);
+  }, [api, refreshKey]);
 
   if (!sends.length) return null;
 
   const turnOff = async (linkId) => {
     setError('');
-    const res = await fetch(`/api/stock/sales-invoices/${invoiceId}/whatsapp?link=${linkId}`, { method: 'DELETE' });
+    const res = await fetch(`${api}?link=${linkId}`, { method: 'DELETE' });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) setError(json.error || t('whatsappFailed'));
     onChange();

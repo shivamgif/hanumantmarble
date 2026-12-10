@@ -1286,7 +1286,7 @@
       "customerDiffers": "Customer looks different",
       "dispatchCount": "{count} dispatches",
       "linkedDispatches": "Dispatches",
-      "noDispatches": "No app dispatch is linked to this invoice yet.",
+      "noLinkedDispatches": "No app dispatch is linked to this invoice yet.",
       "linesComing": "This invoice's items are still on their way from Tally: older invoices fill in over a few days, in the background.",
       "tallyFilterHint": "Tally invoices match salesperson and branch once their Tally salesman and series are linked (Settings → Tally → Names).",
       "tallyCreditNotes": "Credit notes billed in Tally",
@@ -1410,7 +1410,9 @@
       "noHistory": "Nothing yet.",
       "approveConfirm": "Issue a tax invoice to {customer} for {total}? Its number cannot be reused.",
       "moreDetails": "More details",
-      "fewerDetails": "Fewer details"
+      "fewerDetails": "Fewer details",
+      "notDispatched": "Not dispatched",
+      "itemsComing": "Items coming from Tally"
     },
     "accounts": {
       "title": "Accounts",

@@ -47,6 +47,7 @@ export default function SharedInvoicePage() {
   return (
     <InvoiceDocument
       publicView
+      fromTally={data.fromTally}
       invoice={data.invoice}
       seller={data.seller}
       company={data.company}

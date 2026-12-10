@@ -128,6 +128,8 @@ export const GET = stockRoute(async function GET(request) {
          sos.status,
          sos.approval_status,
          sos.payment_status,
+         sos.sales_invoice_id,
+         sos.tally_voucher_id,
          c.name AS customer_name,
          c.phone AS customer_phone_number,
          COALESCE(SUM(CASE WHEN i.unit_of_measure != 'bag' THEN soi.loaded_whole_qty ELSE 0 END), 0) AS total_whole_qty,
@@ -158,7 +160,7 @@ export const GET = stockRoute(async function GET(request) {
        LEFT JOIN stock_sales_invoices si ON si.id = sos.sales_invoice_id
        ${pageSort ? 'WHERE sos.id IN (SELECT id FROM page)' : where}
        GROUP BY sos.id, sos.shipment_number, sos.truck_license_plate_snapshot, sos.driver_name_snapshot,
-                sos.created_at, sos.status, sos.approval_status, sos.payment_status, c.name, c.phone
+                sos.created_at, sos.status, sos.approval_status, sos.payment_status, sos.sales_invoice_id, sos.tally_voucher_id, c.name, c.phone
        ORDER BY ${sortCol} ${sortDir} NULLS LAST, sos.id DESC
        ${pageSort ? '' : `LIMIT ${limitParam} OFFSET ${offsetParam}`}`,
       params
