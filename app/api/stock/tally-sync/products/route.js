@@ -7,7 +7,7 @@ import { generateSku, upsertItemMaster } from '@/lib/item-master';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
-  cleanName, fixCandidates, gradeOf, indexProducts, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sizeOf, unitKind, wordCounts,
+  cleanName, fixCandidates, gradeOf, indexProducts, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
 // Settings → Tally → Products (Phase 2B): spelling fixes for Tally's words, what
@@ -43,10 +43,11 @@ async function itemRows(fixes) {
   const link = new Map(links.map((l) => [l.tally_name, l]));
   const rows = items.map((i) => {
     const l = link.get(i.name);
+    const unit = itemUnit(i.unit ?? '', i.name);
     return {
-      name: i.name, group: i.stock_group ?? '', unit: i.unit ?? '', closing: Number(i.closing_qty ?? 0),
+      name: i.name, group: i.stock_group ?? '', unit, closing: Number(i.closing_qty ?? 0),
       link: l ? { targetId: Number(l.target_id), by: l.confirmed_by, at: l.confirmed_at } : null,
-      proposal: l ? null : proposeProduct(i, index, fixes),
+      proposal: l ? null : proposeProduct({ ...i, unit }, index, fixes),
     };
   });
   const uses = new Map();
@@ -247,7 +248,7 @@ async function named(table, choice, extra = {}) {
 async function linkGroups(body, user, request) {
   const rows = Array.isArray(body.groups) ? body.groups : [];
   if (!rows.length || rows.length > 200) return json({ error: 'Send the groups (at most 200 at a time).' }, 400);
-  const seen = new Set((await sql('SELECT DISTINCT stock_group, unit FROM tally_items WHERE in_tally')).map((r) => groupKey(r.stock_group, r.unit)));
+  const seen = new Set((await sql('SELECT stock_group, unit, name FROM tally_items WHERE in_tally')).map((r) => groupKey(r.stock_group, itemUnit(r.unit, r.name))));
   const done = [];
   for (const r of rows) {
     const name = groupKey(r.group, r.unit);
@@ -273,17 +274,23 @@ async function linkGroups(body, user, request) {
   return json({ ok: true, linked: done.length });
 }
 
-// The Tally items named in a request, with their unit's kind and their group's link.
+// The Tally items named in a request, with their unit (as itemUnit counts it), its kind and their group's link.
 async function tallyItemsNamed(names) {
-  const rows = await sql(
-    `SELECT i.name, i.stock_group, i.unit, k.target_id AS linked_to, g.target_id AS type_id, g.meta
-       FROM tally_items i
-       LEFT JOIN tally_links k ON k.kind = 'item' AND k.tally_name = i.name
-       LEFT JOIN tally_links g ON g.kind = 'group' AND g.tally_name = COALESCE(i.stock_group, '') || E'\t' || COALESCE(i.unit, '')
-      WHERE i.in_tally AND i.name = ANY($1::text[])`,
-    [names]
-  );
-  return new Map(rows.map((r) => [r.name, { ...r, category: unitKind(r.unit).category }]));
+  const [rows, groups] = await Promise.all([
+    sql(
+      `SELECT i.name, i.stock_group, i.unit, k.target_id AS linked_to
+         FROM tally_items i LEFT JOIN tally_links k ON k.kind = 'item' AND k.tally_name = i.name
+        WHERE i.in_tally AND i.name = ANY($1::text[])`,
+      [names]
+    ),
+    sql(`SELECT tally_name, target_id, meta FROM tally_links WHERE kind = 'group'`),
+  ]);
+  const group = new Map(groups.map((g) => [g.tally_name, g]));
+  return new Map(rows.map((r) => {
+    const unit = itemUnit(r.unit, r.name);
+    const g = group.get(groupKey(r.stock_group, unit));
+    return [r.name, { ...r, unit, type_id: g?.target_id ?? null, meta: g?.meta ?? null, category: unitKind(unit).category }];
+  }));
 }
 
 /** Confirms which app product each Tally item is: { items: [{ tallyName, targetId }] }. Re-linking changes the link. */
