@@ -450,6 +450,8 @@
       "reason_breakage": "टूट-फूट",
       "reason_lost": "खो गया",
       "reason_sample": "सैंपल दिया",
+      "reason_opening": "शुरुआती स्टॉक",
+      "countSheets": "गिनती शीट",
       "count_whole": "बॉक्स / बैग",
       "count_pieces": "खुले पीस",
       "count_broken": "टूटे",

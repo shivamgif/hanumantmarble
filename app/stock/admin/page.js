@@ -123,7 +123,7 @@ const requestSource = (row) => {
   const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
   if (changes.merge) return `Product merge · ${changes.dropName} → ${changes.keepName}`;
   if (row?.request_type === 'transfer') return `Stock move · ${changes.fromName} → ${changes.toName} · ${items(changes.lines?.length || 0)}`;
-  if (changes.lines) return `Stock count · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
+  if (changes.lines) return `${changes.sheetNumber ? `Count sheet ${changes.sheetNumber}` : 'Stock count'} · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
   return `${SOURCE_NAMES[row?.source_entity_type] || String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
 };
 
@@ -1856,10 +1856,16 @@ export default function AdminDashboard() {
               } : previewState.record?.requested_changes?.lines ? {
                 title: `Counted differently (${previewState.record.requested_changes.lines.length})`,
                 children: (
+                  <>
+                  {previewState.record.requested_changes.sheetNumber ? (
+                    <p className="mb-2 text-sm text-muted-foreground">
+                      {previewState.record.requested_changes.counted} counted: {previewState.record.requested_changes.matched} match the app, {previewState.record.requested_changes.lines.length} differ. {previewState.record.requested_changes.uncounted} not counted stay as they are.
+                    </p>
+                  ) : null}
                   <ul className="divide-y divide-border rounded-lg border border-border">
                     {previewState.record.requested_changes.lines.map((line) => (
                       <li key={line.itemId} className="flex items-start justify-between gap-4 px-4 py-2 text-sm">
-                        <span className="min-w-0"><span className="block truncate font-medium">{line.name}</span><span className="text-xs text-muted-foreground">{line.sku}</span></span>
+                        <span className="min-w-0"><span className="block truncate font-medium">{line.name}</span><span className="text-xs text-muted-foreground">{line.sku}{line.countedBy ? ` · counted by ${line.countedBy}` : ''}</span></span>
                         <span className="shrink-0 text-right tabular-nums">
                           {Object.entries(line.counted).map(([field, value]) => (
                             <span key={field} className="block">{td(`count_${field}`)}: {line.system[field]} → <b className={value < line.system[field] ? 'text-rose-600' : 'text-emerald-600'}>{value}</b></span>
@@ -1868,6 +1874,7 @@ export default function AdminDashboard() {
                       </li>
                     ))}
                   </ul>
+                  </>
                 ),
               } : null,
             ]

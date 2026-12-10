@@ -1473,6 +1473,7 @@ export default function StockDashboard() {
         <div className="space-y-6">
           <StockItemsTable
             tabs={tabsBar}
+            allItems={data?.activeItems || []}
             kpis={<StockStatsGrid {...stockStats} />}
             pagination={stockPaginationWithPage}
             sort={stockSort}
