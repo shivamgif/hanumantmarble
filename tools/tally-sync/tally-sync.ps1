@@ -19,6 +19,10 @@
     walks the year, ~23 s) -> roll-call to the app -> fetch what it asks for.
     Then, if Tally's masters changed since the app last stored them (AltMstId),
     the item list (name, group, unit, closing; ~3.4 s, ~4 MB) as an "items" push.
+  During the day: in a quiet cycle, the item list again when Tally's masters
+    changed, at most once an hour (itemsEveryMinutes), so a new item is
+    linkable the day it is made.
+  Every push carries $ScriptVersion, so the app can say when this PC needs a newer copy.
 
   Safety (rules from the 2026-12-08/09 incidents):
     - Export requests only: a body with Import or Execute is refused.
@@ -32,8 +36,16 @@
   tally-sync.ps1 -Once      one cycle including the start check, then stop
   tally-sync.ps1 -Once -DryRun   read Tally, send nothing, print what would be sent
   tally-sync.ps1 -Once -DryRun -ProbeFrom 418290   also fetch new vouchers after that MasterID
+  tally-sync.ps1 -Once -DryRun -SaveTo C:\TallyTrial   also save every request and Tally's reply there
+  tally-sync.ps1 -DryRun -Request trial.xml -SaveTo C:\TallyTrial
+      send only that one export request (e.g. a voucher by ID, or a stock
+      request being tried after hours) and save Tally's reply; nothing goes to the app
 #>
-param([switch]$Once, [switch]$DryRun, [long]$ProbeFrom = 0)
+param([switch]$Once, [switch]$DryRun, [long]$ProbeFrom = 0, [string]$SaveTo = '', [string]$Request = '')
+
+# Bump on every change to this file, and TALLY_SCRIPT_VERSION in lib/tally-display.mjs with it.
+$ScriptVersion = '2026-12-10'
+if (($SaveTo -or $Request) -and -not $DryRun) { throw '-SaveTo and -Request are for dry runs only: add -DryRun.' }
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -92,8 +104,19 @@ $TallyUrls = @($Config.tallyUrls) + @($Config.tallyUrl) | Where-Object { $_ }
 $script:BackoffUntil = @{}
 $script:TallyUrl = $null
 
+# -SaveTo: each request and Tally's reply, numbered in the order sent.
+$script:Saved = 0
+function Save-Reply([string]$Body, [string]$Reply) {
+  if (-not $SaveTo) { return }
+  New-Item -ItemType Directory -Force -Path $SaveTo | Out-Null
+  $script:Saved++
+  [IO.File]::WriteAllText((Join-Path $SaveTo ('{0:D4}-request.xml' -f $script:Saved)), $Body, $Utf8)
+  [IO.File]::WriteAllText((Join-Path $SaveTo ('{0:D4}-reply.xml' -f $script:Saved)), $Reply, $Utf8)
+}
+
 function Invoke-Tally([string]$Body) {
   if ($Body -match '<TALLYREQUEST>\s*(Import|Execute)') { throw 'Refused: only export requests are ever sent to Tally.' }
+  if ($Body -notmatch '<TALLYREQUEST>\s*Export\s*</TALLYREQUEST>') { throw 'Refused: the request is not an export request.' }
   $req = [Net.HttpWebRequest]::Create($script:TallyUrl)
   $req.Method = 'POST'
   $req.ContentType = 'text/xml; charset=utf-8'
@@ -105,7 +128,9 @@ function Invoke-Tally([string]$Body) {
     $res = $req.GetResponse()
     $mem = New-Object IO.MemoryStream
     $res.GetResponseStream().CopyTo($mem); $res.Close()
-    return $Utf8.GetString($mem.ToArray())
+    $text = $Utf8.GetString($mem.ToArray())
+    Save-Reply $Body $text
+    return $text
   } catch {
     # .NET method errors arrive wrapped (MethodInvocationException); find the WebException inside.
     $we = $_.Exception
@@ -153,6 +178,7 @@ function ConvertTo-JsonText($Value) {
 }
 
 function Send-App($Payload) {
+  $Payload.scriptVersion = $ScriptVersion
   $json = ConvertTo-JsonText $Payload
   $raw = $Utf8.GetBytes($json)
   $mem = New-Object IO.MemoryStream
@@ -278,11 +304,16 @@ function Start-Check($Company) {
   Send-Items $Company
 }
 
-# Tally's item list, for linking items to app products. Once per start, and
-# only when Tally's masters changed since the app stored the list.
+# Tally's item list, for linking items to app products: at start, and in a
+# quiet cycle at most once an hour; only when Tally's masters changed since the
+# app stored the list (new customer ledgers change them too, hence the hour).
+$script:ItemsSentAt = @{}
+$ItemsEvery = 60
+if ($null -ne $Config.itemsEveryMinutes) { $ItemsEvery = [int]$Config.itemsEveryMinutes }
 function Send-Items($Company) {
   $cur = $script:Cursors[$Company.Guid]
   if (-not $DryRun -and ($Company.AltMstId -le 0 -or [long]$cur.itemsAltMstId -eq $Company.AltMstId)) { return }
+  $script:ItemsSentAt[$Company.Guid] = Get-Date
   $t0 = Get-Date
   $xml = Invoke-Tally (Req-Items $Company.Name)
   Log ("Item list {0}: {1:N1} s, {2:N0} chars" -f $Company.Name, ((Get-Date) - $t0).TotalSeconds, $xml.Length)
@@ -340,6 +371,19 @@ function Fill-Lines($Company) {
 # ---- The loop ----------------------------------------------------------------
 
 if (-not $DryRun) { $script:Token = Get-Token }
+
+# -Request: one export request from a file, its reply saved; then stop.
+if ($Request) {
+  $body = [IO.File]::ReadAllText((Resolve-Path $Request), $Utf8)
+  Find-Tally | Out-Null
+  if (-not $script:TallyAnswers) { Log 'No Tally is answering: nothing sent.'; return }
+  if (-not $SaveTo) { $SaveTo = Split-Path -Parent (Resolve-Path $Request) }
+  $t0 = Get-Date
+  $reply = Invoke-Tally $body
+  Log ("Request {0}: {1:N1} s, {2:N0} chars; saved in {3}" -f $Request, ((Get-Date) - $t0).TotalSeconds, $reply.Length, $SaveTo)
+  return
+}
+
 $script:LastHello = [datetime]::MinValue
 $lastClosedReport = [datetime]::MinValue
 Log "Tally sync started$(if ($DryRun) { ' (dry run: nothing is sent)' })"
@@ -364,6 +408,12 @@ while ($true) {
           if (-not $script:Cursors[$c.Guid]) { continue }
           if (-not $script:Checked.ContainsKey($c.Guid)) { Start-Check $c }
           Sync-Company $c
+        }
+        if (-not $script:Busy -and $ItemsEvery -gt 0) {
+          foreach ($c in $companies) {
+            $sent = $script:ItemsSentAt[$c.Guid]
+            if ($script:Cursors[$c.Guid] -and (-not $sent -or ((Get-Date) - $sent).TotalMinutes -ge $ItemsEvery)) { Send-Items $c }
+          }
         }
         if (-not $script:Busy -and $PerCycle -gt 0) {
           foreach ($c in $companies) { if ($script:Cursors[$c.Guid]) { Fill-Lines $c } }

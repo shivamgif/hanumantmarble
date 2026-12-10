@@ -44,9 +44,12 @@ export async function POST(request) {
   const handler = HANDLERS[read.body?.kind];
   if (!handler) return answer(400, { error: `Unknown kind "${read.body?.kind}". Use hello, vouchers, lines, items, rollcall or error.` });
 
+  // Which script copy the PC runs (Settings → Tally flags an old one). Kept even when the push is refused.
+  const version = typeof read.body.scriptVersion === 'string' ? read.body.scriptVersion.slice(0, 40) : null;
   let failure = null;
   const response = await withTenant(source.tenantId, async () => {
     try {
+      await sql('UPDATE tally_sync_sources SET script_version = $2 WHERE id = $1 AND script_version IS DISTINCT FROM $2', [source.sourceId, version]);
       return answer(200, await handler(source.sourceId, read.body));
     } catch (error) {
       if (!error.statusCode) throw error;
@@ -63,7 +66,7 @@ export async function POST(request) {
   if (response.status >= 400 && response.status !== 401) {
     failure ||= `The app could not save this push (${response.status}). Nothing was changed.`;
     await withTenant(source.tenantId, async () => {
-      await sql('UPDATE tally_sync_sources SET last_error = $2, last_error_at = NOW() WHERE id = $1', [source.sourceId, failure.slice(0, 500)]);
+      await sql('UPDATE tally_sync_sources SET last_error = $2, last_error_at = NOW(), script_version = $3 WHERE id = $1', [source.sourceId, failure.slice(0, 500), version]);
       return new Response(null, { status: 204 });
     }).catch(() => {});
   }

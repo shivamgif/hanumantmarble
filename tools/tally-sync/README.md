@@ -25,6 +25,17 @@ The script reads new sales, credit notes and transfers from TallyPrime every two
 - If Tally is closed or no company is open, the app shows it in Settings → Tally.
 - Older invoices' items: in a quiet cycle (no new vouchers) the script fetches the item lines of up to 20 of the year's older invoices, newest first, with the same small request it uses for new ones. The whole year fills in over about 3–4 working days; the log says "item lines fetched for 20 older vouchers". It uses the first PC in `tallyUrls` that has the company open. To pause it, set `"backfillPerCycle": 0` in `config.json`.
 
+- Item list: sent at the start check, and again during the day (in a quiet cycle, at most once an hour) when Tally's masters changed, so a new item can be linked the day it is made. `"itemsEveryMinutes": 0` in `config.json` keeps it to the start check.
+- Settings → Tally shows which copy of the script the PC runs, and says when a newer one should be copied over.
+
+## Trying a request after hours
+
+Only with the app's developer, after office hours, one request at a time (the rules below still apply):
+
+- `powershell -ExecutionPolicy Bypass -File C:\TallySync\tally-sync.ps1 -Once -DryRun -SaveTo C:\TallyTrial` runs one cycle without sending anything to the app and saves every request and Tally's reply in `C:\TallyTrial`.
+- `... tally-sync.ps1 -DryRun -Request C:\TallyTrial\trial.xml -SaveTo C:\TallyTrial` sends only that one export request (for example one voucher by its ID) and saves the reply.
+- Saved replies hold customer names and phones: keep them on this PC or in the backups folder, never in the app's code.
+
 ## Problems
 
 | You see | Do this |

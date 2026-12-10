@@ -7,6 +7,7 @@ import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
+import { scriptOutdated, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
 /**
  * Settings → Tally (Phase 1: store and check, no stock effect).
@@ -130,9 +131,15 @@ export function TallyPanel() {
                 <b>{s.label}</b> · {s.business_name}
                 <div className={SUBTLE}>
                   Last seen {when(s.last_seen_at)} · last sent {when(s.last_push_at)}
+                  {s.last_seen_at ? ` · script ${s.script_version || 'from before 2026-12-10'}` : ''}
                   {s.company_open === false ? <span className="text-amber-600"> · Tally company not open on that PC</span> : null}
                   {!s.enabled ? ' · switched off' : ''}
                 </div>
+                {s.last_seen_at && scriptOutdated(s.script_version) ? (
+                  <div className="text-[11px] font-bold text-amber-600">
+                    That PC runs an older copy of the sync script; the current one is {TALLY_SCRIPT_VERSION}. Ask whoever installed it to copy the new one.
+                  </div>
+                ) : null}
                 {s.last_error ? <div className="text-[11px] font-bold text-rose-500">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
               </div>
               <button

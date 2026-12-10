@@ -202,7 +202,7 @@ export const GET = stockRoute(async function GET(request) {
   }
 
   const [sources, companies, types, held, missing, totals, notLinked, businesses] = await Promise.all([
-    sql(`SELECT s.id, s.label, s.enabled, s.company_open, s.last_seen_at, s.last_push_at, s.last_error, s.last_error_at, s.created_at,
+    sql(`SELECT s.id, s.label, s.enabled, s.company_open, s.last_seen_at, s.last_push_at, s.last_error, s.last_error_at, s.created_at, s.script_version,
                 b.trade_name AS business_name, b.gstin
            FROM tally_sync_sources s JOIN stock_businesses b ON b.id = s.business_id ORDER BY s.id`),
     sql(`SELECT c.id, c.source_id, c.name, c.guid, c.fy_start::text AS fy_start, c.fy_end::text AS fy_end, c.confirmed_at,
