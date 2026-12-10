@@ -8,8 +8,9 @@
   1. Keeps the key from Settings -> Tally -> New connection, encrypted for this
      Windows user (DPAPI): no other user or PC can read it.
   2. Checks Tally answers and a company is open, then runs one dry cycle.
-  3. Registers the "Tally Sync" task: starts at logon, hidden, restarts every
-     5 minutes if it stops.
+  3. Registers the "Tally Sync" task: starts run.ps1 at logon, hidden, restarts
+     every 5 minutes if it stops. run.ps1 runs tally-sync.ps1 and installs
+     signed updates (only with update-key.xml in this folder).
 #>
 param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,7 @@ $Dir = Join-Path $env:LOCALAPPDATA 'TallySync'
 $TaskName = 'Tally Sync'
 
 if ($Uninstall) {
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
   Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Dir 'token.dat')
   Write-Host 'Removed the task and the key. Logs stay in' $Dir
@@ -51,11 +53,21 @@ if ((Read-Host 'Did the dry cycle show the company and no "Problem" line? Type Y
   return
 }
 
+if (Test-Path (Join-Path $PSScriptRoot 'update-key.xml')) {
+  Write-Host 'update-key.xml found: this PC will install signed updates by itself.'
+} else {
+  Write-Host 'No update-key.xml in this folder: updates will be refused until it is copied here.'
+}
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-  -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'tally-sync.ps1')`""
+  -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'run.ps1')`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $options = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 5) `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+# A reinstall: stop the running copy first (it holds the one-per-PC lock).
+Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+  Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '(tally-sync|run)\.ps1' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 try {
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $options -Force | Out-Null
 } catch {

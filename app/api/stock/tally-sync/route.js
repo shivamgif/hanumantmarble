@@ -1,12 +1,23 @@
 import { gunzipSync } from 'node:zlib';
 import { sql, withTenant } from '@/lib/db';
 import { hello, pushItems, pushLines, pushVouchers, reportError, rollcall, sourceTenant } from '@/lib/tally-sync';
+import release from '@/tools/tally-sync/release.json';
 
 // Pushes are gzipped JSON: { kind, ... } with Tally's raw XML inside. Tally's
 // XML is mostly empty tags, so 50 invoices (~5 MB) compress to well under 1 MB.
 const MAX_COMPRESSED = 5 * 1024 * 1024;
 const MAX_UNPACKED = 60 * 1024 * 1024;
-const HANDLERS = { hello, vouchers: pushVouchers, lines: pushLines, items: pushItems, rollcall, error: reportError };
+// update: the signed release (npm run tally:sign). The PC's run.ps1 checks the
+// signature before installing it, so this only passes it on.
+const update = async () => {
+  if (!release.version) throw Object.assign(new Error('There is no signed release to send.'), { statusCode: 404 });
+  return { version: release.version, sha256: release.sha256, signature: release.signature, script: release.script };
+};
+const HANDLERS = { hello, vouchers: pushVouchers, lines: pushLines, items: pushItems, rollcall, error: reportError, update };
+
+// What the PC says about itself with every push (kept even when the push is refused).
+const REPORT_SQL = `UPDATE tally_sync_sources SET script_version = $2,
+    pc_name = CASE WHEN $3 THEN $4 ELSE pc_name END, tally_url = CASE WHEN $3 THEN $5 ELSE tally_url END`;
 
 const answer = (status, body) => Response.json(body, { status });
 
@@ -42,12 +53,19 @@ export async function POST(request) {
   const read = await readBody(request);
   if (read.error) return answer(read.status, { error: read.error });
   const handler = HANDLERS[read.body?.kind];
-  if (!handler) return answer(400, { error: `Unknown kind "${read.body?.kind}". Use hello, vouchers, lines, items, rollcall or error.` });
+  if (!handler) return answer(400, { error: `Unknown kind "${read.body?.kind}". Use hello, vouchers, lines, items, rollcall, error or update.` });
 
+  // Which script copy the PC runs, its name and the Tally that answered (copies before 2026-12-10 send none of them).
+  const text = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
+  const version = text(read.body.scriptVersion, 40);
+  const report = [source.sourceId, version, 'pc' in read.body, text(read.body.pc, 80), text(read.body.tally, 200)];
+  const offer = read.body.kind !== 'update' && release.version && (!version || release.version > version);
   let failure = null;
   const response = await withTenant(source.tenantId, async () => {
     try {
-      return answer(200, await handler(source.sourceId, read.body));
+      await sql(`${REPORT_SQL} WHERE id = $1`, report);
+      const result = await handler(source.sourceId, read.body);
+      return answer(200, offer ? { ...result, update: { version: release.version } } : result);
     } catch (error) {
       if (!error.statusCode) throw error;
       failure = error.message;
@@ -63,7 +81,7 @@ export async function POST(request) {
   if (response.status >= 400 && response.status !== 401) {
     failure ||= `The app could not save this push (${response.status}). Nothing was changed.`;
     await withTenant(source.tenantId, async () => {
-      await sql('UPDATE tally_sync_sources SET last_error = $2, last_error_at = NOW() WHERE id = $1', [source.sourceId, failure.slice(0, 500)]);
+      await sql(`${REPORT_SQL}, last_error = $6, last_error_at = NOW() WHERE id = $1`, [...report, failure.slice(0, 500)]);
       return new Response(null, { status: 204 });
     }).catch(() => {});
   }
