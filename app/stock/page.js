@@ -56,7 +56,7 @@ import { ShipmentPreviewSheet } from './components/shipment-preview-sheet';
 import { ShowroomPanel } from './components/showroom-panel';
 import { WRITE_ROLES } from './components/showroom-section';
 import { showroomSplit } from '@/lib/stock-showroom';
-import { StockToast } from './components/stock-toast';
+import { StockToast, useToastNotice } from './components/stock-toast';
 import { useInvoiceText } from './components/invoice-form';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 
@@ -93,7 +93,9 @@ export default function StockDashboard() {
   const [arrivalSubmitting, setArrivalSubmitting] = useState(false);
   const [dispatchSubmitting, setDispatchSubmitting] = useState(false);
   const [arrivalNotice, setArrivalNotice] = useState(null);
+  useToastNotice(arrivalNotice);
   const [dispatchNotice, setDispatchNotice] = useState(null);
+  useToastNotice(dispatchNotice);
   const [arrivalSearch, setArrivalSearch] = useState('');
   const [dispatchSearch, setDispatchSearch] = useState('');
   const [stockSearch, setStockSearch] = useState('');

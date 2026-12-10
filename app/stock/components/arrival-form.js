@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   AttachmentField,
   FormSectionTitle,
-  InlineNotice,
   StockDateField,
   StockFormField,
   StockMoneyField,
@@ -769,7 +768,6 @@ export function FlatRateArrivalFormContent({
             )}
           />
         </section>
-        <InlineNotice notice={notice} />
         </fieldset>
         <div className={FORM_FOOTER_CLASS}>
           <button type="submit" disabled={submitting || notice?.type === 'loading'} className={`${SUBMIT_BUTTON_BASE} text-white hover:brightness-110 ${v.accentSubmitBtn} sm:w-auto sm:min-w-48`}>
@@ -900,7 +898,6 @@ export function ArrivalFormContent({
             )}
           />
         </section>
-        <InlineNotice notice={notice} />
         </fieldset>
         <div className={FORM_FOOTER_CLASS}>
           <button type="submit" disabled={submitting || notice?.type === 'loading'} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>

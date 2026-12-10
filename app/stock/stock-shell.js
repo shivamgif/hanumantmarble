@@ -22,6 +22,7 @@ import StockTopbar, { ShortcutsSheet } from '@/components/stock/layout/StockTopb
 import StockNotificationsSheet from '@/components/stock/layout/StockNotificationsSheet';
 import ClockInReminder from '@/components/stock/layout/ClockInReminder';
 import OfflineBar from '@/components/stock/layout/OfflineBar';
+import { Toaster } from '@/app/stock/components/stock-toast';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { PRODUCT_NAME } from '@/lib/product';
 import { PageSkeleton } from '@/components/ui/skeleton';
@@ -257,6 +258,7 @@ export default function StockShell({ children }) {
         />
         </div>
         <OfflineBar language={language} />
+        <Toaster />
 
         <main className="flex-1">
           <div className="mx-auto w-full max-w-[1600px]">

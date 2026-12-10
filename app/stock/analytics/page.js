@@ -1,4 +1,5 @@
 'use client';
+import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -11,7 +12,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Boxes, Download, LayoutGrid, TrendingUp, UserCheck, Users } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { CLASSES, paceAdjustedTarget } from '../components/dashboard-ui';
-import { ERROR_BOX_CLASS, getJson, PILL_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
+import { getJson, PILL_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { LayoutMenu, WidgetGrid } from './components/widget-grid';
 import { useLayoutPref } from '@/hooks/useLayoutPref';
 import { PageHeader } from '../components/page-header';
@@ -94,7 +95,6 @@ function AnalyticsDashboardInner() {
   const [error, setError] = useState(null);
   // A failed approve/reject, or a failed refetch with data already on screen.
   // Shown as a banner: it must not replace a dashboard that is still valid.
-  const [actionError, setActionError] = useState(null);
   const [reasonDialog, setReasonDialog] = useState(null);
 
   const roleFlags = getRoleFlags(accessRole);
@@ -174,7 +174,7 @@ function AnalyticsDashboardInner() {
           sellsToo && load(`/api/stock/salesperson-analytics?${query}`, setSalespersonAnalytics),
         ]);
       } catch (err) {
-        if (mounted) setError(err.message);
+        if (mounted) { setError(err.message); toast.error(err.message); }
       } finally {
         if (mounted) setLoading(false);
       }
@@ -207,7 +207,7 @@ function AnalyticsDashboardInner() {
       if (!response.ok) throw new Error((await response.json()).error || 'Failed');
       await refetchAnalytics();
     } catch (err) {
-      setActionError(err.message);
+      toast.error(err.message);
     } finally {
       setPendingActionLoading(null);
     }
@@ -224,7 +224,7 @@ function AnalyticsDashboardInner() {
       if (!response.ok) throw new Error((await response.json()).error || 'Failed');
       await refetchAnalytics();
     } catch (err) {
-      setActionError(err.message);
+      toast.error(err.message);
     } finally {
       setPendingActionLoading(null);
     }
@@ -426,22 +426,6 @@ function AnalyticsDashboardInner() {
           )}
         </div>
       </div>
-
-      {actionError || (error && hasData) ? (
-        <div role="alert" className={`${ERROR_BOX_CLASS} flex items-start justify-between gap-2`}>
-          <span>{actionError || error}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setActionError(null);
-              setError(null);
-            }}
-            className="shrink-0 text-xs font-semibold hover:underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      ) : null}
 
       <div aria-busy={loading} className={`space-y-4 transition-opacity duration-200 lg:space-y-6 ${loading ? 'pointer-events-none opacity-60' : ''}`}>
       {currentTab === 'me' ? meGrid : (

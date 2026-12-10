@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useState } from 'react';
 import { Download, Save, Truck } from 'lucide-react';
 import { FORM_INPUT_CLASS, invalidateShipmentCache, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
@@ -15,35 +16,32 @@ export function EwayBillPanel({ shipment, userRole }) {
   const t = useInvoiceText();
   const [ewbNo, setEwbNo] = useState(shipment.ewb_no || '');
   const [saved, setSaved] = useState(shipment.ewb_no || '');
-  const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
 
   if (!['admin', 'manager', 'stock_maintainer'].includes(userRole)) return null;
   const url = `/api/stock/outbound-shipments/${shipment.id}/ewaybill`;
 
   async function download() {
-    setMessage(null);
     const res = await fetch(url, { cache: 'no-store' });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) return setMessage({ error: true, text: json.error || 'Could not build the e-way bill file' });
+    if (!res.ok) return toast.error(json.error || 'Could not build the e-way bill file');
     const blobUrl = URL.createObjectURL(new Blob([JSON.stringify(json.document, null, 2)], { type: 'application/json' }));
     Object.assign(document.createElement('a'), { href: blobUrl, download: `ewaybill-${shipment.shipment_number}.json` }).click();
     URL.revokeObjectURL(blobUrl);
-    if (!json.required) setMessage({ text: t('ewbNotRequired') });
+    if (!json.required) toast.warning(t('ewbNotRequired'));
   }
 
   async function save(event) {
     event.preventDefault();
     setBusy(true);
-    setMessage(null);
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ewbNo }) });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) return setMessage({ error: true, text: json.error || 'Could not save' });
+    if (!res.ok) return toast.error(json.error || 'Could not save');
     setSaved(json.shipment.ewb_no);
     // The preview caches shipments; drop this one so reopening shows the number.
     invalidateShipmentCache('dispatch', shipment.id);
-    setMessage({ text: t('ewbSaved') });
+    toast.success(t('ewbSaved'));
   }
 
   return (
@@ -68,9 +66,6 @@ export function EwayBillPanel({ shipment, userRole }) {
           <Save className="h-3.5 w-3.5" /> {t('save')}
         </button>
       </div>
-      {message ? (
-        <p className={`text-xs ${message.error ? 'text-rose-600' : 'text-slate-500'}`}>{message.text}</p>
-      ) : null}
     </form>
   );
 }

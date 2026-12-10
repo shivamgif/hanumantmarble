@@ -1,4 +1,5 @@
 'use client';
+import { toast } from '@/app/stock/components/stock-toast';
 import { SelectField } from '@/components/ui/select';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -141,12 +142,11 @@ const blank = () => ({
  */
 export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t }) {
   const [form, setForm] = useState(blank);
-  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
   useEffect(() => {
-    if (open) { setForm(blank()); setError(''); }
+    if (open) setForm(blank());
   }, [open]);
 
   const cashBank = useMemo(() => ledgers.filter((l) => CASH_BANK_GROUPS.includes(l.group_name)), [ledgers]);
@@ -158,7 +158,6 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
   async function save(event) {
     event.preventDefault();
     setSaving(true);
-    setError('');
     try {
       const payload = { businessId: business.id, type: form.type, date: form.date, reference: form.reference, narration: form.narration };
       if (form.type === 'receipt' || form.type === 'payment') {
@@ -178,7 +177,7 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
       onSaved?.(t('draftSaved'));
       onOpenChange(false);
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setSaving(false);
     }
@@ -281,7 +280,6 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
           ) : null}
 
           {field(t('narration'), <textarea id="v-narr" rows={2} value={form.narration} onChange={(e) => set({ narration: e.target.value })} className={FORM_INPUT_CLASS} />, 'v-narr')}
-          {error ? <p className="text-sm text-rose-600">{error}</p> : null}
           <button type="submit" disabled={saving} className={SUBMIT_BUTTON_CLASS}>
             <span className="inline-flex items-center gap-2"><Send className="h-4 w-4" /> {t('save')} <SaveKey /></span>
           </button>

@@ -11,7 +11,7 @@ import { SelectField } from '@/components/ui/select';
 import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, saleGstRate } from '@/lib/gst-invoice.mjs';
 import { customerFill } from '@/lib/customer-fill.mjs';
 import { useInvoiceText } from './invoice-document';
-import { CustomerPhoneNameFields, FormSectionTitle, InlineNotice, StockDateField, StockFormField, SuggestComboboxField, SaveKey } from './stock-form-fields';
+import { CustomerPhoneNameFields, FormSectionTitle, StockDateField, StockFormField, SuggestComboboxField, SaveKey } from './stock-form-fields';
 import { DispatchItemRow } from './dispatch-form';
 import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '../lib/stock-utils';
 
@@ -449,7 +449,6 @@ export function InvoiceFormContent({
               </dl>
             ) : null}
           </section>
-          <InlineNotice notice={notice} />
         </fieldset>
         <div className={`${FORM_FOOTER_CLASS} flex-col gap-2 sm:flex-row`}>
           {onSubmitAndApprove ? (

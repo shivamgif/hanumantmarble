@@ -13,7 +13,6 @@ import {
   CustomerPhoneNameFields,
   FormSectionTitle,
   GodownSelect,
-  InlineNotice,
   ItemSuggestCombobox,
   itemStockSummary,
   StockDateField,
@@ -432,7 +431,6 @@ export function DispatchFormContent({
             )}
           />
         </section>
-        <InlineNotice notice={notice} />
         </fieldset>
         <div className={FORM_FOOTER_CLASS}>
           <button

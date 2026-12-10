@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Building2, Camera, Coffee, LogIn, LogOut, MapPinOff, Play } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -270,7 +271,7 @@ export function AttendanceClock({ onPunched }) {
       const selfie = await shrinkToJpeg(file);
       await punch(action, selfie);
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
       setBusy('');
     }
   }
@@ -317,7 +318,7 @@ export function AttendanceClock({ onPunched }) {
       }
       onPunched?.();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
       haptic('error');
     } finally {
       setBusy('');

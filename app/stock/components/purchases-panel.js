@@ -1,5 +1,6 @@
 'use client';
 
+import { useToastNotice } from './stock-toast';
 import { ListSkeleton } from '@/components/ui/skeleton';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
@@ -94,6 +95,7 @@ export function PurchasesPanel({
   const canEdit = ['admin', 'manager'].includes(userRole);
   const [purchaseType, setPurchaseType] = useState('tile');
   const [bagNotice, setBagNotice] = useState(null);
+  useToastNotice(bagNotice);
   const [bagSubmitting, setBagSubmitting] = useState(false);
   const [bagAttachments, setBagAttachments] = useState({});
   const setBagAttachment = useCallback((key, file) => setBagAttachments((prev) => ({ ...prev, [key]: file })), []);
@@ -184,6 +186,7 @@ export function PurchasesPanel({
 
   // ---- Stone purchases (traded by total sqft) ----
   const [stoneNotice, setStoneNotice] = useState(null);
+  useToastNotice(stoneNotice);
   const [stoneSubmitting, setStoneSubmitting] = useState(false);
   const [stoneAttachments, setStoneAttachments] = useState({});
   const setStoneAttachment = useCallback((key, file) => setStoneAttachments((prev) => ({ ...prev, [key]: file })), []);

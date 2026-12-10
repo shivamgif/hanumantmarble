@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
@@ -18,7 +19,6 @@ import PaginationControls from '@/components/ui/pagination-controls';
 import { usePageSize } from '@/hooks/usePageSize';
 import { validateStockPassword } from '@/lib/password-policy';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
-import { plainError } from '@/lib/plain-error.mjs';
 import { Badge } from '@/components/ui/badge';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
@@ -157,7 +157,6 @@ export default function AdminDashboard() {
   const [showPrimaryPassword, setShowPrimaryPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [userFormNotice, setUserFormNotice] = useState(null);
   // Home-branch options. Deliberately its own fetch rather than part of
   // refreshDashboard(), which throws on any failure — a missing branch list
   // must not take the whole admin page down.
@@ -169,7 +168,6 @@ export default function AdminDashboard() {
       .catch(() => setBranchOptions([]));
   }, []);
   useEffect(loadBranches, [loadBranches]);
-  const [actionNotice, setActionNotice] = useState(null);
   const [arrivalPage, setArrivalPage] = useState(1);
   const [dispatchPage, setDispatchPage] = useState(1);
   const [cancelledArrivalPage, setCancelledArrivalPage] = useState(1);
@@ -324,7 +322,6 @@ export default function AdminDashboard() {
 
   async function handleShipmentAction(type, id, action, notes = null, additionalData = {}) {
     setActionLoading(`${type}-${id}-${action}`);
-    setActionNotice(null);
     try {
       const response = await fetch(`/api/stock/${type}/${id}`, {
         method: 'PATCH',
@@ -344,18 +341,18 @@ export default function AdminDashboard() {
 
       if (action === 'approve') {
         if (json?.idempotent) {
-          setActionNotice({ type: 'success', message: 'Already approved; no duplicate stock movement applied' });
+          toast({ type: 'success', message: 'Already approved; no duplicate stock movement applied' });
         } else {
-          setActionNotice({ type: 'success', message: type === 'change-requests' ? 'Request closed.' : 'Approved. Stock is updated.' });
+          toast({ type: 'success', message: type === 'change-requests' ? 'Request closed.' : 'Approved. Stock is updated.' });
         }
       } else if (action === 'delete') {
-        setActionNotice({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
+        toast({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
       }
 
       refreshWaiting?.();
       await refreshDashboard();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setActionLoading(null);
     }
@@ -479,7 +476,6 @@ export default function AdminDashboard() {
   async function handleUpdateUser(userId, updates, successMessage = null) {
     setActionLoading(`user-${userId}-update`);
     setError(null);
-    setActionNotice(null);
 
     try {
       const response = await fetch('/api/stock/users', {
@@ -515,11 +511,11 @@ export default function AdminDashboard() {
         monthlySalesGoal: updatedUser.monthly_sales_goal != null ? String(updatedUser.monthly_sales_goal) : '',
       });
       if (successMessage) {
-        setActionNotice({ type: 'success', message: successMessage });
+        toast({ type: 'success', message: successMessage });
       }
       await refreshDashboard();
     } catch (err) {
-      setError(err.message);
+      toast.error(err.message);
     } finally {
       setActionLoading(null);
     }
@@ -580,27 +576,26 @@ export default function AdminDashboard() {
   }
 
   const handleSaveUser = createUserForm.handleSubmit(async (values) => {
-    setUserFormNotice(null);
     setError(null);
 
     if (!values.name.trim() || !values.phone.trim()) {
-      setUserFormNotice({ type: 'error', message: 'Name and phone are required.' });
+      toast({ type: 'error', message: 'Name and phone are required.' });
       return;
     }
 
     if (!values.email.trim()) {
-      setUserFormNotice({ type: 'error', message: 'Email is required.' });
+      toast({ type: 'error', message: 'Email is required.' });
       return;
     }
 
     const passwordError = validateStockPassword(values.password);
     if (passwordError) {
-      setUserFormNotice({ type: 'error', message: passwordError });
+      toast({ type: 'error', message: passwordError });
       return;
     }
 
     if (values.password !== confirmPassword) {
-      setUserFormNotice({ type: 'error', message: 'Password and confirm password do not match.' });
+      toast({ type: 'error', message: 'Password and confirm password do not match.' });
       return;
     }
 
@@ -622,11 +617,10 @@ export default function AdminDashboard() {
       setConfirmPassword('');
       setShowPrimaryPassword(false);
       setShowConfirmPassword(false);
-      setUserFormNotice(null);
       setShowUserForm(false);
       await refreshDashboard();
     } catch (err) {
-      setUserFormNotice({ type: 'error', message: err.message });
+      toast({ type: 'error', message: err.message });
     } finally {
       setActionLoading(null);
     }
@@ -785,17 +779,6 @@ export default function AdminDashboard() {
         )}
       />
 
-      {actionNotice ? (
-        <div
-          className={`rounded-lg border px-4 py-2 text-sm ${actionNotice.type === 'success'
-            ? 'border-border bg-muted text-emerald-700'
-            : 'border-border bg-muted text-red-700'
-            }`}
-        >
-          {actionNotice.type === 'error' ? plainError(actionNotice.message, language) : actionNotice.message}
-        </div>
-      ) : null}
-      {error ? <ErrorBox error={error} /> : null}
 
       {/* Same strip as every other page (see TabTrack). */}
       <TabTrack>
@@ -1462,12 +1445,6 @@ export default function AdminDashboard() {
                     <h4 className="text-xs font-semibold text-foreground">{language === 'hi' ? 'नया उपयोगकर्ता' : 'New user'}</h4>
                   </div>
 
-                  {userFormNotice && (
-                    <div className={`p-4 rounded-lg text-xs font-semibold ring-1 ${userFormNotice.type === 'error' ? 'bg-muted text-rose-600 ring-border' : 'bg-muted text-emerald-600 ring-border'}`}>
-                      {userFormNotice.message}
-                    </div>
-                  )}
-
                   <div className="grid gap-6 md:grid-cols-2">
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('name')}</Label>
@@ -1588,7 +1565,6 @@ export default function AdminDashboard() {
                       type="button"
                       onClick={() => {
                         setShowUserForm(false);
-                        setUserFormNotice(null);
                         createUserForm.reset({ name: '', phone: '', email: '', password: '', role: 'stock_maintainer', department: 'Adhesive', status: 'active', division: '', defaultLocationId: '' });
                         setConfirmPassword('');
                         setShowPrimaryPassword(false);

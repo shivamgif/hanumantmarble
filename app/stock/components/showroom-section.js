@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/app/stock/components/stock-toast';
 import { SelectField } from '@/components/ui/select';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Store, Undo2, Replace } from 'lucide-react';
@@ -89,7 +90,6 @@ export function ShowroomSection({ item, userRole, onChanged }) {
   const [notes, setNotes] = useState('');
   const [state, setState] = useState('cassette');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -144,12 +144,10 @@ export function ShowroomSection({ item, userRole, onChanged }) {
     setQty('');
     setNotes('');
     setState('cassette');
-    setError(null);
   }, []);
 
   const submit = useCallback(async () => {
     setSubmitting(true);
-    setError(null);
     try {
       const response = await fetch('/api/stock/movements', {
         method: 'POST',
@@ -164,7 +162,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       await Promise.all([loadHistory(), loadBranches()]);
       onChanged?.();
     } catch (submitError) {
-      setError(submitError.message);
+      toast.error(submitError.message);
     } finally {
       setSubmitting(false);
     }
@@ -294,12 +292,6 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                   Only the {fmt(split.cassette)} {split.unit} on a cassette can come back.
                   Re-mark installed stock as “on a cassette” first if it was logged by mistake.
                 </p>
-              )}
-
-              {error && (
-                <div className="rounded-lg border border-border bg-muted px-4 py-2 text-xs font-bold text-rose-500">
-                  {error}
-                </div>
               )}
 
               <div className="flex items-center gap-2">
