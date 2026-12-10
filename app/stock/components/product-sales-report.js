@@ -6,9 +6,10 @@ import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { groupByProduct } from '../lib/product-sales';
+import { istToday } from '@/lib/analytics-range.mjs';
 import { FORM_INPUT_CLASS, PILL_BUTTON_CLASS, exportToCSV } from '../lib/stock-utils';
 
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const currentMonth = () => istToday().slice(0, 7);
 
 const int = (value) => Number(value || 0).toLocaleString('en-IN');
 const sqft = (value) => Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });

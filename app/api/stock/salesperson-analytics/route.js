@@ -4,10 +4,10 @@ import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
   goalProgressSql,
-  lastMonthToDateFilter,
   netRevenueExpr,
   ownershipFilter,
   rankAmong,
+  salesLinesCte,
   sellFirstItem,
   sellFirstSql,
   shippedFilter,
@@ -45,6 +45,10 @@ export const GET = stockRoute(async function GET(request) {
     // is held against a monthly goal, and a day held against one means nothing.
     const range = parseAnalyticsRange(new URL(request.url).searchParams);
     const currentMonthKey = istToday().slice(0, 7);
+    // This seller's sales: Tally invoices whose salesman tag is linked to them
+    // (or whose dispatch is theirs), and their app dispatches Tally does not hold yet.
+    const istNow = `(NOW() AT TIME ZONE 'Asia/Kolkata')`;
+    const mine = (from, to) => `${salesLinesCte(schemaCaps, { from, to })}, mine AS (SELECT * FROM sales_lines WHERE seller_user_id = $1)`;
 
     const [monthlyRows, currentMonthRows, recentRows, activeDayRows] = await Promise.all([
       // Every calendar month the window touches. generate_series keeps a month
@@ -57,17 +61,13 @@ export const GET = stockRoute(async function GET(request) {
              INTERVAL '1 month'
            ) AS month_start
          ),
+         ${mine('$2', '$3')},
          agg AS (
            SELECT
-             DATE_TRUNC('month', s.dispatch_date) AS month_start,
-             COUNT(DISTINCT s.id) AS dispatch_count,
-             COALESCE(SUM(${netRevenue}), 0) AS total_value
-           FROM stock_outbound_shipments s
-           JOIN stock_outbound_shipment_items soi ON soi.outbound_shipment_id = s.id
-           JOIN stock_items i ON i.id = soi.item_id
-           WHERE ${owned}
-             AND ${shipped}
-             AND s.dispatch_date::date BETWEEN $2::date AND $3::date
+             DATE_TRUNC('month', m.day) AS month_start,
+             COUNT(DISTINCT m.src || m.doc_id) FILTER (WHERE NOT m.is_return) AS dispatch_count,
+             COALESCE(SUM(m.revenue), 0) AS total_value
+           FROM mine m
            GROUP BY 1
          )
          SELECT
@@ -80,16 +80,12 @@ export const GET = stockRoute(async function GET(request) {
         [appUser.id, range.from, range.to]
       ),
       sql(
-        `SELECT
-           TO_CHAR((NOW() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS today,
-           COUNT(DISTINCT s.id) AS this_month_count,
-           COALESCE(SUM(${netRevenue}), 0) AS this_month_value
-         FROM stock_outbound_shipments s
-         JOIN stock_outbound_shipment_items soi ON soi.outbound_shipment_id = s.id
-       JOIN stock_items i ON i.id = soi.item_id
-         WHERE ${owned}
-           AND DATE_TRUNC('month', s.dispatch_date) = DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata'))
-           AND ${shipped}`,
+        `WITH ${mine(`DATE_TRUNC('month', ${istNow})`, istNow)}
+         SELECT
+           TO_CHAR(${istNow}::date, 'YYYY-MM-DD') AS today,
+           COUNT(DISTINCT m.src || m.doc_id) FILTER (WHERE NOT m.is_return) AS this_month_count,
+           COALESCE(SUM(m.revenue), 0) AS this_month_value
+         FROM mine m`,
         [appUser.id]
       ),
       sql(
@@ -113,16 +109,12 @@ export const GET = stockRoute(async function GET(request) {
          LIMIT 10`,
         [appUser.id, range.from, range.to]
       ),
-      // Days with at least one dispatch, for the sales streak. No items join -
-      // one dispatch makes the day active regardless of value. dispatch_date is
-      // a bare TIMESTAMP holding UTC, so shift it to IST before taking the date
-      // or evening dispatches land on tomorrow.
+      // Days with at least one sale, for the sales streak (IST days).
       sql(
-        `SELECT DISTINCT TO_CHAR((s.dispatch_date AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS day
-         FROM stock_outbound_shipments s
-         WHERE ${owned}
-           AND ${shipped}
-           AND s.dispatch_date >= NOW() - INTERVAL '120 days'
+        `WITH ${mine(`${istNow}::date - 120`, istNow)}
+         SELECT DISTINCT TO_CHAR(m.day, 'YYYY-MM-DD') AS day
+         FROM mine m
+         WHERE NOT m.is_return
          ORDER BY day ASC`,
         [appUser.id]
       ),
@@ -143,18 +135,14 @@ export const GET = stockRoute(async function GET(request) {
 
     // Full last month for reference, plus the same days of it (1st..today's
     // day-of-month): the month-so-far is only ever compared with the latter.
-    const lastMtd = lastMonthToDateFilter('s.dispatch_date');
+    const lastMtd = `EXTRACT(DAY FROM m.day) <= EXTRACT(DAY FROM ${istNow})`;
     const lastMonthRows = await sql(
-      `SELECT COALESCE(SUM(${netRevenue}), 0) AS last_month_value,
-              COUNT(DISTINCT s.id) AS last_month_count,
-              COALESCE(SUM(${netRevenue}) FILTER (WHERE ${lastMtd}), 0) AS last_mtd_value,
-              COUNT(DISTINCT s.id) FILTER (WHERE ${lastMtd}) AS last_mtd_count
-       FROM stock_outbound_shipments s
-       JOIN stock_outbound_shipment_items soi ON soi.outbound_shipment_id = s.id
-       JOIN stock_items i ON i.id = soi.item_id
-       WHERE ${owned}
-         AND DATE_TRUNC('month', s.dispatch_date) = DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month')
-         AND ${shipped}`,
+      `WITH ${mine(`DATE_TRUNC('month', ${istNow} - INTERVAL '1 month')`, `(DATE_TRUNC('month', ${istNow})::date - 1)`)}
+       SELECT COALESCE(SUM(m.revenue), 0) AS last_month_value,
+              COUNT(DISTINCT m.src || m.doc_id) FILTER (WHERE NOT m.is_return) AS last_month_count,
+              COALESCE(SUM(m.revenue) FILTER (WHERE ${lastMtd}), 0) AS last_mtd_value,
+              COUNT(DISTINCT m.src || m.doc_id) FILTER (WHERE ${lastMtd} AND NOT m.is_return) AS last_mtd_count
+       FROM mine m`,
       [appUser.id]
     );
 
@@ -171,21 +159,19 @@ export const GET = stockRoute(async function GET(request) {
       // probably gone, and a list of those only discourages.
       // ponytail: "quiet" means quiet with this salesperson; a customer who
       // moved to a colleague still shows. Fine for a nudge list.
+      // ponytail: "lifetime" is the last 400 days; the Tally year starts in April anyway.
       sql(
-        `SELECT
-           c.id,
-           c.name,
-           TO_CHAR(MAX(s.dispatch_date), 'YYYY-MM-DD') AS last_order_on,
-           COALESCE(SUM(${netRevenue}), 0) AS lifetime_value
-         FROM stock_outbound_shipments s
-         JOIN stock_customers c ON c.id = s.customer_id
-         JOIN stock_outbound_shipment_items soi ON soi.outbound_shipment_id = s.id
-         JOIN stock_items i ON i.id = soi.item_id
-         WHERE ${owned}
-           AND ${shipped}
-         GROUP BY c.id, c.name
-         HAVING MAX(s.dispatch_date) < NOW() - INTERVAL '45 days'
-            AND MAX(s.dispatch_date) >= NOW() - INTERVAL '180 days'
+        `WITH ${mine(`${istNow}::date - 400`, istNow)}
+         SELECT
+           m.customer_key AS id,
+           MAX(m.customer) AS name,
+           TO_CHAR(MAX(m.day), 'YYYY-MM-DD') AS last_order_on,
+           COALESCE(SUM(m.revenue), 0) AS lifetime_value
+         FROM mine m
+         WHERE m.customer <> '—'
+         GROUP BY m.customer_key
+         HAVING MAX(m.day) < ${istNow}::date - 45
+            AND MAX(m.day) >= ${istNow}::date - 180
          ORDER BY lifetime_value DESC
          LIMIT 5`,
         [appUser.id]
@@ -220,7 +206,7 @@ export const GET = stockRoute(async function GET(request) {
       rank: rankAmong(goalRows, appUser.id),
       sellFirst: sellFirstRows.map(sellFirstItem),
       followUps: followUpRows.map((r) => ({
-        id: Number(r.id),
+        id: r.id,
         name: r.name,
         lastOrderOn: r.last_order_on,
         lifetimeValue: Number(r.lifetime_value),

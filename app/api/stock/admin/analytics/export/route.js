@@ -4,12 +4,12 @@ import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
   availableQtyExpr,
-  netRevenueExpr,
-  netUnitsExpr,
   idleSinceExpr,
   idleStockWhere,
-  marginAggregates,
+  lastTallySaleCte,
   marginColumns,
+  salesLinesCte,
+  salesMarginAggregates,
   shippedFilter,
   unitCostCte,
 } from '@/lib/stock-analytics-sql.mjs';
@@ -65,35 +65,20 @@ export const GET = stockRoute(async function GET(request) {
     const schemaCaps = await getStockSchemaCapabilities();
     // Same expressions the dashboard uses, so a CSV and the screen it was
     // exported from can never disagree.
-    const netRevenue = netRevenueExpr(schemaCaps, 'osi', 'i');
-    const netUnits = netUnitsExpr(schemaCaps, 'osi', 'i');
     const availableQty = availableQtyExpr(schemaCaps, 'i');
-    const outboundShipped = shippedFilter('s');
-    const outboundShippedO = shippedFilter('o');
+    const sales = salesLinesCte(schemaCaps);
 
     if (type === 'leaderboard') {
-      const salespersonLabelExpr = schemaCaps.hasOutboundSalespersonUserId
-        ? `COALESCE(spu.name, sp.name, 'Unassigned')`
-        : `COALESCE(sp.name, 'Unassigned')`;
-      const salespersonUserJoin = schemaCaps.hasOutboundSalespersonUserId
-        ? `LEFT JOIN stock_app_users spu ON spu.id = s.salesperson_user_id`
-        : '';
       const rows = await sql(
-        `WITH ${unitCostCte(schemaCaps)}, totals AS (
+        `WITH ${unitCostCte(schemaCaps)}, ${sales}, totals AS (
            SELECT
-             ${salespersonLabelExpr} AS salesperson,
-             COUNT(*)::int AS shipments,
-             COALESCE(SUM(${netUnits}), 0)::numeric(14,2) AS quantity,
-             COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS revenue,
-             ${marginAggregates(schemaCaps)}
-           FROM stock_outbound_shipments s
-           LEFT JOIN stock_sales_people sp ON sp.id = s.salesperson_id
-           ${salespersonUserJoin}
-           LEFT JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-           LEFT JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShipped}
+             sl.seller AS salesperson,
+             COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS shipments,
+             COALESCE(SUM(sl.cost_units), 0)::numeric(14,2) AS quantity,
+             COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS revenue,
+             ${salesMarginAggregates()}
+           FROM sales_lines sl
+           LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
            GROUP BY salesperson
          )
          SELECT salesperson, shipments, quantity, revenue, uncosted_revenue, cost, ${marginColumns()}
@@ -104,8 +89,8 @@ export const GET = stockRoute(async function GET(request) {
 
       const headers = [
         { label: 'Salesperson', accessor: 'salesperson' },
-        { label: 'Shipments', accessor: 'shipments' },
-        { label: 'Billable Units (sqft for stone)', accessor: 'quantity' },
+        { label: 'Invoices', accessor: 'shipments' },
+        { label: 'Units (boxes, bags, sqft; linked products)', accessor: 'quantity' },
         { label: 'Revenue (INR)', accessor: 'revenue' },
         { label: 'Cost (INR)', accessor: 'cost' },
         { label: 'Gross Profit (INR)', accessor: 'gross_profit' },
@@ -156,22 +141,18 @@ export const GET = stockRoute(async function GET(request) {
            SELECT
              date_trunc('${unit}', COALESCE(s.arrival_date, s.created_at))::date AS bucket,
              COUNT(*)::int AS arrivals,
-             COALESCE(SUM(s.grand_total), 0)::numeric(14,2) AS inbound_value
+             COALESCE(SUM(s.grand_total / (1 + COALESCE(s.gst_percent, 0) / 100.0)), 0)::numeric(14,2) AS inbound_value
            FROM stock_inbound_shipments s
            WHERE COALESCE(s.arrival_date, s.created_at)::date BETWEEN $1::date AND $2::date
-             AND s.approval_status <> 'rejected'
+             AND s.approval_status <> 'rejected' AND s.status <> 'cancelled'
            GROUP BY bucket
-         ), outbound AS (
+         ), ${sales}, outbound AS (
            SELECT
-             date_trunc('${unit}', s.dispatch_date)::date AS bucket,
-             COUNT(DISTINCT s.id)::int AS dispatches,
-             COALESCE(SUM(${netUnits}), 0)::numeric(14,2) AS dispatched_units,
-             COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS dispatched_value
-           FROM stock_outbound_shipments s
-           LEFT JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-           LEFT JOIN stock_items i ON i.id = osi.item_id
-           WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShipped}
+             date_trunc('${unit}', sl.day)::date AS bucket,
+             COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS dispatches,
+             COALESCE(SUM(sl.cost_units), 0)::numeric(14,2) AS dispatched_units,
+             COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS dispatched_value
+           FROM sales_lines sl
            GROUP BY bucket
          )
          SELECT
@@ -190,26 +171,21 @@ export const GET = stockRoute(async function GET(request) {
       const headers = [
         { label: unit === 'day' ? 'Date' : 'Month', accessor: 'month' },
         { label: 'Arrivals', accessor: 'arrivals' },
-        { label: 'Inbound Value (INR)', accessor: 'inbound_value' },
-        { label: 'Dispatches', accessor: 'dispatches' },
-        { label: 'Dispatched Billable Units', accessor: 'dispatched_units' },
-        { label: 'Dispatched Value (INR)', accessor: 'dispatched_value' },
+        { label: 'Purchases before GST (INR)', accessor: 'inbound_value' },
+        { label: 'Invoices', accessor: 'dispatches' },
+        { label: 'Units sold (linked products)', accessor: 'dispatched_units' },
+        { label: 'Sales before GST, less returns (INR)', accessor: 'dispatched_value' },
       ];
       return csvResponse(`monthly_trends_${range.startDate}_to_${range.endDate}.csv`, rowsToCsv(headers, rows));
     }
 
     if (type === 'reorder') {
       const rows = await sql(
-        `WITH velocity AS (
-           SELECT
-             osi.item_id,
-             SUM(${netUnits})::numeric AS sold_in_range
-           FROM stock_outbound_shipment_items osi
-           JOIN stock_outbound_shipments o ON o.id = osi.outbound_shipment_id
-           JOIN stock_items i ON i.id = osi.item_id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShippedO}
-           GROUP BY osi.item_id
+        `WITH ${sales}, velocity AS (
+           SELECT sl.item_id, SUM(sl.cost_units)::numeric AS sold_in_range
+           FROM sales_lines sl
+           WHERE sl.app_stock AND sl.item_id IS NOT NULL
+           GROUP BY sl.item_id
          )
          SELECT
            i.sku,
@@ -244,7 +220,7 @@ export const GET = stockRoute(async function GET(request) {
 
     if (type === 'deadstock') {
       const rows = await sql(
-        `WITH ${unitCostCte(schemaCaps)}
+        `WITH ${unitCostCte(schemaCaps)}, ${lastTallySaleCte()}
          SELECT
            i.sku,
            i.name,
@@ -253,14 +229,15 @@ export const GET = stockRoute(async function GET(request) {
            i.unit_of_measure,
            uc.cost_per_unit::numeric(14,2) AS unit_cost,
            (${availableQty} * uc.cost_per_unit)::numeric(14,2) AS estimated_value,
-           (SELECT MAX(o2.dispatch_date) FROM stock_outbound_shipment_items osi2
+           GREATEST((SELECT MAX(o2.dispatch_date) FROM stock_outbound_shipment_items osi2
               JOIN stock_outbound_shipments o2 ON o2.id = osi2.outbound_shipment_id
-              WHERE osi2.item_id = i.id AND ${shippedFilter('o2')}) AS last_dispatch_date,
-           (CURRENT_DATE - (${idleSinceExpr(schemaCaps, 'i')})::date)::int AS days_idle
+              WHERE osi2.item_id = i.id AND ${shippedFilter('o2')}), lts.last_day) AS last_dispatch_date,
+           (CURRENT_DATE - (${idleSinceExpr(schemaCaps, 'i', 'lts')})::date)::int AS days_idle
          FROM stock_items i
          LEFT JOIN stock_divisions d ON d.id = i.division_id
          LEFT JOIN unit_cost uc ON uc.item_id = i.id
-         WHERE ${idleStockWhere(schemaCaps, 'i', '$1::date')}
+         LEFT JOIN last_tally_sale lts ON lts.item_id = i.id
+         WHERE ${idleStockWhere(schemaCaps, 'i', '$1::date', 'lts')}
          ORDER BY estimated_value DESC NULLS LAST, units_idle DESC`,
         [startDate]
       );
@@ -272,7 +249,7 @@ export const GET = stockRoute(async function GET(request) {
         { label: 'Unit', accessor: 'unit_of_measure' },
         { label: 'Unit Cost (INR)', accessor: (row) => row.unit_cost ?? 'unknown' },
         { label: 'Estimated Value (INR)', accessor: (row) => row.estimated_value ?? 'unknown' },
-        { label: 'Last Dispatch', accessor: (row) => row.last_dispatch_date ? new Date(row.last_dispatch_date).toISOString().slice(0, 10) : 'never' },
+        { label: 'Last Sale', accessor: (row) => row.last_dispatch_date ? new Date(row.last_dispatch_date).toISOString().slice(0, 10) : 'never' },
         { label: 'Days Idle', accessor: 'days_idle' },
       ];
       return csvResponse(`dead_stock_since_${startDate}.csv`, rowsToCsv(headers, rows));

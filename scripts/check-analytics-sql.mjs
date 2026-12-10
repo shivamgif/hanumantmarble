@@ -9,8 +9,8 @@ import {
   availableQtyExpr,
   freightRepeatFlagExpr,
   freightRepeatedAmountExpr,
+  dispatchDayExpr,
   goalProgressSql,
-  lastMonthToDateFilter,
   monthProgress,
   rankAmong,
   sellFirstSql,
@@ -23,6 +23,9 @@ import {
   idleSinceExpr,
   idleStockWhere,
   IDLE_STOCK_DAYS,
+  salesLinesCte,
+  salesMarginAggregates,
+  salesStillLoadingSql,
 } from '../lib/stock-analytics-sql.mjs';
 
 const modern = { hasStoneSqft: true, hasOutboundSalespersonUserId: true };
@@ -172,14 +175,37 @@ assert.match(freightRepeatFlagExpr('f'), /COUNT\(DISTINCT f\)/, 'the freight col
 // One query feeds the admin goal tracker and a salesperson's rank card.
 for (const caps of [{ ...modern, hasUserCanSell: true }, { ...legacy, hasUserCanSell: false }]) {
   const goals = goalProgressSql(caps);
-  assert.ok(goals.includes(ownershipFilter(caps, 'o', 'u.id')), 'ownership must match the salesperson page');
+  assert.ok(goals.includes('sales_lines AS ('), 'goals count Tally and app sales, like every other figure');
+  assert.match(goals, /GROUP BY sl\.seller_user_id/, 'a sale is the seller\'s by the shared seller rule');
   assert.ok(goals.includes(sellerFilter(caps, 'u')), 'only sellers are ranked');
   assert.ok(goals.includes(shippedFilter('o')), 'drafts and rejections never count');
   assert.match(goals, /last_mtd_rev/);
-  assert.doesNotMatch(goals, /LIMIT/, 'the admin route adds its own LIMIT; the rank needs everyone');
+  // Month-so-far is compared with the same days of last month, not all of it.
+  assert.match(goals, /EXTRACT\(DAY FROM sl\.day\) <= EXTRACT\(DAY FROM/);
+  assert.doesNotMatch(goals.slice(goals.lastIndexOf('SELECT')), /LIMIT/, 'the admin route adds its own LIMIT; the rank needs everyone');
 }
-// Month-so-far is compared with the same days of last month, not all of it.
-assert.match(lastMonthToDateFilter('s.dispatch_date'), /EXTRACT\(DAY FROM s\.dispatch_date\) <= EXTRACT\(DAY FROM/);
+
+// --- sales lines (Tally first) ---------------------------------------------------
+const lines = salesLinesCte(modern);
+// A dispatch linked to a Tally invoice is that invoice: counted once, as Tally's.
+// Until the invoice's lines load, the dispatch stands in for it.
+assert.match(lines, /o\.tally_voucher_id IS NULL OR NOT tv\.lines_loaded/, 'a linked sale counts once');
+assert.match(lines, /kind = 'credit_note' THEN -1/, 'credit notes subtract');
+assert.match(lines, /NOT v\.is_cancelled AND v\.deleted_in_tally_at IS NULL/, 'cancelled and deleted Tally vouchers never count');
+assert.match(lines, /v\.state <> 'ignored'/);
+assert.ok(lines.includes(shippedFilter('o')), 'app drafts and rejections never count');
+assert.ok(lines.includes(netRevenueExpr(modern, 'osi', 'i')), 'app revenue uses the billable-units rule');
+assert.match(lines, /sell_unit = 'piece' AND i\.pieces_per_box > 0 THEN .*\/ i\.pieces_per_box/s, 'pieces are costed as part-boxes');
+assert.match(lines, /v\.voucher_date BETWEEN \(\$1\)::date AND \(\$2\)::date/, 'the range is applied inside, to Tally');
+assert.ok(lines.includes(`${dispatchDayExpr('o.dispatch_date')} BETWEEN ($1)::date AND ($2)::date`), 'and to the app, on IST days');
+assert.match(salesLinesCte(modern, { from: '$3', to: '$4', name: 'prev' }), /^prev AS \(.*BETWEEN \(\$3\)::date AND \(\$4\)::date/s);
+// A dispatch_date at midnight is a picked day; anything else is UTC NOW() and shifts to IST.
+assert.match(dispatchDayExpr('x'), /x::time = '00:00' THEN x::date ELSE \(x AT TIME ZONE 'UTC' AT TIME ZONE 'Asia\/Kolkata'\)::date/);
+const margin = salesMarginAggregates();
+assert.match(margin, /cost_per_unit IS NOT NULL AND sl\.cost_units IS NOT NULL/, 'a line is costed only when both sides are known');
+assert.match(margin, /FILTER \(WHERE NOT/, 'everything else is uncosted revenue, never pure profit');
+assert.match(salesStillLoadingSql(), /NOT v\.lines_loaded/);
+assert.match(salesStillLoadingSql(), /NOT EXISTS .*tally_voucher_id = v\.id/s, 'a voucher a dispatch stands in for is not "loading"');
 
 const team = [
   { id: 1, goal: 100000, actual: 80000, last_mtd_rev: 70000 }, // 80%

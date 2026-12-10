@@ -90,14 +90,14 @@ const ChartBox = ({ children, clickable, height = 'h-72' }) => (
 
 const pctChange = (current, previous) => (previous > 0 ? ((current - previous) / previous) * 100 : null);
 
-/** Revenue per bucket, with dispatch count in the tooltip; headline is the range vs the one before it. */
-export function SalesRevenueChart({ data, range, periodTotals, onDrill }) {
+/** Sales per bucket, with invoice count in the tooltip; headline is the range vs the one before it. */
+export function SalesRevenueChart({ data, range, periodTotals, stillLoading = 0, onDrill }) {
   const t = useT();
   const [table, tableButton] = useTableView();
   const { tick, long, drill } = useBuckets(range, onDrill);
   if (!data || data.length === 0) return <Empty title={t('revenueTrend')} />;
 
-  const rows = data.map((d) => ({ bucket: d.bucket, revenue: Number(d.revenue || 0), dispatches: Number(d.total || 0), delivered: Number(d.delivered || 0) }));
+  const rows = data.map((d) => ({ bucket: d.bucket, revenue: Number(d.revenue || 0), dispatches: Number(d.total || 0), returns: Number(d.returns || 0) }));
   const last = rows[rows.length - 1].bucket;
   const current = Number(periodTotals?.current?.revenue || 0);
   const previous = Number(periodTotals?.previous?.revenue || 0);
@@ -116,6 +116,11 @@ export function SalesRevenueChart({ data, range, periodTotals, onDrill }) {
         onDrill ? t('clickToDrill') : null,
       ].filter(Boolean).join(' · ')}
     >
+      {stillLoading > 0 ? (
+        <p className="mb-3 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+          {formatCompactNumber(stillLoading)} {t('stillLoading')}
+        </p>
+      ) : null}
       <div className="mb-4 flex flex-wrap items-end gap-x-3 gap-y-1">
         <span className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">{formatCompactINR(current)}</span>
         {change != null ? <TrendCapsule value={change} isPositive={change >= 0} /> : null}
@@ -128,7 +133,7 @@ export function SalesRevenueChart({ data, range, periodTotals, onDrill }) {
           columns={[
             { key: 'bucket', label: t('period'), format: long },
             { key: 'dispatches', label: t('dispatchesUnit') },
-            { key: 'delivered', label: t('delivered') },
+            { key: 'returns', label: t('returns'), format: formatINR },
             { key: 'revenue', label: t('revenue'), format: formatINR },
           ]}
           rows={rows}

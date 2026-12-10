@@ -317,7 +317,7 @@ function AnalyticsDashboardInner() {
         />
       ),
     },
-    revenue: { title: t('w.revenue'), node: <SalesRevenueChart data={dispatchTrend} range={dataRange} periodTotals={periodTotals} onDrill={setDrill} /> },
+    revenue: { title: t('w.revenue'), node: <SalesRevenueChart data={dispatchTrend} range={dataRange} periodTotals={periodTotals} stillLoading={adminAnalytics?.stillLoading} onDrill={setDrill} /> },
     pending: {
       title: t('w.pending'),
       node: (
