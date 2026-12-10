@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
-import { hashSourceToken, recheckHeld } from '@/lib/tally-sync';
+import { hashSourceToken, recheckHeld, tallyAdminGuard } from '@/lib/tally-sync';
 import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
 import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
@@ -14,13 +14,7 @@ import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 const KINDS = ['sale', 'credit_note', 'transfer', 'purchase', 'ignore'];
 const json = (body, status = 200) => NextResponse.json(body, { status });
 
-async function guard(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: json({ error: 'Unauthorized' }, 401) };
-  if (!(await ensureDatabaseAvailable())) return { error: json({ error: 'Database not configured' }, 503) };
-  if (!getRoleFlags(appUser?.role).canApprove) return { error: json({ error: 'Forbidden' }, 403) };
-  return { appUser };
-}
+const guard = tallyAdminGuard;
 
 const VOUCHER_COLS = `v.id, v.company_id, v.kind, v.voucher_type, v.voucher_number, v.voucher_date::text AS voucher_date,
   v.party_ledger, v.grand_total, v.state, v.problems, v.alter_id, v.missing_since, v.decision_note, v.updated_at`;

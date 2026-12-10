@@ -1,12 +1,12 @@
 import { gunzipSync } from 'node:zlib';
 import { sql, withTenant } from '@/lib/db';
-import { hello, pushLines, pushVouchers, reportError, rollcall, sourceTenant } from '@/lib/tally-sync';
+import { hello, pushItems, pushLines, pushVouchers, reportError, rollcall, sourceTenant } from '@/lib/tally-sync';
 
 // Pushes are gzipped JSON: { kind, ... } with Tally's raw XML inside. Tally's
 // XML is mostly empty tags, so 50 invoices (~5 MB) compress to well under 1 MB.
 const MAX_COMPRESSED = 5 * 1024 * 1024;
 const MAX_UNPACKED = 60 * 1024 * 1024;
-const HANDLERS = { hello, vouchers: pushVouchers, lines: pushLines, rollcall, error: reportError };
+const HANDLERS = { hello, vouchers: pushVouchers, lines: pushLines, items: pushItems, rollcall, error: reportError };
 
 const answer = (status, body) => Response.json(body, { status });
 
@@ -42,7 +42,7 @@ export async function POST(request) {
   const read = await readBody(request);
   if (read.error) return answer(read.status, { error: read.error });
   const handler = HANDLERS[read.body?.kind];
-  if (!handler) return answer(400, { error: `Unknown kind "${read.body?.kind}". Use hello, vouchers, lines, rollcall or error.` });
+  if (!handler) return answer(400, { error: `Unknown kind "${read.body?.kind}". Use hello, vouchers, lines, items, rollcall or error.` });
 
   let failure = null;
   const response = await withTenant(source.tenantId, async () => {

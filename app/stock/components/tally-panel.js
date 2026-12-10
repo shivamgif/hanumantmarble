@@ -6,6 +6,7 @@ import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PR
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TallyNames } from './tally-names';
+import { TallyProducts } from './tally-products';
 
 /**
  * Settings → Tally (Phase 1: store and check, no stock effect).
@@ -74,11 +75,11 @@ export function TallyPanel() {
       .finally(() => setBusy(false));
   }, []);
 
-  async function send(method, body, success) {
+  async function send(method, body, success, url = API) {
     setBusy(true);
     setFeedback({ kind: '', message: '' });
     try {
-      const res = await fetch(API, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Request failed');
       const rechecked = json.rechecked ? Object.entries(json.rechecked).filter(([, n]) => n).map(([s, n]) => `${n} ${STATE_LABELS[s]?.toLowerCase() || s}`) : [];
@@ -299,6 +300,8 @@ export function TallyPanel() {
       ) : null}
 
       <TallyNames ask={ask} send={send} />
+
+      <TallyProducts ask={ask} send={send} />
 
       <div className={CLASSES.card}>
         <h2 className={`${CLASSES.title} flex items-center gap-2`}><Link2 className="h-4 w-4" /> Dispatch links</h2>

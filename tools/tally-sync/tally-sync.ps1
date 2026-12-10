@@ -17,6 +17,8 @@
   At start (the PC is switched off at closing, so this is each morning):
     the header scan (MasterID >= the app's 45-day mark, or AlterID > cursor;
     walks the year, ~23 s) -> roll-call to the app -> fetch what it asks for.
+    Then, if Tally's masters changed since the app last stored them (AltMstId),
+    the item list (name, group, unit, closing; ~3.4 s, ~4 MB) as an "items" push.
 
   Safety (rules from the 2026-12-08/09 incidents):
     - Export requests only: a body with Import or Execute is refused.
@@ -66,6 +68,9 @@ function Req-Companies {
 }
 function Req-Types([string]$Company) {
   "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VT</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>`$`$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>$(Esc $Company)</SVCURRENTCOMPANY></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=`"VT`" ISMODIFY=`"No`"><TYPE>VoucherType</TYPE><FETCH>Name, Parent, IsActive</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"
+}
+function Req-Items([string]$Company) {
+  "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Items</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>`$`$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>$(Esc $Company)</SVCURRENTCOMPANY></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=`"Items`" ISMODIFY=`"No`"><TYPE>StockItem</TYPE><FETCH>Parent, BaseUnits, MasterID, ClosingBalance</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"
 }
 function Req-Voucher([string]$Company, [long]$MasterId) {
   $fields = 'Date','VoucherTypeName','VoucherNumber','GUID','MasterID','AlterID','BasicShipVesselNo','PartyLedgerName','AllInventoryEntries','LedgerEntries' | ForEach-Object { "<FETCH>$_</FETCH>" }
@@ -179,6 +184,7 @@ function Read-Companies([string]$Xml) {
       Name = [Net.WebUtility]::HtmlDecode($_.Groups[1].Value)
       Guid = ([regex]::Match($block, '<GUID[^>]*>\s*([^<\s]+)')).Groups[1].Value
       AltVchId = [long]('0' + ([regex]::Match($block, '<ALTVCHID[^>]*>\s*(\d+)')).Groups[1].Value)
+      AltMstId = [long]('0' + ([regex]::Match($block, '<ALTMSTID[^>]*>\s*(\d+)')).Groups[1].Value)
     }
   }
 }
@@ -269,6 +275,19 @@ function Start-Check($Company) {
     Log "Roll-call: $($reply.missing) missing from Tally, $(@($reply.refetch).Count) to fetch"
     if (@($reply.refetch).Count) { Push-Replies $Company.Guid (Get-Vouchers $Company @($reply.refetch)) }
   }
+  Send-Items $Company
+}
+
+# Tally's item list, for linking items to app products. Once per start, and
+# only when Tally's masters changed since the app stored the list.
+function Send-Items($Company) {
+  $cur = $script:Cursors[$Company.Guid]
+  if (-not $DryRun -and ($Company.AltMstId -le 0 -or [long]$cur.itemsAltMstId -eq $Company.AltMstId)) { return }
+  $t0 = Get-Date
+  $xml = Invoke-Tally (Req-Items $Company.Name)
+  Log ("Item list {0}: {1:N1} s, {2:N0} chars" -f $Company.Name, ((Get-Date) - $t0).TotalSeconds, $xml.Length)
+  $reply = Send-App @{ kind = 'items'; companyGuid = $Company.Guid; altMstId = $Company.AltMstId; xml = $xml }
+  if ($reply) { Use-Reply $reply; Log "Item list stored: $($reply.counts.items) items, $($reply.counts.gone) no longer in Tally" }
 }
 
 function Sync-Company($Company) {
