@@ -1,10 +1,12 @@
 'use client';
 
-import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { Search, X } from 'lucide-react';
+import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { unitKind } from '@/lib/tally-products.mjs';
+import { TabTrack } from './tab-track';
+import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
  * Settings → Tally → Tally products → Products: which app product each Tally
@@ -13,12 +15,12 @@ import { unitKind } from '@/lib/tally-products.mjs';
  */
 
 const API = '/api/stock/tally-sync/products';
-const SUBTLE = 'text-[11px] font-bold text-slate-500';
-const SECTION = 'text-xs font-black uppercase tracking-widest text-slate-500';
+const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
+const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
 const spaces = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(n) === 1 ? one : many}`;
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
-const PAGE = 40;
+const PAGE = 100;
 // A request has about 10 s on the server; a product takes about 10 queries: made 20 at a time, links 500.
 const MAKE_BATCH = 20;
 const LINK_BATCH = 500;
@@ -26,6 +28,9 @@ const GRADES = ['Premium', 'Commercial', 'Standard'];
 const STATES = [
   ['check', 'To check'], ['pick', 'To pick'], ['create', 'To create'], ['match', 'Matches'], ['linked', 'Linked'],
 ];
+const STATE_CHIP = { check: ['amber', 'Check'], pick: ['amber', 'Pick'], create: ['blue', 'New'], match: ['green', 'Match'], linked: ['green', 'Linked'] };
+const COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,0.85fr)_minmax(0,1.6fr)]';
+const SEARCH_CLASS = `${FORM_INPUT_CLASS} pl-9`;
 const STATE_NOTE = {
   check: 'Matches, but check it: the names agree only after a spelling fix, or another Tally item has the same product.',
   pick: 'Several app products could be it, or the name fits but not the size, pieces or grade.',
@@ -44,7 +49,7 @@ function startChoice(row) {
   return { to: 'create', ...row.create, pieces: row.create.pieces ?? '', on: !row.create.doubtful };
 }
 
-export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
+export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) {
   const [open, setOpen] = useState(null); // group key
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
@@ -52,7 +57,8 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
   const [shown, setShown] = useState(PAGE);
   const [choice, setChoice] = useState({}); // Tally name → choice
   const [typed, setTyped] = useState({}); // Tally name → text in "other product"
-  const [progress, setProgress] = useState(''); // while batches are sent
+  const [findGroup, setFindGroup] = useState('');
+  const [find, setFind] = useState('');
 
   const loadGroup = useCallback((key) => {
     setError('');
@@ -79,81 +85,75 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
   const set = (name, patch) => setChoice((c) => ({ ...c, [name]: { ...c[name], ...patch } }));
   const ready = (c) => (c.to === 'product' ? Boolean(c.id) : spaces(c.name).length >= 2 && (!tile || (/^\d{3,4}x\d{3,4}$/i.test(c.size || '') && Number(c.pieces) >= 1)));
   const rows = view?.rows || [];
-  const changed = (r) => {
-    const c = choice[r.name];
-    return c && c.on && ready(c) && !(r.link && c.to === 'product' && c.id === r.link.targetId);
-  };
+  // A row can be ticked when its answer is complete and differs from its link.
+  const tickable = (r) => { const c = choice[r.name]; return Boolean(c) && ready(c) && !(r.link && c.to === 'product' && c.id === r.link.targetId); };
+  const changed = (r) => tickable(r) && choice[r.name].on;
+  const doubtful = (r) => choice[r.name]?.to === 'create' && r.create.doubtful;
   const toLink = rows.filter((r) => changed(r) && choice[r.name].to === 'product');
   const toCreate = rows.filter((r) => changed(r) && choice[r.name].to === 'create');
+  const makes = view?.groupLinked ? toCreate : [];
   const after = () => { loadGroup(open); reload(); };
 
-  // Sends rows in batches, one after another. Rows with the same key stay in one batch
-  // (the same new product twice is made once there). Stops at the first refusal.
-  async function inBatches({ action, rows: picked, size, toItem, keyOf = (r) => r.name, verb, finish }) {
-    const batches = [];
-    let current = [];
-    picked.forEach((r, i) => {
-      current.push(r);
-      const next = picked[i + 1];
-      if (current.length >= size && (!next || keyOf(next) !== keyOf(r))) { batches.push(current); current = []; }
-    });
-    if (current.length) batches.push(current);
-    let sent = 0;
-    try {
-      for (const batch of batches) {
-        setProgress(`${verb} ${sent.toLocaleString('en-IN')} of ${picked.length.toLocaleString('en-IN')}…`);
-        const res = await fetch(API, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, items: batch.map(toItem) }) });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || 'The server did not answer in time.');
-        sent += batch.length;
-      }
-      toast.success(finish(sent));
-    } catch (err) {
-      toast.error(`${err.message} ${sent ? `The first ${sent.toLocaleString('en-IN')} are done; the rest are still in the list.` : 'Nothing was saved from this batch.'}`);
-    } finally {
-      setProgress('');
-      after();
-    }
-  }
   const list = (picked, describe) => `${picked.slice(0, 10).map((r) => `${spaces(r.name)} → ${describe(r)}`).join('; ')}${picked.length > 10 ? `; and ${picked.length - 10} more` : ''}.`;
+  const makeKey = (r) => { const c = choice[r.name]; return `${spaces(c.name).toLowerCase()}|${c.size || ''}|${c.grade || ''}`; };
 
-  const linkAll = () => ask(`Link ${plural(toLink.length, 'Tally item', 'Tally items')}?`,
-    list(toLink, (r) => productLabel(products.get(choice[r.name].id) || { name: '?' })),
-    () => inBatches({ action: 'link_items', rows: toLink, size: LINK_BATCH, verb: 'Linking',
-      toItem: (r) => ({ tallyName: r.name, targetId: choice[r.name].id }), finish: (n) => `${plural(n, 'item', 'items')} linked.` }));
-  const createAll = () => ask(`Make ${plural(toCreate.length, 'product', 'products')} from Tally?`,
-    `${list(toCreate, (r) => { const c = choice[r.name]; return [spaces(c.name), c.size, c.pieces ? `${c.pieces} pcs` : null, c.grade, r.create.type].filter(Boolean).join(' · '); })} Brand and division come from the stock group, and the type too unless shown. The same product twice is made once and both are linked. Rates and stock stay empty.`,
-    () => {
-      const keyOf = (r) => { const c = choice[r.name]; return `${spaces(c.name).toLowerCase()}|${c.size || ''}|${c.grade || ''}`; };
-      return inBatches({
-        action: 'create_items', rows: [...toCreate].sort((a, b) => keyOf(a).localeCompare(keyOf(b))), size: MAKE_BATCH, keyOf, verb: 'Making',
-        toItem: (r) => { const c = choice[r.name]; return { tallyName: r.name, name: spaces(c.name), size: c.size || null, pieces: c.pieces ? Number(c.pieces) : null, grade: c.grade || null }; },
-        finish: (n) => `${plural(n, 'Tally item', 'Tally items')} made into products and linked.`,
-      });
-    });
+  // One confirm, then one pop-up: the links first, then the new products.
+  const go = () => {
+    const parts = [toLink.length ? `link ${plural(toLink.length, 'item', 'items')}` : '', makes.length ? `make ${plural(makes.length, 'product', 'products')}` : ''].filter(Boolean);
+    const summary = [toLink.length ? `${plural(toLink.length, 'item', 'items')} linked` : '', makes.length ? `${plural(makes.length, 'Tally item', 'Tally items')} made into products` : ''].filter(Boolean).join(', ');
+    const total = toLink.length + makes.length;
+    ask(`${parts.join(' and ').replace(/^./, (c) => c.toUpperCase())}?`,
+      [
+        toLink.length ? `Link: ${list(toLink, (r) => productLabel(products.get(choice[r.name].id) || { name: '?' }))}` : '',
+        makes.length ? `Make: ${list(makes, (r) => { const c = choice[r.name]; return [spaces(c.name), c.size, c.pieces ? `${c.pieces} pcs` : null, c.grade, r.create.type].filter(Boolean).join(' · '); })} Brand and division come from the stock group, and the type too unless shown. The same product twice is made once and both are linked. Rates and stock stay empty.` : '',
+      ].filter(Boolean).join(' '),
+      () => run({
+        title: parts.length === 2 ? 'Linking and making products' : toLink.length ? 'Linking items' : 'Making products',
+        finish: (n) => (n === total ? `${summary}.` : `${plural(n, 'item', 'items')} of ${total.toLocaleString('en-IN')} done.`),
+        after,
+        steps: [
+          toLink.length ? { label: 'Linking', rows: toLink, size: LINK_BATCH, url: API,
+            body: (b) => ({ action: 'link_items', items: b.map((r) => ({ tallyName: r.name, targetId: choice[r.name].id })) }) } : null,
+          makes.length ? { label: 'Making products', rows: [...makes].sort((a, b) => makeKey(a).localeCompare(makeKey(b))), size: MAKE_BATCH, keyOf: makeKey, url: API,
+            body: (b) => ({ action: 'create_items', items: b.map((r) => { const c = choice[r.name]; return { tallyName: r.name, name: spaces(c.name), size: c.size || null, pieces: c.pieces ? Number(c.pieces) : null, grade: c.grade || null }; }) }) } : null,
+        ].filter(Boolean),
+      }));
+  };
 
   const counts = Object.fromEntries(STATES.map(([s]) => [s, rows.filter((r) => r.state === s).length]));
-  const visible = rows.filter((r) => r.state === filter);
+  const q = spaces(find).toUpperCase();
+  const visible = rows.filter((r) => r.state === filter && (!q || spaces(r.name).toUpperCase().includes(q)));
+  const page = visible.slice(0, shown);
+  // Select all: every complete row in this tab, except the doubtful ones (negative in Tally, never moved).
+  const selectable = visible.filter((r) => tickable(r) && !doubtful(r));
+  const leftOut = visible.filter((r) => tickable(r) && doubtful(r));
+  const unready = visible.filter((r) => !tickable(r) && !(r.link && choice[r.name]?.id === r.link.targetId));
+  const tickAll = (list2, on) => setChoice((c) => { const next = { ...c }; for (const r of list2) next[r.name] = { ...next[r.name], on }; return next; });
+  const elsewhere = toLink.length + toCreate.length - visible.filter(changed).length;
 
   const rowView = (r) => {
     const c = choice[r.name] || {};
     const candidates = r.link ? [r.link.targetId] : r.proposal?.ids ?? (r.proposal?.id ? [r.proposal.id] : []);
     const value = c.to === 'create' ? 'create' : c.id && candidates.includes(c.id) ? String(c.id) : c.id ? 'other' : c.to === 'product' && typed[r.name] != null ? 'other' : '';
+    const [tone, word] = STATE_CHIP[r.state] || ['grey', r.state];
     return (
-      <div key={r.name} className="rounded-lg border border-border/40 px-4 py-2 text-sm">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <label className="flex min-w-[14rem] items-start gap-2">
-            <input type="checkbox" className="mt-1" checked={Boolean(c.on)} disabled={!ready(c)} aria-label={`Include ${spaces(r.name)}`}
-              onChange={(e) => set(r.name, { on: e.target.checked })} />
-            <span>
-              <b title={r.name}>{spaces(r.name)}</b>
-              <span className={SUBTLE}> · Tally stock {r.closing.toLocaleString('en-IN')}</span>
-              {r.link ? <span className={`block text-[11px] font-bold text-emerald-600`}>Linked{r.link.by ? ` by ${r.link.by}` : ''} {day(r.link.at)}</span> : null}
-              {r.proposal?.check ? <span className={`block text-[11px] font-bold text-amber-600`}>Matches only after a spelling fix</span> : null}
-              {r.others.length ? <span className={`block text-[11px] font-bold text-amber-600`} title={r.others.join('\n')}>Also {r.link ? 'linked' : 'proposed'} for: {r.others.slice(0, 2).map(spaces).join(' · ')}{r.others.length > 2 ? ` +${r.others.length - 2}` : ''}</span> : null}
-            </span>
-          </label>
-          <SelectField aria-label={`App product for ${spaces(r.name)}`} value={value} className={`${FORM_INPUT_CLASS} max-w-[24rem]`}
+      <div key={r.name} className={`${rowClass(changed(r))} ${COLS}`}>
+        <RowCheck label={`Include ${spaces(r.name)}`} checked={c.on} disabled={!tickable(r)} onChange={(on) => set(r.name, { on })} />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="font-medium" title={r.name}>{spaces(r.name)}</b>
+            <Chip tone={tone}>{word}</Chip>
+            {doubtful(r) ? <Chip tone="red" title="Negative in Tally and never on a sale or purchase here">Negative in Tally</Chip> : null}
+          </div>
+          <div className={SUBTLE}>
+            Tally stock {r.closing.toLocaleString('en-IN')}
+            {r.link ? ` · linked${r.link.by ? ` by ${r.link.by}` : ''} ${day(r.link.at)}` : ''}
+          </div>
+          {r.proposal?.check ? <div className="text-[11px] font-bold text-amber-600">Matches only after a spelling fix</div> : null}
+          {r.others.length ? <div className="text-[11px] font-bold text-amber-600" title={r.others.join('\n')}>Also {r.link ? 'linked' : 'proposed'} for: {r.others.slice(0, 2).map(spaces).join(' · ')}{r.others.length > 2 ? ` +${r.others.length - 2}` : ''}</div> : null}
+        </div>
+        <div className="col-start-2 min-w-0 space-y-2 md:col-start-auto">
+          <SelectField aria-label={`App product for ${spaces(r.name)}`} value={value} className={FORM_INPUT_CLASS}
             onChange={(e) => {
               const v = e.target.value;
               if (v === 'create') set(r.name, { to: 'create', name: c.name ?? r.create.name, size: c.size ?? r.create.size, pieces: c.pieces ?? r.create.pieces ?? '', grade: c.grade ?? r.create.grade, on: true });
@@ -165,91 +165,137 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
             <option value="other">Another app product…</option>
             <option value="create">Make a new product</option>
           </SelectField>
+          {value === 'other' ? (
+            <input aria-label={`Find the app product for ${spaces(r.name)}`} list="tally-item-products" placeholder="Type to find an app product"
+              value={typed[r.name] ?? (c.id ? productLabel(products.get(c.id) || { name: '' }) : '')} className={FORM_INPUT_CLASS}
+              onChange={(e) => { const id = byLabel.get(e.target.value) ?? null; setTyped((t) => ({ ...t, [r.name]: e.target.value })); set(r.name, { to: 'product', id, on: Boolean(id) }); }} />
+          ) : null}
+          {c.to === 'create' ? (
+            <>
+              <div className={`grid gap-2 ${tile ? 'grid-cols-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_4.5rem_7.5rem]' : 'grid-cols-1'}`}>
+                <input aria-label={`New product name for ${spaces(r.name)}`} value={c.name ?? ''} className={`${FORM_INPUT_CLASS} ${tile ? 'col-span-2 sm:col-span-1' : ''}`}
+                  onChange={(e) => set(r.name, { name: e.target.value })} />
+                {tile ? (
+                  <>
+                    <input aria-label="Size" placeholder="600x1200" value={c.size ?? ''} className={FORM_INPUT_CLASS} onChange={(e) => set(r.name, { size: e.target.value.toLowerCase() })} />
+                    <input aria-label="Pieces per box" type="number" min="1" max="50" placeholder="pcs" value={c.pieces ?? ''} className={FORM_INPUT_CLASS} onChange={(e) => set(r.name, { pieces: e.target.value })} />
+                    <SelectField aria-label="Grade" value={c.grade ?? ''} className={FORM_INPUT_CLASS} onChange={(e) => set(r.name, { grade: e.target.value || null })}>
+                      <option value="">No grade</option>
+                      {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
+                    </SelectField>
+                  </>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {!tile && r.create.type ? <Chip>Type: {r.create.type}</Chip> : null}
+                {tile && r.create.piecesGuessed && String(c.pieces) === String(r.create.pieces) ? <Chip tone="amber">Pieces guessed from the app&apos;s {r.create.size} tiles: check</Chip> : null}
+                {tile && !c.pieces ? <Chip tone="amber">Give the pieces per box</Chip> : null}
+              </div>
+            </>
+          ) : null}
         </div>
-        {value === 'other' ? (
-          <input aria-label={`Find the app product for ${spaces(r.name)}`} list="tally-item-products" placeholder="Type to find an app product"
-            value={typed[r.name] ?? (c.id ? productLabel(products.get(c.id) || { name: '' }) : '')} className={`${FORM_INPUT_CLASS} mt-2 max-w-[28rem]`}
-            onChange={(e) => { const id = byLabel.get(e.target.value) ?? null; setTyped((t) => ({ ...t, [r.name]: e.target.value })); set(r.name, { to: 'product', id, on: Boolean(id) }); }} />
-        ) : null}
-        {c.to === 'create' ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <input aria-label={`New product name for ${spaces(r.name)}`} value={c.name ?? ''} className={`${FORM_INPUT_CLASS} max-w-[18rem]`}
-              onChange={(e) => set(r.name, { name: e.target.value })} />
-            {tile ? (
-              <>
-                <input aria-label="Size" placeholder="600x1200" value={c.size ?? ''} className={`${FORM_INPUT_CLASS} max-w-[7rem]`} onChange={(e) => set(r.name, { size: e.target.value.toLowerCase() })} />
-                <input aria-label="Pieces per box" type="number" min="1" max="50" placeholder="pcs/box" value={c.pieces ?? ''} className={`${FORM_INPUT_CLASS} max-w-[6rem]`} onChange={(e) => set(r.name, { pieces: e.target.value })} />
-                <SelectField aria-label="Grade" value={c.grade ?? ''} className={`${FORM_INPUT_CLASS} max-w-[9rem]`} onChange={(e) => set(r.name, { grade: e.target.value || null })}>
-                  <option value="">No grade</option>
-                  {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
-                </SelectField>
-                {r.create.piecesGuessed && String(c.pieces) === String(r.create.pieces) ? <span className={`text-[11px] font-bold text-amber-600`}>Pieces guessed from the app&apos;s {r.create.size} tiles: check</span> : null}
-                {!r.create.pieces && !c.pieces ? <span className={`text-[11px] font-bold text-amber-600`}>Give the pieces per box</span> : null}
-              </>
-            ) : r.create.type ? <span className={SUBTLE}>Type: {r.create.type}</span> : null}
-            {r.create.doubtful ? <span className="text-[11px] font-bold text-amber-600">Negative in Tally and never on a sale or purchase here: left unticked</span> : null}
-          </div>
-        ) : null}
       </div>
     );
   };
+
+  const gq = spaces(findGroup).toUpperCase();
+  const shownGroups = groups.filter((g) => !gq || `${spaces(g.group)} ${g.unit}`.toUpperCase().includes(gq));
+  const actionLabel = [toLink.length ? `Link ${plural(toLink.length, 'item', 'items')}` : '', makes.length ? `Make ${plural(makes.length, 'product', 'products')}` : ''].filter(Boolean).join(' · ');
 
   return (
     <div className="mt-6 space-y-2">
       <h3 className={SECTION}>Products</h3>
       <p className={SUBTLE}>
-        Which app product each Tally item is. Open a stock group: matches can be confirmed together after a look;
-        the rest one by one. New products take the group&apos;s brand, type and division; rates and stock stay empty.
+        Which app product each Tally item is. Open a stock group, tick the rows (or select all), then link or make them together.
+        New products take the group&apos;s brand, type and division; rates and stock stay empty.
       </p>
       {wordsLeft ? (
-        <p className={`text-[11px] font-bold text-amber-600`}>
+        <p className="text-[11px] font-bold text-amber-600">
           {plural(wordsLeft, 'spelling word is', 'spelling words are')} still to look at (above). Products made before then keep Tally&apos;s spelling.
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {groups.map((g) => {
+      {groups.length > 6 ? (
+        <div className="relative max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input aria-label="Find a stock group" placeholder="Find a stock group" value={findGroup} onChange={(e) => setFindGroup(e.target.value)} className={SEARCH_CLASS} />
+        </div>
+      ) : null}
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {shownGroups.map((g) => {
           const p = g.products || {};
           const todo = (p.check || 0) + (p.pick || 0) + (p.create || 0) + (p.match || 0);
+          const done = p.linked || 0;
+          const on = open === groupKey(g);
           return (
-            <button key={groupKey(g)} type="button" aria-pressed={open === groupKey(g)} className={open === groupKey(g) ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}
-              onClick={() => { setView(null); setOpen(groupKey(g)); }}>
-              {spaces(g.group) || 'No group'} ({g.unit}) · {todo ? `${todo} to do` : 'done'}
+            <button key={groupKey(g)} type="button" aria-pressed={on}
+              onClick={() => { setView(null); setFind(''); setOpen(on ? null : groupKey(g)); }}
+              className={`rounded-lg border px-4 py-3 text-left transition hover:-translate-y-px hover:shadow-card-hover ${on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border bg-card'}`}>
+              <span className="flex items-start justify-between gap-2">
+                <span className="min-w-0 truncate text-sm font-medium" title={g.group}>{spaces(g.group) || 'No group'}</span>
+                <Chip dot={false}>{g.unit}</Chip>
+              </span>
+              <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-muted">
+                <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${g.items ? Math.round((done / g.items) * 100) : 0}%` }} />
+              </span>
+              <span className={`mt-1 flex justify-between ${SUBTLE}`}>
+                <span>{done.toLocaleString('en-IN')} of {g.items.toLocaleString('en-IN')} linked</span>
+                <span className={todo ? 'text-amber-600' : 'text-emerald-600'}>{todo ? `${todo.toLocaleString('en-IN')} to do` : 'Done'}</span>
+              </span>
             </button>
           );
         })}
       </div>
-      {error ? <p className={`text-[11px] font-bold text-red-600`}>{error}</p> : null}
+      {error ? <p className="text-[11px] font-bold text-red-600">{error}</p> : null}
       {open && view ? (
-        <div className={`${CLASSES.card} space-y-2`}>
-          {!view.groupLinked ? <p className={`text-[11px] font-bold text-amber-600`}>Confirm this stock group above before making products from it. Linking to existing products works already.</p> : null}
-          <div className="flex flex-wrap gap-2">
+        <div className={`${CLASSES.card} space-y-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="flex items-center gap-2 text-sm font-semibold">{spaces(group?.group) || 'No group'} <Chip dot={false}>{group?.unit}</Chip></h4>
+            <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setOpen(null)}><X /> Close</button>
+          </div>
+          {!view.groupLinked ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
+              First confirm this stock group (above): new products take its brand, type and division. Linking to existing products works already.
+              <button type="button" className={PILL_BUTTON_CLASS}
+                onClick={() => document.getElementById(`tally-group-${groups.findIndex((g) => groupKey(g) === open)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+                Go to the group
+              </button>
+            </div>
+          ) : null}
+          <TabTrack role="tablist" aria-label="Item states">
             {STATES.map(([s, title]) => (
-              <button key={s} type="button" aria-pressed={filter === s} disabled={!counts[s]} className={filter === s ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}
+              <button key={s} type="button" role="tab" aria-selected={filter === s} disabled={!counts[s]} className={`${tabButtonClass(filter === s)} disabled:opacity-40`}
                 onClick={() => { setFilter(s); setShown(PAGE); }}>
-                {title} ({counts[s]})
+                {title}
+                <span className="rounded-full bg-muted px-2 text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">{counts[s].toLocaleString('en-IN')}</span>
               </button>
             ))}
+          </TabTrack>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={SUBTLE}>{STATE_NOTE[filter]}</p>
+            <div className="relative w-full max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input aria-label="Find an item" placeholder="Find an item" value={find} onChange={(e) => { setFind(e.target.value); setShown(PAGE); }} className={SEARCH_CLASS} />
+            </div>
           </div>
-          <p className={SUBTLE}>{STATE_NOTE[filter]}</p>
-          {visible.slice(0, shown).map(rowView)}
-          {visible.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, visible.length - shown)} more</button> : null}
+          <div className={LIST_CLASS}>
+            <div className={`${HEAD_CLASS} ${COLS}`}><span /><span>Tally item</span><span>App product</span></div>
+            {page.map(rowView)}
+            {!page.length ? <p className={`px-4 py-6 text-center ${SUBTLE}`}>No items{q ? ` with "${spaces(find)}"` : ''} here.</p> : null}
+          </div>
+          {visible.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, visible.length - shown)} more of {(visible.length - shown).toLocaleString('en-IN')}</button> : null}
           <datalist id="tally-item-products">{view.products.map((p) => <option key={p.id} value={productLabel(p)} />)}</datalist>
-          <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2">
-            {progress ? <span className="text-[11px] font-bold text-amber-600">{progress} Keep this page open.</span> : null}
-            {toLink.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(progress)} onClick={linkAll}>Link {plural(toLink.length, 'item', 'items')}</button> : null}
-            {toCreate.length && view.groupLinked ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(progress)} onClick={createAll}>Make {plural(toCreate.length, 'product', 'products')}</button> : null}
-            {toCreate.length && !view.groupLinked ? (
-              <>
-                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled>Make {plural(toCreate.length, 'product', 'products')}</button>
-                <span className={`text-[11px] font-bold text-amber-600`}>First confirm the stock group: new products take its brand, type and division.</span>
-                <button type="button" className={PILL_BUTTON_CLASS}
-                  onClick={() => document.getElementById(`tally-group-${groups.findIndex((g) => groupKey(g) === open)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
-                  Go to {spaces(group?.group) || 'the group'}
-                </button>
-              </>
-            ) : null}
-            {!toLink.length && !toCreate.length ? <span className={SUBTLE}>Tick the rows to confirm. Every tab counts, not only the one shown.</span> : null}
-          </div>
+          <SelectBar total={selectable.length} selected={selectable.filter((r) => choice[r.name]?.on).length}
+            label={q ? 'Select all found' : 'Select all here'}
+            onAll={(on) => tickAll(selectable, on)}
+            note={[
+              leftOut.length ? `${plural(leftOut.length, 'item', 'items')} negative in Tally left out` : '',
+              unready.length ? `${plural(unready.length, 'row needs', 'rows need')} an answer first` : '',
+              elsewhere > 0 ? `${elsewhere.toLocaleString('en-IN')} more ticked in other tabs` : '',
+            ].filter(Boolean).join(' · ') || null}>
+            {leftOut.length ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => tickAll(leftOut, true)}>Add the {leftOut.length.toLocaleString('en-IN')} negative</button> : null}
+            {actionLabel ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={go}>{actionLabel}</button> : null}
+            {toCreate.length && !view.groupLinked ? <Chip tone="amber">{plural(toCreate.length, 'new product waits', 'new products wait')} for the group</Chip> : null}
+          </SelectBar>
         </div>
       ) : open ? <p className={SUBTLE}>Loading…</p> : null}
 
@@ -258,17 +304,20 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
         A dispatch is refused when its products are in a division the salesperson doesn&apos;t have. These salespeople sold such
         products in Tally this year (counted once their items are linked).
       </p>
-      {gaps.map((g) => (
-        <div key={`${g.user_id}-${g.division_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 px-4 py-2 text-sm">
-          <span><b>{g.name}</b> <span className={SUBTLE}>sold {g.division} on {plural(g.lines, 'Tally line', 'Tally lines')}</span></span>
-          <button type="button" className={PILL_BUTTON_CLASS} onClick={() => ask(`Give ${g.name} the ${g.division} division?`,
-            `${g.name} can then dispatch ${g.division} products. Change it later in Settings → Users & attendance.`,
-            () => send('PATCH', { action: 'give_division', userId: g.user_id, divisionId: g.division_id }, `${g.name}: ${g.division} added.`, API).then((json) => { if (json) reload(); }))}>
-            Give {g.division}
-          </button>
+      {gaps.length ? (
+        <div className={LIST_CLASS}>
+          {gaps.map((g) => (
+            <div key={`${g.user_id}-${g.division_id}`} className={`${rowClass(false)} md:grid-cols-[minmax(0,1fr)_auto]`}>
+              <span><b className="font-medium">{g.name}</b> <span className={SUBTLE}>sold {g.division} on {plural(g.lines, 'Tally line', 'Tally lines')}</span></span>
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => ask(`Give ${g.name} the ${g.division} division?`,
+                `${g.name} can then dispatch ${g.division} products. Change it later in Settings → Users & attendance.`,
+                () => send('PATCH', { action: 'give_division', userId: g.user_id, divisionId: g.division_id }, `${g.name}: ${g.division} added.`, API).then((json) => { if (json) reload(); }))}>
+                Give {g.division}
+              </button>
+            </div>
+          ))}
         </div>
-      ))}
-      {!gaps.length ? <p className={SUBTLE}>No gaps.</p> : null}
+      ) : <p className={SUBTLE}>No gaps.</p>}
     </div>
   );
 }

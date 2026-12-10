@@ -7,6 +7,7 @@ import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS
 import { SelectField } from '@/components/ui/select';
 import { parseWordList, unitKind } from '@/lib/tally-products.mjs';
 import { TallyItems } from './tally-items';
+import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
  * Settings → Tally → Tally products: spelling fixes for the words in Tally's
@@ -28,7 +29,12 @@ const FIELDS = [['brand', 'brands', 'Brand'], ['type', 'types', 'Type'], ['divis
 const fromProposal = (p) => (p?.id ? `id:${p.id}` : p?.create ? 'new' : '');
 const asChoice = (value, name) => (value.startsWith('id:') ? { id: Number(value.slice(3)) } : { create: name.trim() });
 
-export function TallyProducts({ ask, send }) {
+const toggled = (set, keys, on) => { const next = new Set(set); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; };
+const SEG = (on) => `h-8 rounded-md px-3 text-xs font-medium transition ${on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-slate-600 hover:bg-muted dark:text-slate-300'}`;
+
+export function TallyProducts({ ask, send, run }) {
+  const [wsel, setWsel] = useState(new Set()); // spelling words ticked
+  const [gsel, setGsel] = useState(new Set()); // stock groups ticked
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [words, setWords] = useState({}); // WORD → { fix } | { keep: true }
@@ -49,6 +55,8 @@ export function TallyProducts({ ask, send }) {
         setChoice({});
         setNewNames({});
         setPasted('');
+        setWsel(new Set());
+        setGsel(new Set());
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -63,7 +71,22 @@ export function TallyProducts({ ask, send }) {
     const rows = decidedWords.map(([word, d]) => ({ word, fix: d.keep ? null : d.fix }));
     ask(`Save ${plural(rows.length, 'word', 'words')}?`,
       `${rows.slice(0, 15).map((r) => (r.fix ? `${r.word} → ${r.fix}` : `${r.word} is right`)).join('; ')}${rows.length > 15 ? `; and ${rows.length - 15} more` : ''}. Fixes apply to every product name the app makes from Tally, now and later.`,
-      () => send('PATCH', { action: 'fix_words', words: rows }, `${plural(rows.length, 'word', 'words')} saved.`, API).then((json) => { if (json) load(); }));
+      () => run({ title: `Saving ${plural(rows.length, 'word', 'words')}`, finish: (n) => `${plural(n, 'word', 'words')} saved.`, after: load,
+        steps: [{ label: 'Saving', rows, size: 500, url: API, body: (b) => ({ action: 'fix_words', words: b }) }] }));
+  };
+  // Marks every ticked word at once: with its correction, or as right as it is.
+  const markTicked = (keep) => {
+    setWords((m) => {
+      const next = { ...m };
+      for (const w of data.words) {
+        if (!wsel.has(w.word)) continue;
+        const fix = fixOf(w).trim();
+        if (keep) next[w.word] = { keep: true };
+        else if (fix && fix !== w.word) next[w.word] = { fix };
+      }
+      return next;
+    });
+    setWsel(new Set());
   };
   // A pasted list only marks the words; Save (with its confirm step) stores them.
   const markPasted = () => {
@@ -102,21 +125,26 @@ export function TallyProducts({ ask, send }) {
     return v === 'new' ? `new "${newNameOf(g, field).trim()}"` : data[list].find((r) => `id:${r.id}` === v)?.name ?? '?';
   };
   const label = (g) => `${spaces(g.group) || 'No group'} (${g.unit || 'no unit'})`;
+  const tickedGroups = pendingGroups.filter((g) => gsel.has(gKey(g)));
   const saveGroups = () => {
-    const rows = pendingGroups;
+    const rows = tickedGroups;
     ask(`Confirm ${plural(rows.length, 'stock group', 'stock groups')}?`,
       `${rows.slice(0, 10).map((g) => `${label(g)} → ${FIELDS.map(([f, list]) => nameOf(g, f, list)).join(' · ')}`).join('; ')}${rows.length > 10 ? `; and ${rows.length - 10} more` : ''}.`,
-      () => send('PATCH', {
-        action: 'link_groups',
-        groups: rows.map((g) => ({ group: g.group, unit: g.unit, ...Object.fromEntries(FIELDS.map(([f]) => [f, asChoice(valueOf(g, f), newNameOf(g, f))])) })),
-      }, `${plural(rows.length, 'group', 'groups')} linked.`, API).then((json) => { if (json) load(); }));
+      () => run({ title: `Confirming ${plural(rows.length, 'stock group', 'stock groups')}`, finish: (n) => `${plural(n, 'group', 'groups')} linked.`, after: load,
+        steps: [{ label: 'Confirming', rows, size: 50, url: API, body: (b) => ({
+          action: 'link_groups',
+          groups: b.map((g) => ({ group: g.group, unit: g.unit, ...Object.fromEntries(FIELDS.map(([f]) => [f, asChoice(valueOf(g, f), newNameOf(g, f))])) })),
+        }) }] }));
   };
   const groupStatus = (g) => {
-    if (g.link && !changed(g)) return <span className="text-emerald-600">Linked{g.link.by ? ` by ${g.link.by}` : ''} {day(g.link.at)}</span>;
-    if (!ready(g)) return <span className="text-amber-600">Pick all three</span>;
-    if (g.link) return <span className="text-amber-600">Changed: confirm to save</span>;
-    return 'Proposed';
+    if (g.link && !changed(g)) return <Chip tone="green" title={`${g.link.by || ''} ${day(g.link.at)}`}>Linked</Chip>;
+    if (!ready(g)) return <Chip tone="amber">Pick all three</Chip>;
+    if (g.link) return <Chip tone="amber">Changed</Chip>;
+    return <Chip tone="blue">Proposed</Chip>;
   };
+  const WORD_COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)_auto]';
+  const GROUP_COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]';
+  const shownWords = data.words.slice(0, shown);
 
   return (
     <div className={CLASSES.card}>
@@ -132,30 +160,41 @@ export function TallyProducts({ ask, send }) {
           Words that look like a slip of a more common word. Many are real design names: keep those as they are.
           A word with a digit (a product code) is never changed.
         </p>
-        {data.words.slice(0, shown).map((w) => {
-          const d = words[w.word];
-          return (
-            <div key={w.word} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 px-4 py-2 text-sm">
-              <div className="min-w-[12rem]">
-                <b>{w.word}</b> <span className={SUBTLE}>in {plural(w.uses, 'name', 'names')}</span>
-                {w.example ? <div className={SUBTLE} title={w.example}>e.g. {spaces(w.example)}</div> : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input aria-label={`Correction for ${w.word}`} value={fixOf(w)} className={`${FORM_INPUT_CLASS} max-w-[11rem] uppercase`}
-                  onChange={(e) => {
-                    const fix = e.target.value.toUpperCase();
-                    setEdits((m) => ({ ...m, [w.word]: fix }));
-                    if (d && !d.keep) setWords((m) => ({ ...m, [w.word]: { fix } }));
-                  }} />
-                <span className={SUBTLE}>({plural(w.fixUses, 'name', 'names')})</span>
-                <button type="button" aria-pressed={!!d && !d.keep} disabled={!fixOf(w).trim() || fixOf(w).trim() === w.word}
-                  className={d && !d.keep ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS} onClick={() => mark(w, { fix: fixOf(w).trim() })}>Fix</button>
-                <button type="button" aria-pressed={!!d?.keep} className={d?.keep ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}
-                  onClick={() => mark(w, { keep: true })}>Right as it is</button>
-              </div>
-            </div>
-          );
-        })}
+        {data.words.length ? (
+          <div className={LIST_CLASS}>
+            <div className={`${HEAD_CLASS} ${WORD_COLS}`}><span /><span>Word in Tally</span><span>Correction</span><span>Decision</span></div>
+            {shownWords.map((w) => {
+              const d = words[w.word];
+              return (
+                <div key={w.word} className={`${rowClass(wsel.has(w.word))} ${WORD_COLS}`}>
+                  <RowCheck label={`Select ${w.word}`} checked={wsel.has(w.word)} onChange={(on) => setWsel((x) => toggled(x, [w.word], on))} />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <b className="font-semibold tracking-wide">{w.word}</b>
+                      <span className={SUBTLE}>in {plural(w.uses, 'name', 'names')}</span>
+                      {d ? <Chip tone={d.keep ? 'grey' : 'green'}>{d.keep ? 'Right as it is' : `→ ${d.fix}`}</Chip> : null}
+                    </div>
+                    {w.example ? <div className={`truncate ${SUBTLE}`} title={w.example}>e.g. {spaces(w.example)}</div> : null}
+                  </div>
+                  <div className="col-start-2 flex items-center gap-2 md:col-start-auto">
+                    <input aria-label={`Correction for ${w.word}`} value={fixOf(w)} className={`${FORM_INPUT_CLASS} min-w-0 flex-1 uppercase`}
+                      onChange={(e) => {
+                        const fix = e.target.value.toUpperCase();
+                        setEdits((m) => ({ ...m, [w.word]: fix }));
+                        if (d && !d.keep) setWords((m) => ({ ...m, [w.word]: { fix } }));
+                      }} />
+                    <span className={`whitespace-nowrap ${SUBTLE}`}>{plural(w.fixUses, 'name', 'names')}</span>
+                  </div>
+                  <div className="col-start-2 inline-flex w-fit rounded-lg border border-border bg-muted/60 p-0.5 md:col-start-auto" role="group" aria-label={`Decision for ${w.word}`}>
+                    <button type="button" aria-pressed={!!d && !d.keep} disabled={!fixOf(w).trim() || fixOf(w).trim() === w.word}
+                      className={`${SEG(d && !d.keep)} disabled:opacity-40`} onClick={() => mark(w, { fix: fixOf(w).trim() })}>Fix</button>
+                    <button type="button" aria-pressed={!!d?.keep} className={SEG(d?.keep)} onClick={() => mark(w, { keep: true })}>Right as it is</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
         {!data.words.length ? <p className={SUBTLE}>Nothing to look at. Words come from Tally&apos;s item list.</p> : null}
         <details className="text-sm">
           <summary className={`cursor-pointer ${SUBTLE}`}>Paste a list</summary>
@@ -169,10 +208,20 @@ export function TallyProducts({ ask, send }) {
             <button type="button" className={PILL_BUTTON_CLASS} disabled={!pasted.trim()} onClick={markPasted}>Mark these words</button>
           </div>
         </details>
-        <div className="flex flex-wrap gap-2">
-          {decidedWords.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={saveWords}>Save {plural(decidedWords.length, 'word', 'words')}</button> : null}
-          {data.words.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, data.words.length - shown)} more</button> : null}
-        </div>
+        {data.words.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, data.words.length - shown)} more</button> : null}
+        {data.words.length || decidedWords.length ? (
+          <SelectBar total={shownWords.length} selected={shownWords.filter((w) => wsel.has(w.word)).length}
+            onAll={(on) => setWsel(on ? new Set(shownWords.map((w) => w.word)) : new Set())}
+            note={decidedWords.length ? `${plural(decidedWords.length, 'word', 'words')} marked, not saved yet` : null}>
+            {wsel.size ? (
+              <>
+                <button type="button" className={PILL_BUTTON_CLASS} onClick={() => markTicked(false)}>Fix with the correction</button>
+                <button type="button" className={PILL_BUTTON_CLASS} onClick={() => markTicked(true)}>Right as it is</button>
+              </>
+            ) : null}
+            {decidedWords.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={saveWords}>Save {plural(decidedWords.length, 'word', 'words')}</button> : null}
+          </SelectBar>
+        ) : null}
         {data.decided.length ? (
           <details className="text-sm">
             <summary className={`cursor-pointer ${SUBTLE}`}>{plural(data.decided.length, 'word', 'words')} decided</summary>
@@ -197,45 +246,56 @@ export function TallyProducts({ ask, send }) {
           Each Tally stock group and unit, with the items that have stock or moved this year. The brand, type and division
           picked here are what new products from that group get; each product can still be changed when it is made.
         </p>
-        {data.groups.map((g, i) => {
-          const category = unitKind(g.unit).category;
-          return (
-            <div key={gKey(g)} id={`tally-group-${i}`} className="rounded-lg border border-border/40 px-4 py-2 text-sm">
-              <b>{label(g)}</b>
-              <div className={SUBTLE}>{plural(g.items, 'item', 'items')} · {groupStatus(g)}</div>
-              <div className={SUBTLE} title={g.examples.join('\n')}>e.g. {g.examples.map(spaces).join(' · ')}</div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {FIELDS.map(([field, list, title]) => {
-                  const k = `${gKey(g)}|${field}`;
-                  const options = field === 'type' ? data.types.filter((t) => t.category === category) : data[list];
-                  return (
-                    <div key={field} className="flex items-center gap-1">
-                      <SelectField aria-label={`${title} for ${label(g)}`} value={valueOf(g, field)} className={`${FORM_INPUT_CLASS} w-44`}
-                        onChange={(e) => setChoice((c) => ({ ...c, [k]: e.target.value }))}>
-                        <option value="">{title}…</option>
-                        {options.map((r) => <option key={r.id} value={`id:${r.id}`}>{r.name}</option>)}
-                        <option value="new">New {title.toLowerCase()}…</option>
-                      </SelectField>
-                      {valueOf(g, field) === 'new' ? (
-                        <input aria-label={`New ${title.toLowerCase()} for ${label(g)}`} value={newNameOf(g, field)} placeholder={`${title} name`}
-                          className={`${FORM_INPUT_CLASS} max-w-[11rem]`} onChange={(e) => setNewNames((n) => ({ ...n, [k]: e.target.value }))} />
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+        {data.groups.length ? (
+          <div className={LIST_CLASS}>
+            <div className={`${HEAD_CLASS} ${GROUP_COLS}`}><span /><span>Tally stock group</span>{FIELDS.map(([, , title]) => <span key={title}>{title}</span>)}</div>
+            {data.groups.map((g, i) => {
+              const category = unitKind(g.unit).category;
+              const can = pendingGroups.includes(g);
+              return (
+                <div key={gKey(g)} id={`tally-group-${i}`} className={`${rowClass(can && gsel.has(gKey(g)))} ${GROUP_COLS} scroll-mt-24`}>
+                  <RowCheck label={`Select ${label(g)}`} checked={can && gsel.has(gKey(g))} disabled={!can} onChange={(on) => setGsel((x) => toggled(x, [gKey(g)], on))} />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2"><b className="font-medium">{spaces(g.group) || 'No group'}</b><Chip dot={false}>{g.unit || 'no unit'}</Chip>{groupStatus(g)}</div>
+                    <div className={`truncate ${SUBTLE}`} title={g.examples.join('\n')}>{plural(g.items, 'item', 'items')} · e.g. {g.examples.map(spaces).join(' · ')}</div>
+                  </div>
+                  {FIELDS.map(([field, list, title]) => {
+                    const k = `${gKey(g)}|${field}`;
+                    const options = field === 'type' ? data.types.filter((t) => t.category === category) : data[list];
+                    return (
+                      <div key={field} className="col-start-2 min-w-0 space-y-1 md:col-start-auto">
+                        <SelectField aria-label={`${title} for ${label(g)}`} value={valueOf(g, field)} className={FORM_INPUT_CLASS}
+                          onChange={(e) => { setChoice((c) => ({ ...c, [k]: e.target.value })); setGsel((x) => toggled(x, [gKey(g)], true)); }}>
+                          <option value="">{title}…</option>
+                          {options.map((r) => <option key={r.id} value={`id:${r.id}`}>{r.name}</option>)}
+                          <option value="new">New {title.toLowerCase()}…</option>
+                        </SelectField>
+                        {valueOf(g, field) === 'new' ? (
+                          <input aria-label={`New ${title.toLowerCase()} for ${label(g)}`} value={newNameOf(g, field)} placeholder={`${title} name`}
+                            className={FORM_INPUT_CLASS} onChange={(e) => setNewNames((n) => ({ ...n, [k]: e.target.value }))} />
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
         {!data.groups.length ? <p className={SUBTLE}>No Tally items yet. They arrive with the sync script, or from an import.</p> : null}
         {pendingGroups.length ? (
-          <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={saveGroups}>
-            Confirm {plural(pendingGroups.length, 'stock group', 'stock groups')}
-          </button>
+          <SelectBar total={pendingGroups.length} selected={tickedGroups.length} label="Select all to confirm"
+            onAll={(on) => setGsel(on ? new Set(pendingGroups.map(gKey)) : new Set())}>
+            {tickedGroups.length ? (
+              <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={saveGroups}>
+                Confirm {plural(tickedGroups.length, 'stock group', 'stock groups')}
+              </button>
+            ) : null}
+          </SelectBar>
         ) : null}
       </div>
 
-      <TallyItems groups={data.groups} gaps={data.gaps} wordsLeft={data.words.length} ask={ask} send={send} reload={load} />
+      <TallyItems groups={data.groups} gaps={data.gaps} wordsLeft={data.words.length} ask={ask} send={send} run={run} reload={load} />
     </div>
   );
 }
