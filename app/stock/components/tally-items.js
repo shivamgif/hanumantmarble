@@ -110,9 +110,9 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
             <span>
               <b title={r.name}>{spaces(r.name)}</b>
               <span className={SUBTLE}> · Tally stock {r.closing.toLocaleString('en-IN')}</span>
-              {r.link ? <span className={`block ${SUBTLE} text-emerald-600`}>Linked{r.link.by ? ` by ${r.link.by}` : ''} {day(r.link.at)}</span> : null}
-              {r.proposal?.check ? <span className={`block ${SUBTLE} text-amber-600`}>Matches only after a spelling fix</span> : null}
-              {r.others.length ? <span className={`block ${SUBTLE} text-amber-600`} title={r.others.join('\n')}>Also {r.link ? 'linked' : 'proposed'} for: {r.others.slice(0, 2).map(spaces).join(' · ')}{r.others.length > 2 ? ` +${r.others.length - 2}` : ''}</span> : null}
+              {r.link ? <span className={`block text-[11px] font-bold text-emerald-600`}>Linked{r.link.by ? ` by ${r.link.by}` : ''} {day(r.link.at)}</span> : null}
+              {r.proposal?.check ? <span className={`block text-[11px] font-bold text-amber-600`}>Matches only after a spelling fix</span> : null}
+              {r.others.length ? <span className={`block text-[11px] font-bold text-amber-600`} title={r.others.join('\n')}>Also {r.link ? 'linked' : 'proposed'} for: {r.others.slice(0, 2).map(spaces).join(' · ')}{r.others.length > 2 ? ` +${r.others.length - 2}` : ''}</span> : null}
             </span>
           </label>
           <SelectField aria-label={`App product for ${spaces(r.name)}`} value={value} className={`${FORM_INPUT_CLASS} max-w-[24rem]`}
@@ -145,8 +145,8 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
                   <option value="">No grade</option>
                   {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
                 </SelectField>
-                {r.create.piecesGuessed && String(c.pieces) === String(r.create.pieces) ? <span className={`${SUBTLE} text-amber-600`}>Pieces guessed from the app&apos;s {r.create.size} tiles: check</span> : null}
-                {!r.create.pieces && !c.pieces ? <span className={`${SUBTLE} text-amber-600`}>Give the pieces per box</span> : null}
+                {r.create.piecesGuessed && String(c.pieces) === String(r.create.pieces) ? <span className={`text-[11px] font-bold text-amber-600`}>Pieces guessed from the app&apos;s {r.create.size} tiles: check</span> : null}
+                {!r.create.pieces && !c.pieces ? <span className={`text-[11px] font-bold text-amber-600`}>Give the pieces per box</span> : null}
               </>
             ) : null}
           </div>
@@ -163,7 +163,7 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
         the rest one by one. New products take the group&apos;s brand, type and division; rates and stock stay empty.
       </p>
       {wordsLeft ? (
-        <p className={`${SUBTLE} text-amber-600`}>
+        <p className={`text-[11px] font-bold text-amber-600`}>
           {plural(wordsLeft, 'spelling word is', 'spelling words are')} still to look at (above). Products made before then keep Tally&apos;s spelling.
         </p>
       ) : null}
@@ -179,10 +179,10 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
           );
         })}
       </div>
-      {error ? <p className={`${SUBTLE} text-red-600`}>{error}</p> : null}
+      {error ? <p className={`text-[11px] font-bold text-red-600`}>{error}</p> : null}
       {open && view ? (
         <div className={`${CLASSES.card} space-y-2`}>
-          {!view.groupLinked ? <p className={`${SUBTLE} text-amber-600`}>Confirm this stock group above before making products from it. Linking to existing products works already.</p> : null}
+          {!view.groupLinked ? <p className={`text-[11px] font-bold text-amber-600`}>Confirm this stock group above before making products from it. Linking to existing products works already.</p> : null}
           <div className="flex flex-wrap gap-2">
             {STATES.map(([s, title]) => (
               <button key={s} type="button" aria-pressed={filter === s} disabled={!counts[s]} className={filter === s ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}
@@ -198,6 +198,16 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
           <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2">
             {toLink.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={linkAll}>Link {plural(toLink.length, 'item', 'items')}</button> : null}
             {toCreate.length && view.groupLinked ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={createAll}>Make {plural(toCreate.length, 'product', 'products')}</button> : null}
+            {toCreate.length && !view.groupLinked ? (
+              <>
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled>Make {plural(toCreate.length, 'product', 'products')}</button>
+                <span className={`text-[11px] font-bold text-amber-600`}>First confirm the stock group: new products take its brand, type and division.</span>
+                <button type="button" className={PILL_BUTTON_CLASS}
+                  onClick={() => document.getElementById(`tally-group-${groups.findIndex((g) => groupKey(g) === open)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+                  Go to {spaces(group?.group) || 'the group'}
+                </button>
+              </>
+            ) : null}
             {!toLink.length && !toCreate.length ? <span className={SUBTLE}>Tick the rows to confirm. Every tab counts, not only the one shown.</span> : null}
           </div>
         </div>
