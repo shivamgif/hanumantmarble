@@ -46,6 +46,7 @@ import {
 
 import { AnalyticsCard } from '@/app/stock/components/dashboard-ui';
 import { DuplicateItemsWidget, FreightTripsWidget } from '@/app/stock/analytics/components/review-widgets';
+import { MergeSide, ProductMergeDialog } from '@/app/stock/components/product-merge-dialog';
 
 // How far back the review tab looks. Freight is per truck-day and six months is
 // the same window the analytics page defaulted to; duplicate products are not
@@ -120,6 +121,7 @@ const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
 const requestSource = (row) => {
   const changes = row?.requested_changes || {};
   const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
+  if (changes.merge) return `Product merge · ${changes.dropName} → ${changes.keepName}`;
   if (row?.request_type === 'transfer') return `Stock move · ${changes.fromName} → ${changes.toName} · ${items(changes.lines?.length || 0)}`;
   if (changes.lines) return `Stock count · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
   return `${SOURCE_NAMES[row?.source_entity_type] || String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
@@ -146,6 +148,7 @@ export default function AdminDashboard() {
   const viewerRole = data?.viewerRole || user?.role;
   const viewerFlags = getRoleFlags(viewerRole);
   const canViewAnalytics = viewerFlags.canViewAllAnalytics;
+  const [mergePair, setMergePair] = useState(null);
   const canManageUsers = viewerFlags.canManageUsers;
   // Freight and duplicate-product review, from the admin analytics endpoint.
   const [reviewData, setReviewData] = useState(null);
@@ -548,7 +551,7 @@ export default function AdminDashboard() {
   // On the row itself: a stock count is read before it is approved, so that one opens it.
   function requestButton(row) {
     if (!isOpenRequest(row)) return null;
-    const isCount = Boolean(row.requested_changes?.lines);
+    const isCount = Boolean(row.requested_changes?.lines || row.requested_changes?.merge);
     return (
       <button
         type="button"
@@ -567,7 +570,7 @@ export default function AdminDashboard() {
       loading: false,
       kind: 'change-request',
       title: row.request_number || `Change Request #${row.id}`,
-      description: row.request_type === 'transfer' ? 'Stock to move between godowns' : row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
+      description: row.requested_changes?.merge ? 'Two products to merge into one' : row.request_type === 'transfer' ? 'Stock to move between godowns' : row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
       record: row,
       items: [],
       documents: [],
@@ -1415,8 +1418,10 @@ export default function AdminDashboard() {
             <DuplicateItemsWidget
               pairs={reviewData?.duplicateItems?.pairs || []}
               summary={reviewData?.duplicateItems?.summary || {}}
+              onMerge={viewerFlags.canApprove ? setMergePair : null}
             />
           )}
+          <ProductMergeDialog pair={mergePair} onClose={() => setMergePair(null)} onDone={() => refreshDashboard().catch(() => {})} />
         </section>
 
         <section id="users-contacts" className={`space-y-6 ${mobileSection === 'users' ? '' : 'hidden'}`}>
@@ -1773,13 +1778,13 @@ export default function AdminDashboard() {
         }
         footer={previewState.kind === 'change-request' && isOpenRequest(previewState.record) ? (
           <div className="flex flex-wrap justify-end gap-2">
-            {previewState.record.requested_changes?.lines ? (
+            {previewState.record.requested_changes?.lines || previewState.record.requested_changes?.merge ? (
               <>
                 <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
-                  <X className="h-3.5 w-3.5" /> {td('rejectCount')}
+                  <X className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? 'Reject merge' : td('rejectCount')}
                 </button>
                 <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
-                  <ShieldCheck className="h-3.5 w-3.5" /> {td('approveCount')}
+                  <ShieldCheck className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? 'Approve merge' : td('approveCount')}
                 </button>
               </>
             ) : (
@@ -1817,7 +1822,22 @@ export default function AdminDashboard() {
                   />
                 ),
               },
-              previewState.record?.request_type === 'transfer' ? {
+              previewState.record?.requested_changes?.merge ? {
+                title: 'Merging (as asked; approving re-checks it)',
+                children: (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(previewState.record.requested_changes.products || []).map((product) => {
+                      const keep = product.id === previewState.record.requested_changes.keepId;
+                      return (
+                        <div key={product.id}>
+                          <p className="mb-1 text-xs font-semibold">{keep ? 'Kept' : 'Merged into the other, then inactive'}</p>
+                          <MergeSide product={product} tone={keep ? 'keep' : 'drop'} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                ),
+              } : previewState.record?.request_type === 'transfer' ? {
                 title: `Moving (${previewState.record.requested_changes.lines.length})`,
                 children: (
                   <ul className="divide-y divide-border rounded-lg border border-border">

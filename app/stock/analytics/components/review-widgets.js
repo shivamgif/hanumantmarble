@@ -3,9 +3,10 @@
 // The admin page's review tabs. Kept out of widgets.js so the admin page
 // doesn't pull recharts (about 130 KB gzipped) in for two tables.
 import { Fragment, useState } from 'react';
-import { ChevronDown, Copy, Truck } from 'lucide-react';
+import { ChevronDown, Copy, Merge, Truck } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
+import { PILL_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
 import {
   AnalyticsCard,
   EmptyState,
@@ -271,8 +272,10 @@ const DUPLICATE_TONES = {
 // built each of them. This is what settles it: the same tile bought twice at
 // one price under two spellings looks nothing like two products that happen to
 // read alike.
-function DuplicateItemSides({ pair, t }) {
+function DuplicateItemSides({ pair, t, onMerge }) {
+  const canMerge = onMerge && pair.items.every((side) => side.is_active);
   return (
+    <div className="space-y-3">
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {pair.items.map((side) => (
         <div key={side.id} className="rounded-lg border border-border/60 bg-background/60 p-4 space-y-2">
@@ -302,6 +305,14 @@ function DuplicateItemSides({ pair, t }) {
         </div>
       ))}
     </div>
+    {canMerge ? (
+      <div className="flex justify-end">
+        <button type="button" className={PILL_BUTTON_CLASS} onClick={() => onMerge(pair.items)}>
+          <Merge className="h-3.5 w-3.5" /> Merge…
+        </button>
+      </div>
+    ) : null}
+    </div>
   );
 }
 
@@ -311,12 +322,12 @@ function DuplicateItemSides({ pair, t }) {
 // differently becomes a second product and the tile's stock splits across both
 // - invisible to whoever searches the other spelling. Rows here are candidate
 // pairs, ranked by how hard the catalogue argues for them; the judgement is
-// still the reader's, which is why nothing here merges anything.
+// still the reader's: Merge (admin hub only) asks, and a second approver applies it.
 //
 // Grade is part of the identity, so a Commercial and a Premium of one design
 // never appear. They are different products at different prices, and reading
 // them as duplicates would bury the handful of real ones.
-export function DuplicateItemsWidget({ pairs, summary }) {
+export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
   const { language } = useLanguage();
   const t = (key) => getTranslation(`stock.analytics.${key}`, language);
   const [openPair, setOpenPair] = useState(null);
@@ -417,7 +428,7 @@ export function DuplicateItemsWidget({ pairs, summary }) {
                   {isOpen ? (
                     <tr>
                       <td colSpan={5} className="px-6 pb-6 pt-0 bg-muted/30">
-                        <DuplicateItemSides pair={pair} t={t} />
+                        <DuplicateItemSides pair={pair} t={t} onMerge={onMerge} />
                       </td>
                     </tr>
                   ) : null}
@@ -473,7 +484,7 @@ export function DuplicateItemsWidget({ pairs, summary }) {
                   <p className="text-xs font-bold text-slate-900 dark:text-white">{pair.sharesPurchase ? t('yes') : t('no')}</p>
                 </div>
               </div>
-              {isOpen ? <DuplicateItemSides pair={pair} t={t} /> : null}
+              {isOpen ? <DuplicateItemSides pair={pair} t={t} onMerge={onMerge} /> : null}
             </div>
           );
         })}
