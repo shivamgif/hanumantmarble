@@ -334,7 +334,8 @@ async function linkItems(body, user, request) {
  */
 async function createItems(body, user, request) {
   const rows = Array.isArray(body.items) ? body.items : [];
-  if (!rows.length || rows.length > 500) return json({ error: 'Send the items to create (at most 500 at a time).' }, 400);
+  // About 10 queries a product: 50 stays well inside the function's time limit (the screen sends 20).
+  if (!rows.length || rows.length > 50) return json({ error: 'Send the items to create (at most 50 at a time).' }, 400);
   const tally = await tallyItemsNamed(rows.map((r) => String(r.tallyName ?? '')));
   const named = await lists();
   const made = [];

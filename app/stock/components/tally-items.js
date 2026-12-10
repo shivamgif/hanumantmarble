@@ -18,6 +18,9 @@ const spaces = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(n) === 1 ? one : many}`;
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const PAGE = 40;
+// A request has about 10 s on the server; a product takes about 10 queries: made 20 at a time, links 500.
+const MAKE_BATCH = 20;
+const LINK_BATCH = 500;
 const GRADES = ['Premium', 'Commercial', 'Standard'];
 const STATES = [
   ['check', 'To check'], ['pick', 'To pick'], ['create', 'To create'], ['match', 'Matches'], ['linked', 'Linked'],
@@ -48,6 +51,8 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
   const [shown, setShown] = useState(PAGE);
   const [choice, setChoice] = useState({}); // Tally name → choice
   const [typed, setTyped] = useState({}); // Tally name → text in "other product"
+  const [progress, setProgress] = useState(''); // while batches are sent
+  const [done, setDone] = useState('');
 
   const loadGroup = useCallback((key) => {
     setError('');
@@ -81,18 +86,53 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
   const toLink = rows.filter((r) => changed(r) && choice[r.name].to === 'product');
   const toCreate = rows.filter((r) => changed(r) && choice[r.name].to === 'create');
   const after = () => { loadGroup(open); reload(); };
+
+  // Sends rows in batches, one after another. Rows with the same key stay in one batch
+  // (the same new product twice is made once there). Stops at the first refusal.
+  async function inBatches({ action, rows: picked, size, toItem, keyOf = (r) => r.name, verb, finish }) {
+    const batches = [];
+    let current = [];
+    picked.forEach((r, i) => {
+      current.push(r);
+      const next = picked[i + 1];
+      if (current.length >= size && (!next || keyOf(next) !== keyOf(r))) { batches.push(current); current = []; }
+    });
+    if (current.length) batches.push(current);
+    setError('');
+    setDone('');
+    let sent = 0;
+    try {
+      for (const batch of batches) {
+        setProgress(`${verb} ${sent.toLocaleString('en-IN')} of ${picked.length.toLocaleString('en-IN')}…`);
+        const res = await fetch(API, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, items: batch.map(toItem) }) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'The server did not answer in time.');
+        sent += batch.length;
+      }
+      setDone(finish(sent));
+    } catch (err) {
+      setError(`${err.message} ${sent ? `The first ${sent.toLocaleString('en-IN')} are done; the rest are still in the list.` : 'Nothing was saved from this batch.'}`);
+    } finally {
+      setProgress('');
+      after();
+    }
+  }
   const list = (picked, describe) => `${picked.slice(0, 10).map((r) => `${spaces(r.name)} → ${describe(r)}`).join('; ')}${picked.length > 10 ? `; and ${picked.length - 10} more` : ''}.`;
 
   const linkAll = () => ask(`Link ${plural(toLink.length, 'Tally item', 'Tally items')}?`,
     list(toLink, (r) => productLabel(products.get(choice[r.name].id) || { name: '?' })),
-    () => send('PATCH', { action: 'link_items', items: toLink.map((r) => ({ tallyName: r.name, targetId: choice[r.name].id })) },
-      `${plural(toLink.length, 'item', 'items')} linked.`, API).then((json) => { if (json) after(); }));
+    () => inBatches({ action: 'link_items', rows: toLink, size: LINK_BATCH, verb: 'Linking',
+      toItem: (r) => ({ tallyName: r.name, targetId: choice[r.name].id }), finish: (n) => `${plural(n, 'item', 'items')} linked.` }));
   const createAll = () => ask(`Make ${plural(toCreate.length, 'product', 'products')} from Tally?`,
     `${list(toCreate, (r) => { const c = choice[r.name]; return [spaces(c.name), c.size, c.pieces ? `${c.pieces} pcs` : null, c.grade, r.create.type].filter(Boolean).join(' · '); })} Brand and division come from the stock group, and the type too unless shown. The same product twice is made once and both are linked. Rates and stock stay empty.`,
-    () => send('PATCH', {
-      action: 'create_items',
-      items: toCreate.map((r) => { const c = choice[r.name]; return { tallyName: r.name, name: spaces(c.name), size: c.size || null, pieces: c.pieces ? Number(c.pieces) : null, grade: c.grade || null }; }),
-    }, `${plural(toCreate.length, 'product', 'products')} made and linked.`, API).then((json) => { if (json) after(); }));
+    () => {
+      const keyOf = (r) => { const c = choice[r.name]; return `${spaces(c.name).toLowerCase()}|${c.size || ''}|${c.grade || ''}`; };
+      return inBatches({
+        action: 'create_items', rows: [...toCreate].sort((a, b) => keyOf(a).localeCompare(keyOf(b))), size: MAKE_BATCH, keyOf, verb: 'Making',
+        toItem: (r) => { const c = choice[r.name]; return { tallyName: r.name, name: spaces(c.name), size: c.size || null, pieces: c.pieces ? Number(c.pieces) : null, grade: c.grade || null }; },
+        finish: (n) => `${plural(n, 'Tally item', 'Tally items')} made into products and linked.`,
+      });
+    });
 
   const counts = Object.fromEntries(STATES.map(([s]) => [s, rows.filter((r) => r.state === s).length]));
   const visible = rows.filter((r) => r.state === filter);
@@ -197,8 +237,10 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, reload }) {
           {visible.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, visible.length - shown)} more</button> : null}
           <datalist id="tally-item-products">{view.products.map((p) => <option key={p.id} value={productLabel(p)} />)}</datalist>
           <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2">
-            {toLink.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={linkAll}>Link {plural(toLink.length, 'item', 'items')}</button> : null}
-            {toCreate.length && view.groupLinked ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={createAll}>Make {plural(toCreate.length, 'product', 'products')}</button> : null}
+            {progress ? <span className="text-[11px] font-bold text-amber-600">{progress} Keep this page open.</span> : null}
+            {done && !progress ? <span className="text-[11px] font-bold text-emerald-600">{done}</span> : null}
+            {toLink.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(progress)} onClick={linkAll}>Link {plural(toLink.length, 'item', 'items')}</button> : null}
+            {toCreate.length && view.groupLinked ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(progress)} onClick={createAll}>Make {plural(toCreate.length, 'product', 'products')}</button> : null}
             {toCreate.length && !view.groupLinked ? (
               <>
                 <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled>Make {plural(toCreate.length, 'product', 'products')}</button>
