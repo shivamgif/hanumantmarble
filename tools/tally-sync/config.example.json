@@ -7,5 +7,6 @@
   "probeMisses": 5,
   "batchSize": 25,
   "maxPushChars": 15000000,
-  "backfillPerCycle": 20
+  "backfillPerCycle": 20,
+  "itemsEveryMinutes": 60
 }

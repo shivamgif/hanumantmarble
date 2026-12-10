@@ -9,6 +9,7 @@ import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
+import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
 /**
  * Settings → Tally. The Tally PC's script sends every sale, credit note and
@@ -24,6 +25,7 @@ const STATE_LABELS = { ok: 'Checked', held: 'Needs a decision', accepted: 'Accep
 const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
 const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
 const ROW = 'rounded-lg border border-border p-4';
+const PC_BADGE = { online: 'bg-emerald-100 text-emerald-700', quiet: 'bg-amber-100 text-amber-700', offline: 'bg-rose-100 text-rose-700' };
 
 const when = (value) => (value
   ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -42,19 +44,19 @@ function ago(value) {
 }
 
 /**
- * How the Tally PC is doing, from its newest heartbeat: it checks in every two
- * minutes, so ten minutes of silence is worth a look and a day is a problem.
+ * How the Tally PCs are doing. Each checks in at least every 20 minutes
+ * (pcStatus: online / quiet / offline); with several PCs, how many are online.
  */
 function health(sources) {
   const on = sources.filter((s) => s.enabled);
   const seen = on.map((s) => s.last_seen_at).filter(Boolean).sort().at(-1);
   if (!on.length) return { tone: 'bg-slate-400', text: 'Not connected' };
   if (!seen) return { tone: 'bg-rose-500', text: 'Never seen' };
-  const minutes = (Date.now() - new Date(seen).getTime()) / 60000;
-  const problem = on.some((s) => s.company_open === false || (s.last_error_at && s.last_error_at > (s.last_push_at || '')));
+  const online = on.filter((s) => pcStatus(s.last_seen_at) === 'online').length;
+  const problem = on.some((s) => s.company_open === false || (s.pc_name && !s.tally_url) || (s.last_error_at && s.last_error_at > (s.last_push_at || '')));
   return {
-    tone: minutes > 24 * 60 ? 'bg-rose-500' : minutes > 10 || problem ? 'bg-amber-500' : 'bg-emerald-500',
-    text: ago(seen),
+    tone: !online ? (pcStatus(seen) === 'quiet' ? 'bg-amber-500' : 'bg-rose-500') : online < on.length || problem ? 'bg-amber-500' : 'bg-emerald-500',
+    text: on.length > 1 ? `${online}/${on.length} online` : ago(seen),
   };
 }
 
@@ -184,7 +186,7 @@ export function TallyPanel() {
 
   // The strip at the top: each number is a way into its tab.
   const stats = [
-    { label: 'Tally PC last seen', value: <span className="inline-flex items-center gap-2 whitespace-nowrap"><span className={`h-2 w-2 shrink-0 rounded-full ${status.tone}`} />{status.text}</span>, tab: 'connection' },
+    { label: data.sources.filter((s) => s.enabled).length > 1 ? 'Tally PCs' : 'Tally PC last seen', value: <span className="inline-flex items-center gap-2 whitespace-nowrap"><span className={`h-2 w-2 shrink-0 rounded-full ${status.tone}`} />{status.text}</span>, tab: 'connection' },
     { label: 'Needs a decision', value: count(data.held.length), warn: data.held.length, tab: 'review' },
     { label: 'Gone from Tally', value: count(data.missing.length), warn: data.missing.length, tab: 'review' },
     { label: 'New series', value: count(newTypes.length + newCompanies.length), warn: newTypes.length + newCompanies.length, tab: 'review' },
@@ -227,15 +229,36 @@ export function TallyPanel() {
           lead="The Tally PC sends new sales, credit notes and transfers every two minutes. It only reads from Tally."
           how="A small script on the PC running Tally reads new vouchers every two minutes and sends them here. It never writes to Tally. The app stores and checks each voucher; for now stock does not change. Each PC gets its own key, made below; switching a PC off makes the app refuse what it sends, and nothing stored is removed.">
           <div className="space-y-2">
+            {data.sources.length ? (
+              <p className="text-sm font-medium">
+                {data.sources.filter((s) => s.enabled && pcStatus(s.last_seen_at) === 'online').length} of {data.sources.filter((s) => s.enabled).length} PCs online
+              </p>
+            ) : null}
             {data.sources.length ? data.sources.map((s) => (
               <div key={s.id} className={`${ROW} flex flex-wrap items-center justify-between gap-2 ${s.enabled ? '' : 'opacity-60'}`}>
                 <div className="text-sm">
+                  <span className={`mr-2 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${PC_BADGE[pcStatus(s.last_seen_at)]}`}>
+                    {pcStatus(s.last_seen_at)}
+                  </span>
                   <span className="font-medium">{s.label}</span> <span className="text-slate-500">· {s.business_name}</span>
+                  {s.pc_name ? (
+                    <div className={SUBTLE}>
+                      On PC {s.pc_name} · {s.tally_url ? `Tally answering at ${s.tally_url}` : <span className="text-rose-600">no Tally answering</span>}
+                    </div>
+                  ) : null}
                   <div className={SUBTLE}>
                     Last seen {when(s.last_seen_at)} · last sent {when(s.last_push_at)}
+                    {s.last_seen_at ? ` · script ${s.script_version || 'from before 2026-12-10'}` : ''}
                     {s.company_open === false ? <span className="text-amber-600"> · Tally company not open on that PC</span> : null}
                     {!s.enabled ? ' · switched off' : ''}
                   </div>
+                  {s.last_seen_at && !s.script_version ? (
+                    <div className="text-xs text-amber-600">
+                      That PC runs an old copy of the sync script that cannot update itself; the current one is {TALLY_SCRIPT_VERSION}. Ask whoever installed it to install the new one.
+                    </div>
+                  ) : s.script_version && data.scriptRelease && data.scriptRelease > s.script_version ? (
+                    <div className="text-xs text-amber-600">Version {data.scriptRelease} is ready: that PC installs it at its next check-in.</div>
+                  ) : null}
                   {s.last_error ? <div className="text-xs text-rose-600">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
                 </div>
                 <button

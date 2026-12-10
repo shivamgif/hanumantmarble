@@ -9,8 +9,8 @@ const SILENT_MINUTES = 30;
 
 /**
  * Hourly in office hours (netlify/functions/tally-watch.mjs): tells approvers
- * when a Tally PC has gone quiet for 30 minutes or has no company open, at
- * most once a day per PC. Quiet on the weekly off. Nobody is signed in: the
+ * when a Tally PC has gone quiet for 30 minutes, no Tally answers it, or no
+ * company is open, at most once a day per PC. Quiet on the weekly off. Nobody is signed in: the
  * caller proves itself with CRON_SECRET.
  */
 export async function POST(request) {
@@ -25,11 +25,12 @@ export async function POST(request) {
       await withTenant(id, async () => {
         if (dayOfWeek(today) === (await loadSettings()).weekly_off_dow) return new Response(null, { status: 200 });
         const quiet = await sql(
-          `SELECT s.id, s.label, s.last_seen_at, s.company_open,
+          `SELECT s.id, s.label, s.last_seen_at, s.company_open, s.pc_name, s.tally_url,
                   to_char(s.last_seen_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon HH24:MI') AS seen
              FROM tally_sync_sources s
             WHERE s.enabled
-              AND (s.last_seen_at IS NULL OR s.last_seen_at < NOW() - INTERVAL '${SILENT_MINUTES} minutes' OR s.company_open = FALSE)
+              AND (s.last_seen_at IS NULL OR s.last_seen_at < NOW() - INTERVAL '${SILENT_MINUTES} minutes' OR s.company_open = FALSE
+                   OR (s.pc_name IS NOT NULL AND s.tally_url IS NULL))
               AND NOT EXISTS (SELECT 1 FROM stock_notifications n WHERE n.source_table = 'tally_watch' AND n.source_id = s.id
                                 AND n.created_at > NOW() - INTERVAL '12 hours')`
         );
@@ -39,7 +40,9 @@ export async function POST(request) {
             userIds: await approverUserIds(),
             messageText: silent
               ? `Tally sync: "${s.label}" has not been heard from since ${s.seen || 'it was set up'}. Is the PC on and Tally open?`
-              : `Tally sync: Tally is running on "${s.label}" but no company is open in it.`,
+              : !s.tally_url
+                ? `Tally sync: the sync runs on ${s.pc_name} ("${s.label}") but no Tally answers it. Is Tally open, with its server on?`
+                : `Tally sync: Tally is running on "${s.label}" but no company is open in it.`,
             sourceTable: 'tally_watch', sourceId: s.id, createdBy: 'system',
           });
           results.push({ tenant: id, source: Number(s.id), sent: sent.length });

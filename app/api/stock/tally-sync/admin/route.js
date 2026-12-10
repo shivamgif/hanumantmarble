@@ -8,6 +8,7 @@ import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
 import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
+import release from '@/tools/tally-sync/release.json';
 
 // Settings → Tally. Approvers only (admin, manager): every decision here is
 // what lets a Tally voucher count in the app, so it is logged with who and when.
@@ -204,7 +205,7 @@ export const GET = stockRoute(async function GET(request) {
   }
 
   const [sources, companies, types, held, missing, totals, notLinked, businesses] = await Promise.all([
-    sql(`SELECT s.id, s.label, s.enabled, s.company_open, s.last_seen_at, s.last_push_at, s.last_error, s.last_error_at, s.created_at,
+    sql(`SELECT s.id, s.label, s.enabled, s.company_open, s.last_seen_at, s.last_push_at, s.last_error, s.last_error_at, s.created_at, s.script_version, s.pc_name, s.tally_url,
                 b.trade_name AS business_name, b.gstin
            FROM tally_sync_sources s JOIN stock_businesses b ON b.id = s.business_id ORDER BY s.id`),
     sql(`SELECT c.id, c.source_id, c.name, c.guid, c.fy_start::text AS fy_start, c.fy_end::text AS fy_end, c.confirmed_at,
@@ -226,7 +227,7 @@ export const GET = stockRoute(async function GET(request) {
            FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id`),
     sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
   ]);
-  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses });
+  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses, scriptRelease: release.version });
 });
 
 /** New connection for the Tally PC's script. The token is shown once and only its hash is kept. */

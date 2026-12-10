@@ -19,6 +19,17 @@
     walks the year, ~23 s) -> roll-call to the app -> fetch what it asks for.
     Then, if Tally's masters changed since the app last stored them (AltMstId),
     the item list (name, group, unit, closing; ~3.4 s, ~4 MB) as an "items" push.
+  During the day: in a quiet cycle, the item list again when Tally's masters
+    changed, at most once an hour (itemsEveryMinutes), so a new item is
+    linkable the day it is made.
+  Every push carries $ScriptVersion, this PC's name and the Tally address that
+    answered, so Settings -> Tally shows each PC and whether it is online.
+  Check-in: at least every 20 minutes, even with nothing to send, including
+    "no Tally answering" and "no company open", so a quiet Tally is not taken
+    for a PC that is off.
+  Updates: when the app offers a newer signed release, it is downloaded beside
+    this file and the script stops with exit code 10; run.ps1 checks the
+    signature against update-key.xml and installs it (see run.ps1).
 
   Safety (rules from the 2026-12-08/09 incidents):
     - Export requests only: a body with Import or Execute is refused.
@@ -32,8 +43,16 @@
   tally-sync.ps1 -Once      one cycle including the start check, then stop
   tally-sync.ps1 -Once -DryRun   read Tally, send nothing, print what would be sent
   tally-sync.ps1 -Once -DryRun -ProbeFrom 418290   also fetch new vouchers after that MasterID
+  tally-sync.ps1 -Once -DryRun -SaveTo C:\TallyTrial   also save every request and Tally's reply there
+  tally-sync.ps1 -DryRun -Request trial.xml -SaveTo C:\TallyTrial
+      send only that one export request (e.g. a voucher by ID, or a stock
+      request being tried after hours) and save Tally's reply; nothing goes to the app
 #>
-param([switch]$Once, [switch]$DryRun, [long]$ProbeFrom = 0)
+param([switch]$Once, [switch]$DryRun, [long]$ProbeFrom = 0, [string]$SaveTo = '', [string]$Request = '')
+
+# Bump on every change to this file, and TALLY_SCRIPT_VERSION in lib/tally-display.mjs with it.
+$ScriptVersion = '2026-12-10'
+if (($SaveTo -or $Request) -and -not $DryRun) { throw '-SaveTo and -Request are for dry runs only: add -DryRun.' }
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -92,8 +111,19 @@ $TallyUrls = @($Config.tallyUrls) + @($Config.tallyUrl) | Where-Object { $_ }
 $script:BackoffUntil = @{}
 $script:TallyUrl = $null
 
+# -SaveTo: each request and Tally's reply, numbered in the order sent.
+$script:Saved = 0
+function Save-Reply([string]$Body, [string]$Reply) {
+  if (-not $SaveTo) { return }
+  New-Item -ItemType Directory -Force -Path $SaveTo | Out-Null
+  $script:Saved++
+  [IO.File]::WriteAllText((Join-Path $SaveTo ('{0:D4}-request.xml' -f $script:Saved)), $Body, $Utf8)
+  [IO.File]::WriteAllText((Join-Path $SaveTo ('{0:D4}-reply.xml' -f $script:Saved)), $Reply, $Utf8)
+}
+
 function Invoke-Tally([string]$Body) {
   if ($Body -match '<TALLYREQUEST>\s*(Import|Execute)') { throw 'Refused: only export requests are ever sent to Tally.' }
+  if ($Body -notmatch '<TALLYREQUEST>\s*Export\s*</TALLYREQUEST>') { throw 'Refused: the request is not an export request.' }
   $req = [Net.HttpWebRequest]::Create($script:TallyUrl)
   $req.Method = 'POST'
   $req.ContentType = 'text/xml; charset=utf-8'
@@ -105,7 +135,9 @@ function Invoke-Tally([string]$Body) {
     $res = $req.GetResponse()
     $mem = New-Object IO.MemoryStream
     $res.GetResponseStream().CopyTo($mem); $res.Close()
-    return $Utf8.GetString($mem.ToArray())
+    $text = $Utf8.GetString($mem.ToArray())
+    Save-Reply $Body $text
+    return $text
   } catch {
     # .NET method errors arrive wrapped (MethodInvocationException); find the WebException inside.
     $we = $_.Exception
@@ -124,6 +156,7 @@ function Invoke-Tally([string]$Body) {
 # tells "no Tally at all" from "Tally, but no company open anywhere".
 function Find-Tally {
   $script:TallyAnswers = $false
+  $script:TallyUrl = $null
   foreach ($url in $TallyUrls) {
     if ($script:BackoffUntil[$url] -and (Get-Date) -lt $script:BackoffUntil[$url]) { continue }
     try {
@@ -153,6 +186,10 @@ function ConvertTo-JsonText($Value) {
 }
 
 function Send-App($Payload) {
+  $Payload.scriptVersion = $ScriptVersion
+  # Which PC this is and which Tally answered (null: none), for Settings -> Tally.
+  $Payload.pc = $env:COMPUTERNAME
+  $Payload.tally = $script:TallyUrl
   $json = ConvertTo-JsonText $Payload
   $raw = $Utf8.GetBytes($json)
   $mem = New-Object IO.MemoryStream
@@ -205,6 +242,7 @@ $script:Cursors = @{}
 function Save-State { if (-not $DryRun) { $script:State | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 $StateFile } }
 function Use-Reply($Reply) {
   if (-not $Reply) { return }
+  if ($Reply.update) { $script:Update = $Reply.update }
   foreach ($c in $Reply.companies) {
     $script:Cursors[$c.guid] = $c
     if ([long]$c.lastMasterId -gt [long]$script:State.lastMaster[$c.guid]) { $script:State.lastMaster[$c.guid] = [long]$c.lastMasterId }
@@ -278,11 +316,16 @@ function Start-Check($Company) {
   Send-Items $Company
 }
 
-# Tally's item list, for linking items to app products. Once per start, and
-# only when Tally's masters changed since the app stored the list.
+# Tally's item list, for linking items to app products: at start, and in a
+# quiet cycle at most once an hour; only when Tally's masters changed since the
+# app stored the list (new customer ledgers change them too, hence the hour).
+$script:ItemsSentAt = @{}
+$ItemsEvery = 60
+if ($null -ne $Config.itemsEveryMinutes) { $ItemsEvery = [int]$Config.itemsEveryMinutes }
 function Send-Items($Company) {
   $cur = $script:Cursors[$Company.Guid]
   if (-not $DryRun -and ($Company.AltMstId -le 0 -or [long]$cur.itemsAltMstId -eq $Company.AltMstId)) { return }
+  $script:ItemsSentAt[$Company.Guid] = Get-Date
   $t0 = Get-Date
   $xml = Invoke-Tally (Req-Items $Company.Name)
   Log ("Item list {0}: {1:N1} s, {2:N0} chars" -f $Company.Name, ((Get-Date) - $t0).TotalSeconds, $xml.Length)
@@ -340,30 +383,100 @@ function Fill-Lines($Company) {
 # ---- The loop ----------------------------------------------------------------
 
 if (-not $DryRun) { $script:Token = Get-Token }
+
+# -Request: one export request from a file, its reply saved; then stop.
+if ($Request) {
+  $body = [IO.File]::ReadAllText((Resolve-Path $Request), $Utf8)
+  Find-Tally | Out-Null
+  if (-not $script:TallyAnswers) { Log 'No Tally is answering: nothing sent.'; return }
+  if (-not $SaveTo) { $SaveTo = Split-Path -Parent (Resolve-Path $Request) }
+  $t0 = Get-Date
+  $reply = Invoke-Tally $body
+  Log ("Request {0}: {1:N1} s, {2:N0} chars; saved in {3}" -f $Request, ((Get-Date) - $t0).TotalSeconds, $reply.Length, $SaveTo)
+  return
+}
+
+# ---- Signed updates (run.ps1 checks and installs them) ------------------------
+
+# The app offers a newer release in its replies. Download it beside this file
+# and stop with code 10: run.ps1 installs it only if the signature verifies
+# against update-key.xml, then starts the new copy (or keeps this one).
+$BadFile = Join-Path $Dir 'bad-version.txt'
+$ProblemFile = Join-Path $Dir 'update-problem.txt'
+$script:Update = $null
+$script:ToldNoLauncher = $false
+function Get-Update {
+  $v = [string]$script:Update.version
+  $script:Update = $null
+  if ($DryRun -or $Once -or [string]::CompareOrdinal($v, $ScriptVersion) -le 0) { return $false }
+  if ((Test-Path $BadFile) -and (Get-Content -Raw $BadFile).Trim() -eq $v) { return $false }
+  if ($env:TALLYSYNC_LAUNCHER -ne '1') {
+    if (-not $script:ToldNoLauncher) {
+      $script:ToldNoLauncher = $true
+      Log "Version $v is available, but this copy was not started by run.ps1, so it cannot update itself. Run install.ps1 again."
+      Use-Reply (Send-App @{ kind = 'error'; message = "Version $v is available, but this PC's task does not start run.ps1, so it cannot update itself: run install.ps1 again." })
+    }
+    return $false
+  }
+  $r = Send-App @{ kind = 'update' }
+  if (-not $r -or [string]$r.version -ne $v -or -not $r.script) { Log "The app did not send version $v."; return $false }
+  $new = Join-Path $PSScriptRoot 'tally-sync.new.ps1'
+  [IO.File]::WriteAllBytes($new, [Convert]::FromBase64String([string]$r.script))
+  [IO.File]::WriteAllText("$new.sig", (ConvertTo-JsonText @{ version = [string]$r.version; sha256 = [string]$r.sha256; signature = [string]$r.signature }), $Utf8)
+  Log "Downloaded version $v; stopping so run.ps1 can check and install it."
+  return $true
+}
+
+# One copy per PC: a second one (say, left over from a stopped task) stops at once.
+if (-not $Once -and -not $DryRun) {
+  $script:Mutex = New-Object Threading.Mutex($false, 'Local\TallySync')
+  try { $owned = $script:Mutex.WaitOne(0) } catch { $owned = $true }
+  if (-not $owned) { Log 'Another copy of the sync is running on this PC; this one stops.'; exit 11 }
+}
+
+# Check in at least this often, so the app can tell a quiet Tally from a PC that is off.
+$CheckInMinutes = 20
 $script:LastHello = [datetime]::MinValue
-$lastClosedReport = [datetime]::MinValue
-Log "Tally sync started$(if ($DryRun) { ' (dry run: nothing is sent)' })"
+$lastReport = [datetime]::MinValue
+Log "Tally sync started (script $ScriptVersion)$(if ($DryRun) { ' (dry run: nothing is sent)' })"
+if ((Test-Path $ProblemFile) -and -not $DryRun) {
+  try {
+    $problem = (Get-Content -Raw $ProblemFile).Trim()
+    Use-Reply (Send-App @{ kind = 'error'; message = $problem })
+    Remove-Item -Force $ProblemFile
+  } catch { Log "Could not report the update problem to the app: $($_.Exception.Message)" }
+}
 
 while ($true) {
+  $script:Busy = $false
   try {
     $companies = Find-Tally
     if (-not $script:TallyAnswers) {
       Log 'No Tally is answering (or all are resting after a timeout); skipping this cycle.'
+      if (((Get-Date) - $lastReport).TotalMinutes -ge $CheckInMinutes) {
+        Use-Reply (Send-App @{ kind = 'error'; message = "No Tally is answering at $($TallyUrls -join ', '). Is Tally open, with its server (port 9000) on?" })
+        $lastReport = Get-Date
+      }
     } else {
       if (-not $companies.Count) {
-        if (((Get-Date) - $lastClosedReport).TotalMinutes -ge 60) {
+        if (((Get-Date) - $lastReport).TotalMinutes -ge $CheckInMinutes) {
           Log 'No company is open in Tally.'
-          Send-App @{ kind = 'error'; message = 'No company is open in Tally (on any of the listed PCs).'; companyOpen = $false } | Out-Null
-          $lastClosedReport = Get-Date
+          Use-Reply (Send-App @{ kind = 'error'; message = 'No company is open in Tally (on any of the listed PCs).'; companyOpen = $false })
+          $lastReport = Get-Date
         }
       } else {
         $unknown = @($companies | Where-Object { -not $script:Cursors.ContainsKey($_.Guid) })
-        if ($unknown.Count -or ((Get-Date) - $script:LastHello).TotalMinutes -ge 60) { Hello $companies }
-        $script:Busy = $false
+        if ($unknown.Count -or ((Get-Date) - $script:LastHello).TotalMinutes -ge $CheckInMinutes) { Hello $companies }
         foreach ($c in $companies) {
           if (-not $script:Cursors[$c.Guid]) { continue }
           if (-not $script:Checked.ContainsKey($c.Guid)) { Start-Check $c }
           Sync-Company $c
+        }
+        if (-not $script:Busy -and $ItemsEvery -gt 0) {
+          foreach ($c in $companies) {
+            $sent = $script:ItemsSentAt[$c.Guid]
+            if ($script:Cursors[$c.Guid] -and (-not $sent -or ((Get-Date) - $sent).TotalMinutes -ge $ItemsEvery)) { Send-Items $c }
+          }
         }
         if (-not $script:Busy -and $PerCycle -gt 0) {
           foreach ($c in $companies) { if ($script:Cursors[$c.Guid]) { Fill-Lines $c } }
@@ -371,9 +484,10 @@ while ($true) {
         Save-State
       }
     }
+    if ($script:Update -and -not $script:Busy) { if (Get-Update) { Save-State; exit 10 } }
   } catch {
     Log "Problem: $($_.Exception.Message)"
-    try { Send-App @{ kind = 'error'; message = "$($_.Exception.Message)" } | Out-Null } catch { Log "Could not report it to the app: $($_.Exception.Message)" }
+    try { Use-Reply (Send-App @{ kind = 'error'; message = "$($_.Exception.Message)" }) } catch { Log "Could not report it to the app: $($_.Exception.Message)" }
   }
   if ($Once) { break }
   Start-Sleep -Seconds $Config.intervalSeconds

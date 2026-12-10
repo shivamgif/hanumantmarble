@@ -15,6 +15,8 @@
     "db:check-showroom-reconcile": "node --env-file-if-exists=.env.local scripts/check-showroom-reconcile.mjs",
     "db:check-location-reconcile": "node --env-file-if-exists=.env.local scripts/check-location-reconcile.mjs",
     "db:split-opening-stock": "node --env-file-if-exists=.env.local scripts/split-opening-stock.mjs",
+    "tally:keygen": "node scripts/tally-sign.mjs keygen",
+    "tally:sign": "node scripts/tally-sign.mjs sign",
     "check:analytics-sql": "node scripts/check-analytics-sql.mjs"
   },
   "dependencies": {
