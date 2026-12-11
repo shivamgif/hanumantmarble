@@ -1080,6 +1080,7 @@
       "customerMap": "Where customers come from",
       "customerMapSubtitle": "One bubble per PIN code, sized by sales and coloured by the branch most of its sales go through. Click a bubble for its customers.",
       "mostlyAt": "Mostly",
+      "allBranches": "All branches",
       "pinKnownFor": "PIN known for",
       "outsideUp": "Outside UP",
       "noPin": "No PIN",

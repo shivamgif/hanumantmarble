@@ -379,7 +379,7 @@ function AnalyticsDashboardInner() {
     costVolume: { title: t('w.costVolume'), node: <MonthlyCostVolumeChart dispatchTrend={dispatchTrend} inboundTrend={inboundTrend} range={dataRange} onDrill={setDrill} /> },
     concentration: { title: t('w.concentration'), node: <CustomerConcentrationWidget rows={customerConcentration} onDrill={setDrill} /> },
     dispersion: { title: t('w.dispersion'), node: <PriceDispersionWidget rows={priceDispersion} onDrill={setDrill} /> },
-    customerMap: { title: t('w.customerMap'), node: <CustomerMapWidget data={customerData} branches={adminAnalytics?.filterOptions?.branches} onDrill={setDrill} /> },
+    customerMap: { title: t('w.customerMap'), node: <CustomerMapWidget data={customerData} branches={adminAnalytics?.filterOptions?.branches} branch={filters.branch} onBranch={(b) => setFilters({ ...filters, branch: b })} onDrill={setDrill} /> },
     areas: { title: t('w.areas'), node: <CustomerAreasWidget data={customerData} onDrill={setDrill} /> },
     newRepeat: { title: t('w.newRepeat'), node: <NewRepeatChart data={customerData} range={dataRange} onDrill={setDrill} /> },
     b2b: { title: t('w.b2b'), node: <B2bShareWidget data={customerData} /> },
