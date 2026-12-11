@@ -10,6 +10,9 @@ import {
   idleStockWhere,
   lastTallySaleCte,
   marginColumns,
+  QUIET_DAYS,
+  quietCustomersSql,
+  salesDocsCte,
   salesLinesCte,
   salesMarginAggregates,
   salesStillLoadingSql,
@@ -17,6 +20,7 @@ import {
 } from '@/lib/stock-analytics-sql.mjs';
 import { parseAnalyticsRange } from '@/lib/analytics-range.mjs';
 import { findDuplicateItemPairs, summarizeDuplicateItems } from '@/lib/stock-duplicate-items.mjs';
+import PIN_POSITIONS from '@/lib/pincodes-up.json';
 
 // Below this many dispatches an item's median rate is an anecdote, not a price.
 const MIN_PRICED_SALES = 5;
@@ -280,7 +284,7 @@ async function loadReview(schemaCaps, startDate, endDate) {
 
 // The side sheet behind every clickable chart mark. One slice of the range
 // (narrowed by any of division / salesperson / customer / item / branch /
-// pincode, and by the clicked bucket's own from/to), broken down by one
+// pincode / area, and by the clicked bucket's own from/to), broken down by one
 // dimension, plus the invoices and dispatches that make it up. Every figure
 // comes from the same sales lines and costing as the charts it was opened from.
 const DRILL_BY = {
@@ -290,13 +294,14 @@ const DRILL_BY = {
   salesperson: { key: 'sl.seller', label: 'sl.seller', sub: 'NULL::text' },
   branch: { key: 'sl.branch', label: 'sl.branch', sub: 'NULL::text' },
   pincode: { key: "COALESCE(sl.pincode, '-')", label: "COALESCE(sl.pincode, '—')", sub: 'sl.area' },
+  area: { key: 'sl.area', label: "COALESCE(sl.area, '—')", sub: 'NULL::text' },
 };
 
 async function loadDrill(schemaCaps, searchParams, startDate, endDate) {
   const by = DRILL_BY[searchParams.get('by')] ? searchParams.get('by') : 'division';
   const dim = DRILL_BY[by];
   const text = (k) => (searchParams.get(k) || '').trim() || null;
-  const params = [startDate, endDate, text('division'), text('salesperson'), text('customer'), text('item'), text('branch'), text('pincode')];
+  const params = [startDate, endDate, text('division'), text('salesperson'), text('customer'), text('item'), text('branch'), text('pincode'), text('area')];
   const from = `FROM sales_lines sl
            LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
            WHERE ($3::text IS NULL OR sl.division = $3::text)
@@ -304,7 +309,8 @@ async function loadDrill(schemaCaps, searchParams, startDate, endDate) {
              AND ($5::text IS NULL OR sl.customer_key = $5::text)
              AND ($6::text IS NULL OR sl.item_key = $6::text)
              AND ($7::text IS NULL OR sl.branch = $7::text)
-             AND ($8::text IS NULL OR sl.pincode = $8::text)`;
+             AND ($8::text IS NULL OR sl.pincode = $8::text)
+             AND ($9::text IS NULL OR sl.area = $9::text)`;
   const ctes = `${unitCostCte(schemaCaps)}, ${salesLinesCte(schemaCaps)}`;
 
   const [breakdown, dispatches] = await Promise.all([
@@ -376,6 +382,94 @@ async function loadDrill(schemaCaps, searchParams, startDate, endDate) {
   };
 }
 
+// Customers tab: where sales come from (PIN bubbles on the map, areas from the
+// party's address), new vs repeat customers per month, B2B share, and regular
+// customers who have stopped buying. Range figures come from the same sales
+// lines as every other chart; first and last purchase look at all history.
+const QUIET_LIMIT = 100;
+
+async function loadCustomers(schemaCaps, startDate, endDate) {
+  const sales = salesLinesCte(schemaCaps);
+  const params = [startDate, endDate];
+  const counts = `COALESCE(SUM(revenue), 0)::numeric(14,2) AS revenue,
+           COUNT(DISTINCT customer_key) FILTER (WHERE customer <> '—')::int AS customers,
+           COUNT(DISTINCT src || doc_id) FILTER (WHERE NOT is_return)::int AS invoices`;
+  const rows = (name) => `(SELECT COALESCE(json_agg(${name}), '[]') FROM ${name})`;
+  // One statement, so the range's sales lines are built once (a CTE read more
+  // than once is materialized) instead of once per widget.
+  const [[range], quiet] = await Promise.all([
+    sql(
+      `WITH ${sales}, ${salesDocsCte()},
+       pins AS (SELECT pincode, MODE() WITHIN GROUP (ORDER BY area) AS area, ${counts} FROM sales_lines GROUP BY pincode),
+       areas AS (
+         SELECT area, ${counts}, MAX(day)::text AS last_day
+           FROM sales_lines GROUP BY area ORDER BY SUM(revenue) DESC NULLS LAST LIMIT 30
+       ),
+       b2b AS (SELECT is_b2b, ${counts} FROM sales_lines GROUP BY is_b2b),
+       -- A customer is new in the month of their first purchase ever. History
+       -- vouchers have no phone yet, so "NAME|" history also counts as theirs.
+       first_sale AS (SELECT customer_key, MIN(day) AS first_day FROM sales_docs WHERE NOT is_return GROUP BY 1),
+       m AS (
+         SELECT date_trunc('month', day)::date AS month, customer_key, SUM(revenue) AS revenue
+           FROM sales_lines WHERE customer <> '—' GROUP BY 1, 2
+       ),
+       f AS (
+         SELECT m.*, LEAST(f1.first_day, f2.first_day) >= m.month OR LEAST(f1.first_day, f2.first_day) IS NULL AS is_new
+           FROM m
+           LEFT JOIN first_sale f1 ON f1.customer_key = m.customer_key
+           LEFT JOIN first_sale f2 ON f2.customer_key = SPLIT_PART(m.customer_key, '|', 1) || '|'
+       ),
+       new_repeat AS (
+         SELECT month::text,
+                COUNT(*) FILTER (WHERE is_new)::int AS new_customers,
+                COUNT(*) FILTER (WHERE NOT is_new)::int AS repeat_customers,
+                COALESCE(SUM(revenue) FILTER (WHERE is_new), 0)::numeric(14,2) AS new_revenue,
+                COALESCE(SUM(revenue) FILTER (WHERE NOT is_new), 0)::numeric(14,2) AS repeat_revenue
+           FROM f GROUP BY month ORDER BY month
+       )
+       SELECT ${rows('pins')} AS pins, ${rows('areas')} AS areas, ${rows('b2b')} AS b2b, ${rows('new_repeat')} AS new_repeat,
+              (SELECT MIN(day)::text FROM sales_docs) AS history_from`,
+      params
+    ),
+    sql(quietCustomersSql(QUIET_LIMIT)),
+  ]);
+  const { pins: pinRows, areas, b2b: b2bRows, new_repeat: newRepeat, history_from: historyFrom } = range;
+
+  // PIN to map position. PINs outside the UP file are grouped, not dropped.
+  const pins = [];
+  const unplaced = { outside: { revenue: 0, customers: 0, invoices: 0 }, none: { revenue: 0, customers: 0, invoices: 0 } };
+  let total = 0;
+  for (const r of pinRows) {
+    const row = { revenue: Number(r.revenue), customers: r.customers, invoices: r.invoices };
+    total += row.revenue;
+    const pos = r.pincode && PIN_POSITIONS[r.pincode];
+    if (pos) {
+      pins.push({ pincode: r.pincode, area: r.area, lat: pos[0], lng: pos[1], ...row });
+    } else {
+      const bucket = unplaced[r.pincode ? 'outside' : 'none'];
+      bucket.revenue += row.revenue;
+      bucket.customers += row.customers;
+      bucket.invoices += row.invoices;
+    }
+  }
+  pins.sort((a, b) => b.revenue - a.revenue);
+  const b2b = b2bRows.find((r) => r.is_b2b) || {};
+  const walkIn = b2bRows.find((r) => !r.is_b2b) || {};
+  const share = (r) => ({ revenue: Number(r.revenue || 0), customers: r.customers || 0, invoices: r.invoices || 0 });
+
+  return {
+    pins,
+    unplaced,
+    totalRevenue: total,
+    pinCoverage: total > 0 ? (pins.reduce((s, p) => s + p.revenue, 0) + unplaced.outside.revenue) / total : null,
+    areas,
+    b2b: { b2b: share(b2b), walkIn: share(walkIn) },
+    newRepeat,
+    historyFrom,
+    quiet: { rows: quiet, total: quiet[0]?.all_quiet || 0, days: QUIET_DAYS },
+  };
+}
+
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
   if (!session || !hasAnyStockRole(appUser, ['admin', 'manager', 'read_only_admin'])) {
@@ -391,9 +485,9 @@ export const GET = stockRoute(async function GET(request) {
     const range = parseAnalyticsRange(searchParams);
     const { from: startDate, to: endDate, prevFrom, bucket } = range;
     const fresh = searchParams.get('fresh');
-    // ?section=review is the admin page's freight + duplicate-item tabs and
-    // ?section=drill the analytics side sheet. Each caller gets only its own queries.
-    const section = ['review', 'drill'].includes(searchParams.get('section')) ? searchParams.get('section') : 'analytics';
+    // ?section=review is the admin page's freight + duplicate-item tabs,
+    // ?section=customers the analytics Customers tab and ?section=drill its side sheet. Each caller gets only its own queries.
+    const section = ['review', 'drill', 'customers'].includes(searchParams.get('section')) ? searchParams.get('section') : 'analytics';
     // Tenant first: the Map is per server instance, shared by every company.
     const cacheKey = `${requestTenant(request).tenant?.id}:${section}:${startDate}:${endDate}${section === 'drill' ? `:${searchParams.toString()}` : ''}`;
     if (!fresh) {
@@ -411,6 +505,12 @@ export const GET = stockRoute(async function GET(request) {
 
     if (section === 'review') {
       const payload = await loadReview(schemaCaps, startDate, endDate);
+      cacheSet(cacheKey, payload);
+      return NextResponse.json({ ...payload, _cache: 'miss' });
+    }
+
+    if (section === 'customers') {
+      const payload = await loadCustomers(schemaCaps, startDate, endDate);
       cacheSet(cacheKey, payload);
       return NextResponse.json({ ...payload, _cache: 'miss' });
     }

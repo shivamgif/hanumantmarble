@@ -9,7 +9,7 @@ import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Boxes, Download, LayoutGrid, TrendingUp, UserCheck, Users } from 'lucide-react';
+import { Boxes, Download, LayoutGrid, MapPin, TrendingUp, UserCheck, Users } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { CLASSES, paceAdjustedTarget } from '../components/dashboard-ui';
 import { getJson, PILL_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
@@ -43,11 +43,13 @@ import {
 import { AttendanceSummaryWidget } from './components/attendance-widget';
 import { RangePicker } from './components/range-picker';
 import { DrillSheet } from './components/drill-sheet';
+import { B2bShareWidget, CustomerAreasWidget, CustomerMapWidget, NewRepeatChart, QuietCustomersWidget } from './components/customers';
 import { parseAnalyticsRange, rangeQuery } from '@/lib/analytics-range.mjs';
 
 const TABS = [
   { id: 'overview', labelKey: 'tabOverview', icon: LayoutGrid },
   { id: 'sales', labelKey: 'tabSales', icon: TrendingUp },
+  { id: 'customers', labelKey: 'tabCustomers', icon: MapPin },
   { id: 'inventory', labelKey: 'tabInventory', icon: Boxes },
   { id: 'team', labelKey: 'tabTeam', icon: Users },
 ];
@@ -65,6 +67,7 @@ const MY_PERFORMANCE_TAB = { id: 'me', labelKey: 'tabMyPerformance', icon: UserC
 const ANALYTICS_LAYOUT = {
   overview: [{ id: 'health', span: 12 }, { id: 'revenue', span: 12 }, { id: 'reorder', span: 8 }, { id: 'pending', span: 4 }],
   sales: [{ id: 'profit', span: 8 }, { id: 'divisions', span: 4 }, { id: 'costVolume', span: 8 }, { id: 'concentration', span: 4 }, { id: 'dispersion', span: 12 }],
+  customers: [{ id: 'customerMap', span: 8 }, { id: 'areas', span: 4 }, { id: 'newRepeat', span: 8 }, { id: 'b2b', span: 4 }, { id: 'quiet', span: 12 }],
   inventory: [{ id: 'topSellers', span: 12 }, { id: 'risk', span: 8 }, { id: 'deadStock', span: 4 }],
   team: [{ id: 'spotlight', span: 12 }, { id: 'salesTrend', span: 12 }, { id: 'pace', span: 8 }, { id: 'activity', span: 4 }, { id: 'attendance', span: 12 }],
 };
@@ -79,6 +82,8 @@ function AnalyticsDashboardInner() {
   const searchParams = useSearchParams();
   const [adminAnalytics, setAdminAnalytics] = useState(null);
   const [salespersonAnalytics, setSalespersonAnalytics] = useState(null);
+  // The Customers tab's own payload, fetched the first time the tab opens for a range.
+  const [customerData, setCustomerData] = useState(null);
   // The time window lives in the URL (?range=6m or ?from=&to=), so a refresh
   // or a shared link opens on the same slice. Every fetch below is cut to it.
   const range = useMemo(() => parseAnalyticsRange(searchParams), [searchParams]);
@@ -184,6 +189,18 @@ function AnalyticsDashboardInner() {
       mounted = false;
     };
   }, [user, query, canViewAllAnalytics, sellsToo, isAuthorized]);
+
+  useEffect(() => {
+    if (currentTab !== 'customers' || !user || !canViewAllAnalytics) return undefined;
+    let mounted = true;
+    setCustomerData(null);
+    getJson(`/api/stock/admin/analytics?${query}&section=customers`, (cached) => mounted && setCustomerData(cached))
+      .then((json) => mounted && setCustomerData(json))
+      .catch((err) => mounted && toast.error(err.message));
+    return () => {
+      mounted = false;
+    };
+  }, [currentTab, user, query, canViewAllAnalytics]);
 
   const [pendingActionLoading, setPendingActionLoading] = useState(null);
 
@@ -335,6 +352,11 @@ function AnalyticsDashboardInner() {
     costVolume: { title: t('w.costVolume'), node: <MonthlyCostVolumeChart dispatchTrend={dispatchTrend} inboundTrend={inboundTrend} range={dataRange} onDrill={setDrill} /> },
     concentration: { title: t('w.concentration'), node: <CustomerConcentrationWidget rows={customerConcentration} onDrill={setDrill} /> },
     dispersion: { title: t('w.dispersion'), node: <PriceDispersionWidget rows={priceDispersion} onDrill={setDrill} /> },
+    customerMap: { title: t('w.customerMap'), node: <CustomerMapWidget data={customerData} onDrill={setDrill} /> },
+    areas: { title: t('w.areas'), node: <CustomerAreasWidget data={customerData} onDrill={setDrill} /> },
+    newRepeat: { title: t('w.newRepeat'), node: <NewRepeatChart data={customerData} range={dataRange} onDrill={setDrill} /> },
+    b2b: { title: t('w.b2b'), node: <B2bShareWidget data={customerData} /> },
+    quiet: { title: t('w.quiet'), node: <QuietCustomersWidget data={customerData} query={query} /> },
     topSellers: { title: t('w.topSellers'), node: <TopSellersWidget items={abcItems} onDrill={setDrill} /> },
     risk: { title: t('w.risk'), node: <RiskInventoryTable divisionRisk={divisionRisk} query={query} /> },
     deadStock: { title: t('w.deadStock'), node: <DeadStockWidget data={deadStock} query={query} range={dataRange} /> },

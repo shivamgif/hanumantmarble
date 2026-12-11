@@ -12,7 +12,7 @@ import { getTranslation } from '@/lib/translations';
 import { EmptyState, formatCompactINR, formatCompactNumber, formatINR, formatRangeLabel } from '../../components/dashboard-ui';
 import { RankedBars, SERIES } from './chart-kit';
 
-const DIMENSIONS = ['division', 'item', 'customer', 'salesperson', 'branch', 'pincode'];
+const DIMENSIONS = ['division', 'item', 'customer', 'salesperson', 'branch', 'pincode', 'area'];
 
 function sliceUrl({ filter, by }, range) {
   const params = new URLSearchParams({ section: 'drill', by, from: filter.from || range.from, to: filter.to || range.to });

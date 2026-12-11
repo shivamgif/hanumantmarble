@@ -5,6 +5,7 @@
 // summing to zero, drafts booking revenue, broken pieces billed at the box
 // rate. Each one gets an assertion so it cannot come back quietly.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   availableQtyExpr,
   freightRepeatFlagExpr,
@@ -23,6 +24,9 @@ import {
   idleSinceExpr,
   idleStockWhere,
   IDLE_STOCK_DAYS,
+  QUIET_DAYS,
+  quietCustomersSql,
+  salesDocsCte,
   salesLinesCte,
   salesMarginAggregates,
   salesStillLoadingSql,
@@ -238,5 +242,24 @@ assert.match(sellFirst, /LIMIT 5/);
 const tuned = sellFirstSql(legacy, { limit: 3, staleDays: 30 });
 assert.match(tuned, /LIMIT 3$/);
 assert.match(tuned, /INTERVAL '30 days'/);
+
+// --- customers tab --------------------------------------------------------------
+const docs = salesDocsCte('$2');
+assert.doesNotMatch(docs, /lines_loaded/, 'first and last purchase see history vouchers, lines loaded or not');
+assert.match(docs, /tally_voucher_id IS NULL/, 'a linked dispatch is its Tally invoice, never a second document');
+assert.match(docs, /deleted_in_tally_at IS NULL/);
+const quiet = quietCustomersSql(7);
+assert.match(quiet, new RegExp(`- ${QUIET_DAYS}`), 'quiet = nothing in the last QUIET_DAYS');
+assert.match(quiet, /invoices >= 2/, 'one-off buyers are not regulars');
+assert.match(quiet, /LIMIT 7$/);
+assert.match(quiet, /Asia\/Kolkata/, 'today is the IST day');
+// PIN positions: Uttar Pradesh only, inside the state's box.
+const pins = JSON.parse(readFileSync(new URL('../lib/pincodes-up.json', import.meta.url), 'utf8'));
+assert.ok(Object.keys(pins).length > 1500, 'the whole state, not a sample');
+for (const [pin, [lat, lng]] of Object.entries(pins)) {
+  assert.match(pin, /^2[0-8]\d{4}$/, `${pin} is a UP PIN`);
+  assert.ok(lat >= 23.5 && lat <= 31 && lng >= 77 && lng <= 85, `${pin} sits in UP`);
+}
+assert.ok(Math.abs(pins['226001'][0] - 26.85) < 0.05 && Math.abs(pins['226001'][1] - 80.95) < 0.05, 'Lucknow GPO');
 
 console.log('check-analytics-sql: all assertions passed');
