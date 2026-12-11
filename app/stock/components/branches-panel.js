@@ -233,7 +233,7 @@ const BLANK_BUSINESS = {
  * under; an invoice raised at a branch prints this name, GSTIN and bank, and
  * numbers in this business's series. Used for both "add" and each existing row.
  */
-function BusinessForm({ business, canManage, onSubmit, onToggleActive }) {
+function BusinessForm({ business, canManage, onSubmit, onToggleActive, onCancel }) {
   const initial = business ? { ...BLANK_BUSINESS, ...business } : BLANK_BUSINESS;
   const [form, setForm] = useState(initial);
   const field = (key) => ({
@@ -315,6 +315,7 @@ function BusinessForm({ business, canManage, onSubmit, onToggleActive }) {
             {business ? <Building2 className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             {business ? 'Save business' : 'Add business'}
           </button>
+          {onCancel ? <button type="button" onClick={onCancel} className={PILL_BUTTON_CLASS}>Cancel</button> : null}
           {/* Retire, never delete: issued invoices point at this row. */}
           {business ? (
             <button type="button" onClick={onToggleActive} className={PILL_BUTTON_CLASS}>
@@ -334,6 +335,8 @@ export function BranchesPanel({ onChanged }) {
   const [businesses, setBusinesses] = useState(null);
   const [loading, setLoading] = useState(true);
   const [canManage, setCanManage] = useState(false);
+  // The blank "add a business" form stays closed once a business exists: open, it looked like a copy of the first.
+  const [addingBusiness, setAddingBusiness] = useState(false);
   const [form, setForm] = useState({ name: '', locationType: 'warehouse', latitude: '', longitude: '' });
   const { locate, locating } = useMyLocation((a, b) =>
     setForm((f) => ({ ...f, latitude: a, longitude: b }))
@@ -491,13 +494,20 @@ export function BranchesPanel({ onChanged }) {
               }
             />
           ))}
-          {canManage ? (
+          {canManage && (addingBusiness || !businesses.length) ? (
             <BusinessForm
               canManage
-              onSubmit={(form) =>
-                send({ method: 'POST', body: JSON.stringify(form) }, `Business "${form.legalName}" added`, '/api/stock/businesses')
-              }
+              onCancel={businesses.length ? () => setAddingBusiness(false) : null}
+              onSubmit={async (form) => {
+                const ok = await send({ method: 'POST', body: JSON.stringify(form) }, `Business "${form.legalName}" added`, '/api/stock/businesses');
+                if (ok) setAddingBusiness(false);
+                return ok;
+              }}
             />
+          ) : canManage ? (
+            <button type="button" onClick={() => setAddingBusiness(true)} className={PILL_BUTTON_CLASS}>
+              <Plus className="h-3.5 w-3.5" /> Add another business (another GSTIN)
+            </button>
           ) : null}
         </div>
       ) : null}
