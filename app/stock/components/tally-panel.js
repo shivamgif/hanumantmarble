@@ -3,12 +3,13 @@
 import { toast } from '@/app/stock/components/stock-toast';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags, Users } from 'lucide-react';
+import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags, Users, Warehouse } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
+import { TallyGodowns } from './tally-godowns';
 import { TallyProducts } from './tally-products';
 import { TallyCustomerExtras, TallyCustomers } from './tally-customers';
 import { ChangedAfterLoading, CountLaterCard, ToLoadCard } from './tally-to-load';
@@ -104,6 +105,7 @@ const TABS = [
   { key: 'products', label: 'Products', icon: Package },
   { key: 'customers', label: 'Customers', icon: Users },
   { key: 'links', label: 'Dispatch links', icon: Link2 },
+  { key: 'godowns', label: 'Godowns', icon: Warehouse },
 ];
 
 export function TallyPanel() {
@@ -468,6 +470,8 @@ export function TallyPanel() {
           ) : null}
         </>
       ) : null}
+
+      {current === 'godowns' ? <TallyGodowns ask={ask} /> : null}
 
       {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 
