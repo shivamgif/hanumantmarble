@@ -43,8 +43,11 @@ import {
 import { AttendanceSummaryWidget } from './components/attendance-widget';
 import { RangePicker } from './components/range-picker';
 import { DrillSheet } from './components/drill-sheet';
+import { BranchComparisonChart, BrandReturnsWidget, FilterBar, PickupShareChart, ProductMixWidget, SalesCalendar } from './components/branches-mix';
 import { B2bShareWidget, CustomerAreasWidget, CustomerMapWidget, NewRepeatChart, QuietCustomersWidget } from './components/customers';
 import { parseAnalyticsRange, rangeQuery } from '@/lib/analytics-range.mjs';
+
+const SALES_FILTERS = ['branch', 'division', 'salesperson'];
 
 const TABS = [
   { id: 'overview', labelKey: 'tabOverview', icon: LayoutGrid },
@@ -66,9 +69,9 @@ const MY_PERFORMANCE_TAB = { id: 'me', labelKey: 'tabMyPerformance', icon: UserC
 // name a screen away from its number), and the two action queues pair up.
 const ANALYTICS_LAYOUT = {
   overview: [{ id: 'health', span: 12 }, { id: 'revenue', span: 12 }, { id: 'reorder', span: 8 }, { id: 'pending', span: 4 }],
-  sales: [{ id: 'profit', span: 8 }, { id: 'divisions', span: 4 }, { id: 'costVolume', span: 8 }, { id: 'concentration', span: 4 }, { id: 'dispersion', span: 12 }],
+  sales: [{ id: 'profit', span: 8 }, { id: 'divisions', span: 4 }, { id: 'branches', span: 12 }, { id: 'calendar', span: 8 }, { id: 'pickup', span: 4 }, { id: 'costVolume', span: 8 }, { id: 'concentration', span: 4 }, { id: 'dispersion', span: 12 }],
   customers: [{ id: 'customerMap', span: 8 }, { id: 'areas', span: 4 }, { id: 'newRepeat', span: 8 }, { id: 'b2b', span: 4 }, { id: 'quiet', span: 12 }],
-  inventory: [{ id: 'topSellers', span: 12 }, { id: 'risk', span: 8 }, { id: 'deadStock', span: 4 }],
+  inventory: [{ id: 'topSellers', span: 12 }, { id: 'mix', span: 8 }, { id: 'brandReturns', span: 4 }, { id: 'risk', span: 8 }, { id: 'deadStock', span: 4 }],
   team: [{ id: 'spotlight', span: 12 }, { id: 'salesTrend', span: 12 }, { id: 'pace', span: 8 }, { id: 'activity', span: 4 }, { id: 'attendance', span: 12 }],
 };
 const NO_WIDGETS = [];
@@ -87,12 +90,28 @@ function AnalyticsDashboardInner() {
   // The time window lives in the URL (?range=6m or ?from=&to=), so a refresh
   // or a shared link opens on the same slice. Every fetch below is cut to it.
   const range = useMemo(() => parseAnalyticsRange(searchParams), [searchParams]);
-  const query = rangeQuery(range);
+  // The filter bar (branch / division / salesperson) lives in the URL beside
+  // the range and rides along on every fetch, CSV and drill.
+  const filterQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    for (const key of SALES_FILTERS) if (searchParams.get(key)) params.set(key, searchParams.get(key));
+    return params.toString();
+  }, [searchParams]);
+  const filters = useMemo(() => Object.fromEntries(new URLSearchParams(filterQuery)), [filterQuery]);
+  const query = [rangeQuery(range), filterQuery].filter(Boolean).join('&');
   // Kept in ?tab= too, so a refresh or a shared link lands on the same tab —
   // the same arrangement as /stock/attendance?view=.
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'overview');
   // The side sheet behind a clicked chart mark: { title, filter, by } or null.
-  const [drill, setDrill] = useState(null);
+  const [drill, setDrillRaw] = useState(null);
+  // A drill opened under the filter bar keeps its filters.
+  const setDrill = useCallback((request) => {
+    if (!request) return setDrillRaw(null);
+    const filter = { ...filters, ...request.filter };
+    // Broken down by something the filter already fixes would be one row: take the next free dimension.
+    const by = filter[request.by] ? ['division', 'item', 'customer', 'salesperson', 'branch'].find((d) => !filter[d]) : request.by;
+    setDrillRaw({ ...request, filter, by });
+  }, [filters]);
   // null = spotlight falls back to the top performer; lifted here so the
   // leaderboard rows can drive the selection too.
   const [selectedSalesperson, setSelectedSalesperson] = useState(null);
@@ -147,8 +166,16 @@ function AnalyticsDashboardInner() {
     [pushUrl, query]
   );
   const setRange = useCallback(
-    (next) => pushUrl(activeTab, next.preset ? `range=${next.preset}` : `from=${next.from}&to=${next.to}`),
-    [pushUrl, activeTab]
+    (next) => pushUrl(activeTab, [next.preset ? `range=${next.preset}` : `from=${next.from}&to=${next.to}`, filterQuery].filter(Boolean).join('&')),
+    [pushUrl, activeTab, filterQuery]
+  );
+  const setFilters = useCallback(
+    (next) => {
+      const params = new URLSearchParams(rangeQuery(range));
+      for (const key of SALES_FILTERS) if (next[key]) params.set(key, next[key]);
+      pushUrl(activeTab, params.toString());
+    },
+    [pushUrl, activeTab, range]
   );
 
   useEffect(() => {
@@ -357,6 +384,11 @@ function AnalyticsDashboardInner() {
     newRepeat: { title: t('w.newRepeat'), node: <NewRepeatChart data={customerData} range={dataRange} onDrill={setDrill} /> },
     b2b: { title: t('w.b2b'), node: <B2bShareWidget data={customerData} /> },
     quiet: { title: t('w.quiet'), node: <QuietCustomersWidget data={customerData} query={query} /> },
+    branches: { title: t('w.branches'), node: <BranchComparisonChart rows={adminAnalytics?.branchBuckets} buckets={dispatchTrend.map((d) => d.bucket)} branches={adminAnalytics?.filterOptions?.branches} range={dataRange} onDrill={setDrill} /> },
+    calendar: { title: t('w.calendar'), node: <SalesCalendar days={adminAnalytics?.salesDays} range={dataRange} onDrill={setDrill} /> },
+    pickup: { title: t('w.pickup'), node: <PickupShareChart rows={adminAnalytics?.pickup} range={dataRange} onDrill={setDrill} /> },
+    mix: { title: t('w.mix'), node: <ProductMixWidget mix={adminAnalytics?.productMix} divisions={adminAnalytics?.filterOptions?.divisions} onDrill={setDrill} /> },
+    brandReturns: { title: t('w.brandReturns'), node: <BrandReturnsWidget rows={adminAnalytics?.productMix?.brandReturns} /> },
     topSellers: { title: t('w.topSellers'), node: <TopSellersWidget items={abcItems} onDrill={setDrill} /> },
     risk: { title: t('w.risk'), node: <RiskInventoryTable divisionRisk={divisionRisk} query={query} /> },
     deadStock: { title: t('w.deadStock'), node: <DeadStockWidget data={deadStock} query={query} range={dataRange} /> },
@@ -449,6 +481,10 @@ function AnalyticsDashboardInner() {
         </div>
       </div>
 
+      {canViewAllAnalytics && currentTab !== 'me' ? (
+        <FilterBar options={adminAnalytics?.filterOptions} value={filters} onChange={setFilters} />
+      ) : null}
+
       <div aria-busy={loading} className={`space-y-4 transition-opacity duration-200 lg:space-y-6 ${loading ? 'pointer-events-none opacity-60' : ''}`}>
       {currentTab === 'me' ? meGrid : (
         <WidgetGrid items={layout.items} widgets={widgets} onChange={layout.save} t={t} />
@@ -457,7 +493,7 @@ function AnalyticsDashboardInner() {
       </div>
 
       <ReasonDialog request={reasonDialog} onClose={() => setReasonDialog(null)} />
-      {canViewAllAnalytics ? <DrillSheet request={drill} range={dataRange} onClose={() => setDrill(null)} /> : null}
+      {canViewAllAnalytics ? <DrillSheet request={drill} range={dataRange} onClose={() => setDrillRaw(null)} /> : null}
     </div>
   );
 }

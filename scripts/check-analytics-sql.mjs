@@ -27,6 +27,9 @@ import {
   QUIET_DAYS,
   quietCustomersSql,
   salesDocsCte,
+  salesFilterFromParams,
+  salesFilterWhere,
+  sqlText,
   salesLinesCte,
   salesMarginAggregates,
   salesStillLoadingSql,
@@ -261,5 +264,19 @@ for (const [pin, [lat, lng]] of Object.entries(pins)) {
   assert.ok(lat >= 23.5 && lat <= 31 && lng >= 77 && lng <= 85, `${pin} sits in UP`);
 }
 assert.ok(Math.abs(pins['226001'][0] - 26.85) < 0.05 && Math.abs(pins['226001'][1] - 80.95) < 0.05, 'Lucknow GPO');
+
+// --- filter bar -----------------------------------------------------------------
+assert.equal(sqlText("O'Neil"), "'O''Neil'", 'a quote is doubled, never closes the literal');
+assert.equal(sqlText("x'; DROP TABLE t; --"), "'x''; DROP TABLE t; --'");
+assert.equal(sqlText('a\0b'), "'ab'");
+const filter = salesFilterFromParams(new URLSearchParams('branch=Ring%20Road&division=&salesperson=Asha&from=2026-01-01'));
+assert.deepEqual(filter, { branch: 'Ring Road', salesperson: 'Asha' }, 'only the three filters, blanks dropped');
+assert.equal(salesFilterWhere(filter), "branch = 'Ring Road' AND seller = 'Asha'");
+assert.equal(salesFilterWhere({}), '');
+const filtered = salesLinesCte(modern, { filter });
+assert.match(filtered, /^sales_lines_all AS \(/, 'the unfiltered lines keep their own name');
+assert.match(filtered, /sales_lines AS \(SELECT \* FROM sales_lines_all WHERE branch = 'Ring Road' AND seller = 'Asha'\)$/);
+assert.equal(salesLinesCte(modern), salesLinesCte(modern, { filter: {} }), 'no filter, no wrapper');
+assert.doesNotMatch(salesLinesCte(modern), /party_ledger/, 'party parsing lives in stored columns (0028)');
 
 console.log('check-analytics-sql: all assertions passed');
