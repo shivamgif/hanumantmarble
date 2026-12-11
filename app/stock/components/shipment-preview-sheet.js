@@ -213,7 +213,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         <span className="text-xs text-foreground" title={r.shipment_number || undefined}>{r.invoice_number || r.shipment_number || previewState.title}</span>
         {shipmentDate ? <><span aria-hidden="true">·</span><span>{formatDateTime(shipmentDate)}</span></> : null}
         {isToLoad ? <Badge variant="pending">{tc.toLoadChip}</Badge> : r.status ? <Badge variant={getStatusVariant(r.status)}>{r.status}</Badge> : null}
-        {!isToLoad && previewState.tally ? <Badge variant="neutral">{tc.fromTally}</Badge> : null}
+        {!isToLoad && (previewState.tally || (isInboundPreview && r.created_by === 'tally-issue')) ? <Badge variant="neutral">{tc.fromTally}</Badge> : null}
         {r.approval_status && r.approval_status !== r.status && r.approval_status !== 'draft' ? <Badge variant={getStatusVariant(r.approval_status)}>{String(r.approval_status).replace(/_/g, ' ')}</Badge> : null}
       </span>
     );

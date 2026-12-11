@@ -626,7 +626,10 @@ export function PurchasesPanel({
                           <span className="tabular-nums">{arrivalWhen(a)}</span>
                         </p>
                       </button>
-                      <Badge variant={getStatusVariant(a.status)}>{a.status}</Badge>
+                      <span className="flex shrink-0 gap-1">
+                        {a.created_by === 'tally-issue' ? <Badge variant="neutral">{t('fromTally')}</Badge> : null}
+                        <Badge variant={getStatusVariant(a.status)}>{a.status}</Badge>
+                      </span>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
                       {Number(a.total_sqft_qty || 0) > 0 && (
@@ -676,7 +679,7 @@ export function PurchasesPanel({
                       >
                         {expanded ? tc.collapse : tc.expand}
                       </button>
-                      {canEdit && (
+                      {canEdit && a.created_by !== 'tally-issue' && (
                         <button
                           type="button"
                           className="rounded-lg border border-border px-2 py-1 font-semibold text-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -747,6 +750,7 @@ export function PurchasesPanel({
                     <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400" title={a.invoice_date ? `${tc.invoice} ${formatDateTime(a.invoice_date)}` : undefined}>
                       <span className="text-brand-primary group-hover/row:underline underline-offset-2">{a.invoice_number || a.shipment_number}</span>
                       <span aria-hidden="true">·</span><span className="tabular-nums">{arrivalWhen(a)}</span>
+                      {a.created_by === 'tally-issue' ? <Badge variant="neutral">{t('fromTally')}</Badge> : null}
                     </div>
                   </td>
                   <td className="px-4 py-2 text-[11px] text-muted-foreground">
@@ -788,6 +792,7 @@ export function PurchasesPanel({
                   </td>
                   {canEdit && (
                     <td className="px-4 py-2 text-right">
+                      {a.created_by !== 'tally-issue' ? (
                       <button
                         type="button"
                         className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-muted transition-colors"
@@ -795,6 +800,7 @@ export function PurchasesPanel({
                       >
                         {tc.edit}
                       </button>
+                      ) : null}
                     </td>
                   )}
                   <td className="px-4 py-2"><Badge variant={getStatusVariant(a.status)}>{a.status}</Badge></td>

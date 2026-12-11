@@ -108,6 +108,7 @@ export const GET = stockRoute(async function GET(request) {
          s.payment_mode,
          s.status,
          s.approval_status,
+         s.created_by,
          s.total_whole_qty,
          s.total_broken_qty,
          s.grand_total,

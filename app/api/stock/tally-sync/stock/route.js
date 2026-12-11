@@ -101,18 +101,30 @@ async function heldView() {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Sales at a godown since a day that would leave its stock (not issued yet). */
-async function salesSince(locationId, from) {
-  return (await sql(
-    `SELECT DISTINCT v.id, v.voucher_date FROM tally_vouchers v
+/** Tally sales and purchases at the godown from that day, not yet taken in: → { ids, sales, purchases }. */
+async function vouchersSince(locationId, from) {
+  const rows = await sql(
+    `SELECT DISTINCT v.id, v.kind, v.voucher_date FROM tally_vouchers v
        JOIN tally_voucher_lines l ON l.voucher_id = v.id AND l.direction = ''
        JOIN tally_links gk ON gk.kind = 'godown' AND gk.tally_name = l.godown AND gk.meta->>'role' = 'stock' AND gk.target_id = $1
-      WHERE v.kind = 'sale' AND v.voucher_date >= $2::date AND v.state IN ('ok', 'accepted') AND NOT v.is_cancelled
+      WHERE v.kind IN ('sale', 'purchase') AND v.voucher_date >= $2::date AND v.state IN ('ok', 'accepted') AND NOT v.is_cancelled
         AND v.deleted_in_tally_at IS NULL AND v.lines_loaded
         AND NOT EXISTS (SELECT 1 FROM stock_outbound_shipments o WHERE o.tally_voucher_id = v.id AND o.source_location_id = $1
                           AND o.created_by = 'tally-issue' AND o.status <> 'cancelled')
+        AND NOT EXISTS (SELECT 1 FROM stock_inbound_shipments a WHERE a.tally_voucher_id = v.id AND a.destination_location_id = $1
+                          AND a.created_by = 'tally-issue' AND a.status <> 'cancelled')
       ORDER BY v.voucher_date, v.id`,
     [locationId, from]
-  )).map((r) => Number(r.id));
+  );
+  return { ids: rows.map((r) => Number(r.id)), sales: rows.filter((r) => r.kind === 'sale').length, purchases: rows.filter((r) => r.kind === 'purchase').length };
+}
+
+/** Purchase series not stored yet: a godown that follows Tally would miss their goods coming in. */
+async function purchasesNotStored() {
+  return (await sql(
+    `SELECT DISTINCT t.name FROM tally_voucher_types t JOIN tally_companies c ON c.id = t.company_id
+      WHERE c.confirmed_at IS NOT NULL AND lower(COALESCE(t.parent, t.name)) = 'purchase' AND t.kind = 'ignore' ORDER BY t.name`
+  )).map((r) => r.name);
 }
 
 /**
@@ -132,11 +144,15 @@ async function follow(body, user, request) {
   );
   if (!loc?.linked) return json({ error: 'That godown is not linked to a Tally stock godown.' }, 400);
   if (loc.loads_in_app) return json({ error: `Trucks load at ${loc.name} in the app: its Tally sales become To load items.` }, 409);
-  const ids = await salesSince(loc.id, from);
-  if (body.preview) return json({ sales: ids.length, stocked: loc.stocked });
+  const unstored = await purchasesNotStored();
+  if (unstored.length) {
+    return json({ error: `Store purchases first (Settings → Tally → Names): ${unstored.join(', ')}. Otherwise goods bought for ${loc.name} would never enter its stock.` }, 409);
+  }
+  const { ids, sales, purchases } = await vouchersSince(loc.id, from);
+  if (body.preview) return json({ sales, purchases, stocked: loc.stocked });
   await sql('UPDATE stock_locations SET tally_start_date = $2, updated_at = NOW() WHERE id = $1', [loc.id, from]);
   await logAudit({ action: 'tally_follow', entityType: 'stock_locations', entityId: loc.id, userId: user.id, userEmail: user.email,
-    changes: { from, before: loc.start, sales: ids.length }, details: `${loc.name} follows Tally from ${from}: ${ids.length} sales to take out`, request });
+    changes: { from, before: loc.start, sales, purchases }, details: `${loc.name} follows Tally from ${from}: ${sales} sales to take out, ${purchases} purchases to take in`, request });
   return json({ ok: true, ids });
 }
 
