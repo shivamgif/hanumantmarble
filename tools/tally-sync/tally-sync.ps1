@@ -51,7 +51,7 @@
 param([switch]$Once, [switch]$DryRun, [long]$ProbeFrom = 0, [string]$SaveTo = '', [string]$Request = '')
 
 # Bump on every change to this file, and TALLY_SCRIPT_VERSION in lib/tally-display.mjs with it.
-$ScriptVersion = '2026-12-10'
+$ScriptVersion = '2026-12-11'
 if (($SaveTo -or $Request) -and -not $DryRun) { throw '-SaveTo and -Request are for dry runs only: add -DryRun.' }
 
 $ErrorActionPreference = 'Stop'
@@ -366,18 +366,46 @@ function Sync-Company($Company) {
 }
 
 # Item lines for the year's header-only vouchers, a few per idle cycle. The
-# same small by-ID request as new vouchers, one at a time, on the PC this cycle
-# uses (the first answering one in tallyUrls: list a PC staff don't bill on
-# first). A timeout stops it like any other request: 15 minutes' rest.
+# same small by-ID request as new vouchers, one at a time, taking turns across
+# every listed PC that has this company open, so no one PC carries the load. A
+# PC that times out rests 15 minutes and drops out of the turn; the rest go on.
 $PerCycle = 20
 if ($null -ne $Config.backfillPerCycle) { $PerCycle = [int]$Config.backfillPerCycle }
+# The listed PCs that answer, are not resting, and have this company open.
+function Find-Pcs($Company) {
+  $keep = $script:TallyUrl
+  $pcs = New-Object Collections.Generic.List[string]
+  foreach ($url in $TallyUrls) {
+    if ($script:BackoffUntil[$url] -and (Get-Date) -lt $script:BackoffUntil[$url]) { continue }
+    try {
+      $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5
+      if ($r.Content -notmatch 'TallyPrime Server is Running') { continue }
+      $script:TallyUrl = $url
+      if (@(Read-Companies (Invoke-Tally (Req-Companies)) | Where-Object { $_.Guid -eq $Company.Guid }).Count) { $pcs.Add($url) }
+    } catch { continue }
+  }
+  $script:TallyUrl = $keep
+  return ,$pcs
+}
 function Fill-Lines($Company) {
   $ids = @($script:Cursors[$Company.Guid].backfill) | Select-Object -First $PerCycle
   if (-not $ids) { return }
+  $pcs = Find-Pcs $Company
+  if (-not $pcs.Count) { return }
+  $keep = $script:TallyUrl
+  $n = $pcs.Count
   $replies = New-Object Collections.Generic.List[string]
-  foreach ($id in $ids) { $replies.Add((Invoke-Tally (Req-Voucher $Company.Name ([long]$id)))) }
+  $i = 0
+  foreach ($id in $ids) {
+    if (-not $pcs.Count) { break }
+    $script:TallyUrl = $pcs[$i % $pcs.Count]
+    try { $replies.Add((Invoke-Tally (Req-Voucher $Company.Name ([long]$id)))); $i++ }
+    catch { Log "Older voucher $id from $($script:TallyUrl): $($_.Exception.Message)"; [void]$pcs.Remove($script:TallyUrl) }
+  }
+  $script:TallyUrl = $keep
+  if (-not $replies.Count) { return }
   Push-Replies $Company.Guid $replies.ToArray() 'lines'
-  Log ("{0}: item lines fetched for {1} older vouchers" -f $Company.Name, $replies.Count)
+  Log ("{0}: item lines fetched for {1} older vouchers across {2} PC(s)" -f $Company.Name, $replies.Count, $n)
 }
 
 # ---- The loop ----------------------------------------------------------------
