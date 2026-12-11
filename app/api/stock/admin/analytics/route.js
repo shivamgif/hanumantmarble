@@ -401,7 +401,14 @@ async function loadCustomers(schemaCaps, startDate, endDate, filter) {
   const [[range], quiet] = await Promise.all([
     sql(
       `WITH ${sales}, ${salesDocsCte()},
-       pins AS (SELECT pincode, MODE() WITHIN GROUP (ORDER BY area) AS area, ${counts} FROM sales_lines GROUP BY pincode),
+       pin_counts AS (SELECT pincode, MODE() WITHIN GROUP (ORDER BY area) AS area, ${counts} FROM sales_lines GROUP BY pincode),
+       -- The branch most of a PIN's sales go through: the bubble's colour.
+       pin_branch AS (
+         SELECT DISTINCT ON (pincode) pincode, branch, SUM(revenue) AS branch_revenue
+           FROM sales_lines WHERE pincode IS NOT NULL GROUP BY pincode, branch
+          ORDER BY pincode, SUM(revenue) DESC NULLS LAST, branch
+       ),
+       pins AS (SELECT c.*, b.branch, b.branch_revenue FROM pin_counts c LEFT JOIN pin_branch b USING (pincode)),
        areas AS (
          SELECT area, ${counts}, MAX(day)::text AS last_day
            FROM sales_lines GROUP BY area ORDER BY SUM(revenue) DESC NULLS LAST LIMIT 30
@@ -445,7 +452,8 @@ async function loadCustomers(schemaCaps, startDate, endDate, filter) {
     total += row.revenue;
     const pos = r.pincode && PIN_POSITIONS[r.pincode];
     if (pos) {
-      pins.push({ pincode: r.pincode, area: r.area, lat: pos[0], lng: pos[1], ...row });
+      const branchShare = row.revenue > 0 ? Number(r.branch_revenue) / row.revenue : null;
+      pins.push({ pincode: r.pincode, area: r.area, lat: pos[0], lng: pos[1], branch: r.branch, branchShare, ...row });
     } else {
       const bucket = unplaced[r.pincode ? 'outside' : 'none'];
       bucket.revenue += row.revenue;

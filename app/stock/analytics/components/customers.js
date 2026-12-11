@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { bucketSlice } from '@/lib/analytics-range.mjs';
 import { AnalyticsCard, EmptyState, formatBucketLabel, formatBucketLong, formatCompactINR, formatINR } from '../../components/dashboard-ui';
-import { BAR, BAR_CURSOR, BAR_GAP, CHART_MARGIN, DataTable, GRID, KitTooltip, Legend, RankedBars, SERIES, X_AXIS, Y_AXIS, ScopeTag, useTableView } from './chart-kit';
+import { BAR, BAR_CURSOR, BAR_GAP, CHART_MARGIN, DataTable, GRID, KitTooltip, Legend, RankedBars, SERIES, X_AXIS, Y_AXIS, ScopeTag, colorOf, useTableView } from './chart-kit';
 
 const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
 
@@ -40,11 +40,14 @@ function loadMaps() {
 }
 
 // Bubble size in screen pixels, kept as the map zooms: area follows the value.
-const MAX_PX = 22;
-const MIN_PX = 3;
+const MAX_PX = 34;
+const MIN_PX = 6;
 const metresPerPx = (lat, zoom) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
 
-function PinMap({ pins, metric, onPick, labels }) {
+// Google draws with real colours, not CSS variables.
+const cssColor = (c) => (c.startsWith('var(') ? getComputedStyle(document.documentElement).getPropertyValue(c.slice(4, -1)).trim() || '#257de0' : c);
+
+function PinMap({ pins, metric, onPick, labels, colorFor }) {
   const box = useRef(null);
   const [map, setMap] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -87,7 +90,6 @@ function PinMap({ pins, metric, onPick, labels }) {
   useEffect(() => {
     if (!map) return undefined;
     const { Circle, InfoWindow, event } = window.google.maps;
-    const color = getComputedStyle(document.documentElement).getPropertyValue('--series-1').trim() || '#257de0';
     const max = Math.max(...pins.map((p) => p[metric]), 1);
     const tip = new InfoWindow({ disableAutoPan: true });
     const zoom = map.getZoom();
@@ -96,15 +98,16 @@ function PinMap({ pins, metric, onPick, labels }) {
       .sort((a, b) => b[metric] - a[metric])
       .map((p, i) => {
         const px = Math.max(MIN_PX, MAX_PX * Math.sqrt(p[metric] / max));
+        const color = cssColor(colorFor(p.branch));
         const circle = new Circle({
           map,
           center: { lat: p.lat, lng: p.lng },
           radius: px * metresPerPx(p.lat, zoom),
           fillColor: color,
-          fillOpacity: 0.35,
-          strokeColor: color,
-          strokeOpacity: 0.9,
-          strokeWeight: 1,
+          fillOpacity: 0.8,
+          strokeColor: '#ffffff', // a ring keeps overlapping bubbles apart
+          strokeOpacity: 1,
+          strokeWeight: 1.5,
           zIndex: i, // the smaller drawn last, on top
         });
         circle.px = px;
@@ -114,6 +117,7 @@ function PinMap({ pins, metric, onPick, labels }) {
         const head = document.createElement('strong');
         head.textContent = `${p.pincode}${p.area ? ` · ${p.area}` : ''}`;
         body.append(head, document.createElement('br'), `${formatINR(p.revenue)} · ${p.customers} ${labels.customers} · ${p.invoices} ${labels.invoices}`);
+        if (p.branch) body.append(document.createElement('br'), `${labels.mostly} ${p.branch}${p.branchShare != null ? ` (${Math.round(p.branchShare * 100)}%)` : ''}`);
         circle.addListener('mouseover', () => {
           tip.setContent(body);
           tip.setPosition({ lat: p.lat, lng: p.lng });
@@ -133,25 +137,33 @@ function PinMap({ pins, metric, onPick, labels }) {
       tip.close();
       for (const c of circles) c.setMap(null);
     };
-  }, [map, pins, metric, onPick, labels]);
+  }, [map, pins, metric, onPick, labels, colorFor]);
 
   if (failed) return null;
   return <div ref={box} className="h-96 w-full overflow-hidden rounded-lg bg-muted" />;
 }
 
 /** One bubble per PIN, area by sales (or customers); a bubble opens that PIN's customers. */
-export function CustomerMapWidget({ data, onDrill }) {
+export function CustomerMapWidget({ data, branches, onDrill }) {
   const t = useT();
   const [metric, setMetric] = useState('revenue');
   const [table, tableButton] = useTableView();
-  const pins = data?.pins || [];
+  const pins = useMemo(() => data?.pins || [], [data]);
   const pick = useRef(null);
   pick.current = (p) => onDrill?.({ title: `${p.pincode}${p.area ? ` · ${p.area}` : ''}`, filter: { pincode: p.pincode }, by: 'customer' });
   // Stable across renders, so the map is not rebuilt on every parent render.
   const [onPick] = useState(() => (p) => pick.current(p));
   const customersLabel = t('customersShort').toLowerCase();
   const invoicesLabel = t('dispatchesUnit');
-  const labels = useMemo(() => ({ customers: customersLabel, invoices: invoicesLabel }), [customersLabel, invoicesLabel]);
+  const mostlyLabel = t('mostlyAt');
+  const labels = useMemo(() => ({ customers: customersLabel, invoices: invoicesLabel, mostly: mostlyLabel }), [customersLabel, invoicesLabel, mostlyLabel]);
+  // Same colours as the branch chart: place in the full branch list.
+  const colorFor = useMemo(() => colorOf(branches), [branches]);
+  const legend = useMemo(() => {
+    const seen = [...new Set(pins.map((p) => p.branch).filter(Boolean))];
+    const order = (b) => { const i = (branches || []).indexOf(b); return i < 0 ? Infinity : i; };
+    return seen.sort((a, b) => order(a) - order(b)).map((b) => ({ label: b, color: colorFor(b) }));
+  }, [pins, branches, colorFor]);
 
   if (!data) return <AnalyticsCard title={t('customerMap')}><div className="h-96 animate-pulse rounded-lg bg-muted" /></AnalyticsCard>;
   const { unplaced, pinCoverage } = data;
@@ -191,6 +203,7 @@ export function CustomerMapWidget({ data, onDrill }) {
             columns={[
               { key: 'pincode', label: t('dim_pincode') },
               { key: 'area', label: t('area'), format: (v) => v || '—' },
+              { key: 'branch', label: t('dim_branch'), format: (v) => v || '—' },
               { key: 'customers', label: t('customersShort') },
               { key: 'invoices', label: capital(t('dispatchesUnit')) },
               { key: 'revenue', label: t('revenue'), format: formatINR },
@@ -200,7 +213,10 @@ export function CustomerMapWidget({ data, onDrill }) {
           />
         </>
       ) : (
-        <PinMap pins={pins} metric={metric} onPick={onPick} labels={labels} />
+        <>
+          <PinMap pins={pins} metric={metric} onPick={onPick} labels={labels} colorFor={colorFor} />
+          {legend.length ? <div className="mt-2"><Legend items={legend} /></div> : null}
+        </>
       )}
     </AnalyticsCard>
   );

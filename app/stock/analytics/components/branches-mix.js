@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { bucketSlice } from '@/lib/analytics-range.mjs';
 import { AnalyticsCard, EmptyState, formatBucketLabel, formatBucketLong, formatCompactINR, formatINR } from '../../components/dashboard-ui';
-import { BAR, BAR_CURSOR, BAR_GAP, CHART_MARGIN, DataTable, GRID, KitTooltip, Legend, OTHER, RankedBars, SERIES, X_AXIS, Y_AXIS, useTableView } from './chart-kit';
+import { BAR, BAR_CURSOR, BAR_GAP, CHART_MARGIN, DataTable, GRID, KitTooltip, Legend, RankedBars, SERIES, X_AXIS, colorOf, Y_AXIS, useTableView } from './chart-kit';
 
 const useT = () => {
   const { language } = useLanguage();
@@ -17,12 +17,6 @@ const useT = () => {
 const num = (v) => Number(v || 0);
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Colour follows the entity: its place in the range's full, unfiltered list
-// (alphabetical), so filtering never repaints the ones left. Past eight: Other.
-const colorOf = (list = []) => (name) => {
-  const i = list.indexOf(name);
-  return i >= 0 && i < SERIES.length ? SERIES[i] : OTHER;
-};
 
 /** Branch / division / salesperson, next to the date range. Native selects. */
 export function FilterBar({ options, value, onChange }) {
