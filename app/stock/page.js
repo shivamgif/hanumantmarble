@@ -116,7 +116,7 @@ export default function StockDashboard() {
   }), [language]);
 
   const { user, isLoading: userLoading } = useAuthUser();
-  const { accessUser, accessTenant } = useStockAccess(user);
+  const { accessUser, accessTenant, accessRole: sessionRole, hasResolvedAccessOnce } = useStockAccess(user);
   const { waiting, refreshWaiting } = useContext(StockSessionContext) || {};
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -124,7 +124,10 @@ export default function StockDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [accessRole, setAccessRole] = useState('stock_maintainer');
+  // The shell already knows the role, so the first paint is the right one; the dashboard's answer wins once it arrives.
+  // (It used to start as stock_maintainer, so managers saw the loaders' strip for a moment.)
+  const [dashboardRole, setAccessRole] = useState(null);
+  const accessRole = dashboardRole ?? (hasResolvedAccessOnce ? sessionRole : null);
   const [suggestions, setSuggestions] = useState({});
   const [arrivalSubmitting, setArrivalSubmitting] = useState(false);
   const [dispatchSubmitting, setDispatchSubmitting] = useState(false);
@@ -268,6 +271,7 @@ export default function StockDashboard() {
         const json = await fetchDashboardData((cached) => {
           if (!mounted) return;
           setData(cached);
+          if (cached.role) setAccessRole(cached.role);
           setLoading(false);
         });
         if (mounted) {
