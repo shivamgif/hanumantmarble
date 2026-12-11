@@ -52,40 +52,45 @@ function PinMap({ pins, metric, onPick, labels, colorFor }) {
   const [map, setMap] = useState(null);
   const [failed, setFailed] = useState(false);
 
-  // One map per set of PINs (one billed map load); the toggle only redraws bubbles.
+  // One map for the widget's life (each new map is a billed load): a filter
+  // or the toggle only moves the view and redraws bubbles.
   useEffect(() => {
     let alive = true;
     loadMaps()
       .then(async () => {
         if (!alive || !box.current) return;
         const { Map } = await window.google.maps.importLibrary('maps');
-        const { LatLngBounds } = await window.google.maps.importLibrary('core');
+        await window.google.maps.importLibrary('core');
         const m = new Map(box.current, {
-          center: { lat: pins[0].lat, lng: pins[0].lng },
+          center: { lat: 26.85, lng: 80.95 },
           zoom: 11,
           mapTypeControl: false,
           streetViewControl: false,
           clickableIcons: false,
         });
-        // Frame the PINs that make up 90% of sales, so one far-off customer
-        // does not zoom the city out to a dot.
-        const total = pins.reduce((s, p) => s + Math.max(p.revenue, 0), 0);
-        const bounds = new LatLngBounds();
-        let running = 0;
-        for (const p of pins) {
-          bounds.extend({ lat: p.lat, lng: p.lng });
-          running += Math.max(p.revenue, 0);
-          if (total > 0 && running / total >= 0.9) break;
-        }
-        m.fitBounds(bounds, 32);
-        window.google.maps.event.addListenerOnce(m, 'idle', () => m.getZoom() > 14 && m.setZoom(14));
         if (alive) setMap(m);
       })
       .catch(() => alive && setFailed(true));
     return () => {
       alive = false;
     };
-  }, [pins]);
+  }, []);
+
+  // Frame the PINs that make up 90% of sales, so one far-off customer does
+  // not zoom the city out to a dot.
+  useEffect(() => {
+    if (!map) return;
+    const total = pins.reduce((s, p) => s + Math.max(p.revenue, 0), 0);
+    const bounds = new window.google.maps.LatLngBounds();
+    let running = 0;
+    for (const p of pins) {
+      bounds.extend({ lat: p.lat, lng: p.lng });
+      running += Math.max(p.revenue, 0);
+      if (total > 0 && running / total >= 0.9) break;
+    }
+    map.fitBounds(bounds, 32);
+    window.google.maps.event.addListenerOnce(map, 'idle', () => map.getZoom() > 14 && map.setZoom(14));
+  }, [map, pins]);
 
   useEffect(() => {
     if (!map) return undefined;
@@ -144,10 +149,16 @@ function PinMap({ pins, metric, onPick, labels, colorFor }) {
 }
 
 /** One bubble per PIN, area by sales (or customers); a bubble opens that PIN's customers. */
-export function CustomerMapWidget({ data, branches, onDrill }) {
+export function CustomerMapWidget({ data: fresh, branches, branch, onBranch, onDrill }) {
   const t = useT();
   const [metric, setMetric] = useState('revenue');
   const [table, tableButton] = useTableView();
+  // While a new filter loads, keep the last map on screen (dimmed) rather
+  // than a placeholder, so the Google map is not built again.
+  const last = useRef(fresh);
+  if (fresh) last.current = fresh;
+  const data = fresh || last.current;
+  const loading = !fresh && Boolean(data);
   const pins = useMemo(() => data?.pins || [], [data]);
   const pick = useRef(null);
   pick.current = (p) => onDrill?.({ title: `${p.pincode}${p.area ? ` · ${p.area}` : ''}`, filter: { pincode: p.pincode }, by: 'customer' });
@@ -159,11 +170,21 @@ export function CustomerMapWidget({ data, branches, onDrill }) {
   const labels = useMemo(() => ({ customers: customersLabel, invoices: invoicesLabel, mostly: mostlyLabel }), [customersLabel, invoicesLabel, mostlyLabel]);
   // Same colours as the branch chart: place in the full branch list.
   const colorFor = useMemo(() => colorOf(branches), [branches]);
-  const legend = useMemo(() => {
-    const seen = [...new Set(pins.map((p) => p.branch).filter(Boolean))];
-    const order = (b) => { const i = (branches || []).indexOf(b); return i < 0 ? Infinity : i; };
-    return seen.sort((a, b) => order(a) - order(b)).map((b) => ({ label: b, color: colorFor(b) }));
-  }, [pins, branches, colorFor]);
+  // Branch buttons double as the legend: the colour key, and a click shows
+  // only that branch's customers (the page's Branch filter).
+  const chip = (value, label, color) => (
+    <button
+      key={value || 'all'}
+      type="button"
+      onClick={() => onBranch?.(value)}
+      aria-pressed={(branch || '') === value}
+      className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors focus-ring ${(branch || '') === value ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+    >
+      {color ? <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} /> : null}
+      <span className="max-w-[10rem] truncate">{label}</span>
+    </button>
+  );
+  const branchList = [...new Set([...(branches || []), branch].filter(Boolean))];
 
   if (!data) return <AnalyticsCard title={t('customerMap')}><div className="h-96 animate-pulse rounded-lg bg-muted" /></AnalyticsCard>;
   const { unplaced, pinCoverage } = data;
@@ -214,10 +235,17 @@ export function CustomerMapWidget({ data, branches, onDrill }) {
         </>
       ) : (
         <>
-          <PinMap pins={pins} metric={metric} onPick={onPick} labels={labels} colorFor={colorFor} />
-          {legend.length ? <div className="mt-2"><Legend items={legend} /></div> : null}
+          <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={loading}>
+            <PinMap pins={pins} metric={metric} onPick={onPick} labels={labels} colorFor={colorFor} />
+          </div>
         </>
       )}
+      {branchList.length ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1" role="group" aria-label={t('dim_branch')}>
+          {chip('', t('allBranches'))}
+          {branchList.map((b) => chip(b, b, colorFor(b)))}
+        </div>
+      ) : null}
     </AnalyticsCard>
   );
 }
