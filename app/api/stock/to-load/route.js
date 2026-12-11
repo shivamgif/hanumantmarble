@@ -4,9 +4,9 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { istToday } from '@/lib/attendance.mjs';
 import { tallyAdminGuard } from '@/lib/tally-sync';
-import { insertLines, loadSettings, syncTallyDraftsSince, tallyView, toLoadWithNumber } from '@/lib/tally-drafts';
-import { changeMoves } from '@/lib/tally-drafts.mjs';
-import { moveRows } from '@/lib/tally-issue';
+import { insertLines, loadSettings, purchaseAt, syncTallyDraftsSince, tallyView, toLoadWithNumber } from '@/lib/tally-drafts';
+import { arrivalRows, changeMoves } from '@/lib/tally-drafts.mjs';
+import { insertArrivalLines, moveRows } from '@/lib/tally-issue';
 import { stockLocation } from '@/lib/location-stock.js';
 import { shipmentLines } from '@/lib/delivery.mjs';
 
@@ -83,10 +83,46 @@ async function waitingCount(loadFrom) {
 const CHANGED = `o.tally_goods_hash IS NOT NULL AND ${LIVE}
   AND (o.tally_goods_hash <> v.goods_hash OR v.deleted_in_tally_at IS NOT NULL OR v.is_cancelled)`;
 
+// A Tally purchase entered at a godown that follows Tally, changed in Tally since.
+const ARRIVAL_CHANGED = `a.created_by = 'tally-issue' AND a.status <> 'cancelled' AND a.tally_goods_hash IS NOT NULL
+  AND (a.tally_goods_hash <> v.goods_hash OR v.deleted_in_tally_at IS NOT NULL OR v.is_cancelled)`;
+
+async function arrivalLines(id) {
+  return sql(
+    `SELECT isi.*, i.unit_of_measure, i.name AS item_name FROM stock_inbound_shipment_items isi
+       JOIN stock_items i ON i.id = isi.item_id WHERE isi.inbound_shipment_id = $1 ORDER BY isi.id`, [id]);
+}
+
+async function changedArrivals() {
+  const rows = await sql(
+    `SELECT a.*, COALESCE(s.name, v.party_name) AS supplier_name, loc.name AS location_name
+       FROM stock_inbound_shipments a JOIN tally_vouchers v ON v.id = a.tally_voucher_id
+       LEFT JOIN stock_suppliers s ON s.id = a.supplier_id
+       LEFT JOIN stock_locations loc ON loc.id = a.destination_location_id
+      WHERE ${ARRIVAL_CHANGED} ORDER BY v.voucher_date DESC, a.id LIMIT 100`
+  );
+  const out = [];
+  for (const a of rows) {
+    const lines = await arrivalLines(a.id);
+    const now = await purchaseAt(a.tally_voucher_id, a.destination_location_id);
+    const names = new Map(lines.map((l) => [Number(l.item_id), l.item_name]));
+    const missing = now.rows.map((r) => Number(r.itemId)).filter((id) => !names.has(id));
+    if (missing.length) for (const r of await sql('SELECT id, name FROM stock_items WHERE id = ANY($1::bigint[])', [missing])) names.set(Number(r.id), r.name);
+    out.push({
+      id: Number(a.id), arrival: true, issued: true, shipment_number: a.shipment_number, invoice_number: a.invoice_number, voucher_id: Number(a.tally_voucher_id),
+      customer_name: a.supplier_name, location_name: a.location_name, deleted: now.deleted, waiting: now.waiting,
+      tallyNow: now.rows, loaded: arrivalRows(lines), names: Object.fromEntries(names),
+    });
+  }
+  return out;
+}
+
 async function changed({ count = false } = {}) {
   if (count) {
-    const [row] = await sql(`SELECT COUNT(*)::int AS n FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id WHERE ${CHANGED}`);
-    return row.n;
+    const [row] = await sql(
+      `SELECT (SELECT COUNT(*) FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id WHERE ${CHANGED})
+            + (SELECT COUNT(*) FROM stock_inbound_shipments a JOIN tally_vouchers v ON v.id = a.tally_voucher_id WHERE ${ARRIVAL_CHANGED}) AS n`);
+    return Number(row.n);
   }
   const rows = await sql(
     `SELECT o.*, COALESCE(c.name, v.party_name) AS customer_name, loc.name AS location_name
@@ -113,7 +149,43 @@ async function changed({ count = false } = {}) {
       deleted: view.deleted, tallyNow: view.left, issued: o.created_by === 'tally-issue', loaded: shipmentLines(lines).map((l) => ({ ...l, itemId: Number(l.itemId) })), names: Object.fromEntries(names),
     });
   }
-  return out;
+  return [...out, ...await changedArrivals()];
+}
+
+/** apply_tally for an arrival: bring in what Tally added, take out what it dropped (refused if sold since). */
+async function applyToArrival(id, user, request) {
+  const [a] = await sql(
+    `SELECT a.* FROM stock_inbound_shipments a JOIN tally_vouchers v ON v.id = a.tally_voucher_id WHERE a.id = $1 AND ${ARRIVAL_CHANGED}`, [id]);
+  if (!a) return NextResponse.json({ error: 'This is no longer listed as changed.' }, { status: 409 });
+  await sql('SELECT id FROM tally_vouchers WHERE id = $1 FOR UPDATE', [a.tally_voucher_id]);
+  await sql('SELECT id FROM stock_inbound_shipments WHERE id = $1 FOR UPDATE', [a.id]);
+  const now = await purchaseAt(a.tally_voucher_id, a.destination_location_id);
+  if (now.waiting.length) return NextResponse.json({ error: `Link these Tally items to products first: ${now.waiting.join(', ')}.` }, { status: 409 });
+  const { out: more, back: less } = changeMoves(now.rows, arrivalRows(await arrivalLines(a.id)));
+  const location = await stockLocation(a.destination_location_id);
+  const stamp = Date.now().toString(36).toUpperCase();
+  const movement = (kind) => (suffix, row) => ({
+    number: `MOV-${a.shipment_number}-T${stamp}-${kind}${suffix}`, type: kind === 'I' ? 'purchase_receive' : 'return_out',
+    sourceType: 'inbound_shipment', sourceId: a.id, reference: a.invoice_number, notes: `Tally changed purchase ${a.invoice_number}`,
+    createdBy: user.email, unitCost: kind === 'I' ? row.ratePerUnit : undefined,
+  });
+  try {
+    await moveRows(less, location, -1, movement('R'));
+    await moveRows(more, location, 1, movement('I'));
+  } catch (error) {
+    if (error.statusCode === 409) return NextResponse.json({ error: `${error.message} It was sold or moved since: count it, then apply again.` }, { status: 409 });
+    throw error;
+  }
+  await sql('DELETE FROM stock_inbound_shipment_items WHERE inbound_shipment_id = $1', [a.id]);
+  await insertArrivalLines(a.id, now.rows);
+  await sql(
+    `UPDATE stock_inbound_shipments a SET tally_goods_hash = v.goods_hash, status = CASE WHEN $2 THEN 'cancelled' ELSE a.status END, updated_at = NOW()
+       FROM tally_vouchers v WHERE a.id = $1 AND v.id = a.tally_voucher_id`,
+    [a.id, now.rows.length === 0]
+  );
+  await logAudit({ action: 'tally_apply_change', entityType: 'stock_inbound_shipments', entityId: a.id, userId: user.id, userEmail: user.email,
+    changes: { in: more, out: less, cancelled: now.rows.length === 0 }, details: `Tally's change applied to ${a.shipment_number} (purchase ${a.invoice_number})`, request });
+  return NextResponse.json({ ok: true, out: less.length, back: more.length, cancelled: now.rows.length === 0 });
 }
 
 export const GET = stockRoute(async function GET(request) {
@@ -166,6 +238,16 @@ export const PATCH = stockRoute(async function PATCH(request) {
   if (body.action === 'fine_as_loaded') {
     const note = String(body.note || '').trim();
     if (note.length < 3) return NextResponse.json({ error: 'Say why the dispatch is right as loaded.' }, { status: 400 });
+    if (body.arrival) {
+      const [row] = await sql(
+        `UPDATE stock_inbound_shipments a SET tally_goods_hash = v.goods_hash, updated_at = NOW()
+           FROM tally_vouchers v WHERE a.id = $1 AND v.id = a.tally_voucher_id AND ${ARRIVAL_CHANGED} RETURNING a.id`,
+        [Number(body.id)]
+      );
+      if (!row) return NextResponse.json({ error: 'This arrival is no longer listed as changed.' }, { status: 409 });
+      await logAudit({ action: 'tally_fine_as_loaded', entityType: 'stock_inbound_shipments', entityId: row.id, userId: user.id, userEmail: user.email, details: { note }, request });
+      return NextResponse.json({ ok: true });
+    }
     const [row] = await sql(
       `UPDATE stock_outbound_shipments o SET tally_goods_hash = v.goods_hash, updated_at = NOW()
          FROM tally_vouchers v WHERE o.id = $1 AND v.id = o.tally_voucher_id AND ${CHANGED} RETURNING o.id, o.shipment_number`,
@@ -178,6 +260,7 @@ export const PATCH = stockRoute(async function PATCH(request) {
 
   // A sale that left a godown on sync, changed in Tally since: move only the difference, as Tally has it now.
   if (body.action === 'apply_tally') {
+    if (body.arrival) return applyToArrival(Number(body.id), user, request);
     const [o] = await sql(
       `SELECT o.* FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id
         WHERE o.id = $1 AND o.created_by = 'tally-issue' AND ${CHANGED}`,

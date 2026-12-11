@@ -47,7 +47,7 @@ export function TallyGodowns({ ask, run }) {
       .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: check it under Stock → Count sheets.`); load(); })
       .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' });
 
-  // Follow Tally from a day: preview, confirm, then the sales since go out in batches.
+  // Follow Tally from a day: preview, confirm, then the sales and purchases since are taken in batches.
   const followFrom = async (g) => {
     const day0 = from[g.id] || '';
     if (!day0) { toast.error('Pick the day to follow Tally from.'); return; }
@@ -55,24 +55,24 @@ export function TallyGodowns({ ask, run }) {
     try { preview = await call(API, { method: 'PATCH', body: JSON.stringify({ action: 'follow', locationId: g.id, from: day0, preview: true }) }); }
     catch (err) { toast.error(err.message); return; }
     ask(`${g.name} follows Tally from ${day(day0)}?`,
-      `From then on, each Tally sale at ${g.name} leaves its stock here as soon as it syncs, with no loading step. `
-        + `${n(preview.sales)} sale${preview.sales === 1 ? '' : 's'} since ${day(day0)} leave${preview.sales === 1 ? 's' : ''} now. `
+      `From then on, each Tally sale at ${g.name} leaves its stock as soon as it syncs, with no loading step, and each Tally purchase there enters it. `
+        + `Since ${day(day0)}: ${n(preview.sales)} sale${preview.sales === 1 ? '' : 's'} go out and ${n(preview.purchases)} purchase${preview.purchases === 1 ? '' : 's'} come in now. `
         + 'A sale bigger than the app\'s stock there moves nothing and waits under To review → Not enough stock. '
         + `${preview.stocked ? '' : `${g.name} holds no stock in the app yet, so every sale would wait: make its opening first. `}Logged.`,
       () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'follow', locationId: g.id, from: day0 }) })
         .then((json) => {
           if (!json.ids.length) { toast.success(`${g.name} follows Tally.`); load(); return; }
           run({
-            title: `Taking ${g.name}'s sales out`,
-            finish: (count) => `${n(count)} sales checked. Any short of stock are under To review.`,
+            title: `Bringing ${g.name} up to Tally`,
+            finish: (count) => `${n(count)} sales and purchases checked. Any short of stock are under To review.`,
             after: load,
-            steps: [{ label: 'Sales', rows: json.ids, size: 20, url: API, body: (ids) => ({ action: 'retry', voucherIds: ids }) }],
+            steps: [{ label: 'Sales and purchases', rows: json.ids, size: 20, url: API, body: (ids) => ({ action: 'retry', voucherIds: ids }) }],
           });
         })
         .catch((err) => toast.error(err.message)), { confirmText: 'Follow Tally' });
   };
   const unfollow = (g) => ask(`Stop ${g.name} following Tally?`,
-    `Its stock stays as it is. New Tally sales at ${g.name} are stored only and move nothing until it follows Tally again. Logged.`,
+    `Its stock stays as it is. New Tally sales and purchases at ${g.name} are stored only and move nothing until it follows Tally again. Logged.`,
     () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'unfollow', locationId: g.id }) })
       .then(() => { toast.success(`${g.name} no longer follows Tally.`); load(); })
       .catch((err) => toast.error(err.message)), { confirmText: 'Stop following' });
@@ -81,7 +81,7 @@ export function TallyGodowns({ ask, run }) {
     <div className={CLASSES.card}>
       <h2 className={CLASSES.title}>Godowns</h2>
       <p className={`mt-1 ${SUBTLE}`}>
-        How each godown takes Tally&apos;s sales. A godown that is stored only gets its opening stock from Tally&apos;s stock read first, checked
+        How each godown takes Tally&apos;s sales and purchases. A godown that is stored only gets its opening stock from Tally&apos;s stock read first, checked
         on a count sheet and approved by a second person.{' '}
         {data.read
           ? `Last finished stock read: ${day(data.read.finishedAt)}${data.read.changedDuring ? ' (Tally changed while it read: ask for another before making openings)' : ''}.`
@@ -134,9 +134,9 @@ export function HeldSales({ run }) {
   const [rows, setRows] = useState(null);
   const load = useCallback(() => { call(`${API}?view=held`).then((json) => setRows(json.rows)).catch((err) => toast.error(err.message)); }, []);
   useEffect(load, [load]);
-  if (!rows?.length) return null;
+  if (!rows?.some((r) => r.action !== 'enter')) return null;
   const short = rows.filter((r) => r.action === 'issue');
-  const waiting = rows.length - short.length;
+  const waiting = rows.filter((r) => r.action === 'wait').length;
   const retry = (ids) => run({
     title: 'Trying again',
     finish: (count) => `${n(count)} sales tried.`,
@@ -152,7 +152,7 @@ export function HeldSales({ run }) {
       <p className={`mt-1 ${SUBTLE}`}>
         Tally sales at godowns that follow Tally, bigger than the app&apos;s stock there: nothing moved. Count the item there, or move it in from
         another godown (Stock → the item → Count or Move), then try again. Each sync also tries again.
-        {waiting ? ` ${n(waiting)} more wait for a product link (Products tab).` : ''}
+        {waiting ? ` ${n(waiting)} more Tally sales or purchases wait for a product link (Products tab).` : ''}
       </p>
       {short.length ? (
         <div className={`mt-3 max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>

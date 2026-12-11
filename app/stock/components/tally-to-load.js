@@ -112,28 +112,31 @@ export function ChangedAfterLoading({ ask }) {
   if (!rows?.length) return null;
   return (
     <div className={CLASSES.card}>
-      <h2 className={CLASSES.title}>Changed in Tally after loading <span className="font-normal text-slate-500">{rows.length}</span></h2>
+      <h2 className={CLASSES.title}>Changed in Tally after loading or entry <span className="font-normal text-slate-500">{rows.length}</span></h2>
       <p className={`mt-1 ${SUBTLE}`}>
-        The Tally invoice changed after the truck was loaded. Nothing in the app moved: correct the dispatch (or record a return), or mark it fine as loaded.
+        The Tally invoice or purchase changed after its goods moved in the app. Nothing moved again: apply Tally&apos;s change, correct the dispatch (or record a return), or mark it fine as it is.
       </p>
       <div className="mt-4 space-y-2">
         {rows.map((row) => {
           const ids = [...new Set([...row.tallyNow, ...row.loaded].map((r) => Number(r.itemId)))];
           return (
-            <div key={row.id} className="rounded-lg border border-border p-4">
+            <div key={`${row.arrival ? 'a' : 'o'}${row.id}`} className="rounded-lg border border-border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm">
+                  {row.arrival ? <span className="mr-2 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">Purchase</span> : null}
                   <span className="font-semibold">{row.invoice_number}</span> · {row.shipment_number} · {row.customer_name || '—'}
                   {row.location_name ? ` · ${row.location_name}` : ''}
                   {row.deleted ? <span className="ml-2 text-rose-700 dark:text-rose-400">Deleted or cancelled in Tally</span> : null}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {row.issued ? (
                     <button type="button" className={PILL_PRIMARY_BUTTON_CLASS}
                       onClick={() => ask(
                         `${row.invoice_number}: apply Tally's change?`,
-                        `This sale left ${row.location_name || 'the godown'} on sync. Its stock there moves by the difference only, so it matches "Tally now" below${row.deleted ? ': everything comes back and the record is cancelled' : ''}. Logged.`,
-                        () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'apply_tally', id: row.id }) })
+                        row.arrival
+                          ? `This purchase entered ${row.location_name || 'the godown'} on sync. Its stock there moves by the difference only, so it matches "Tally now" below${row.deleted ? ': everything goes back out and the record is cancelled' : ''}. Refused if the goods were sold since. Logged.`
+                          : `This sale left ${row.location_name || 'the godown'} on sync. Its stock there moves by the difference only, so it matches "Tally now" below${row.deleted ? ': everything comes back and the record is cancelled' : ''}. Logged.`,
+                        () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'apply_tally', id: row.id, arrival: row.arrival }) })
                           .then(() => { toast.success("Tally's change applied."); load(); })
                           .catch((err) => toast.error(err.message)),
                         { confirmText: 'Apply' }
@@ -141,26 +144,26 @@ export function ChangedAfterLoading({ ask }) {
                       Apply Tally&apos;s change
                     </button>
                   ) : null}
-                  <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className={PILL_BUTTON_CLASS}>
-                    <ExternalLink className="h-3.5 w-3.5" /> Open dispatch
+                  <Link href={row.arrival ? `/stock?view=purchases&entityType=inbound_shipment&entityId=${row.id}` : `/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className={PILL_BUTTON_CLASS}>
+                    <ExternalLink className="h-3.5 w-3.5" /> {row.arrival ? 'Open arrival' : 'Open dispatch'}
                   </Link>
                   <button type="button" className={PILL_BUTTON_CLASS}
                     onClick={() => ask(
-                      `${row.invoice_number}: fine as loaded?`,
-                      'The dispatch stays as it is and leaves this list. Say why (it is logged).',
-                      (note) => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'fine_as_loaded', id: row.id, note }) })
-                        .then(() => { toast.success('Marked fine as loaded.'); load(); })
+                      `${row.invoice_number}: fine as ${row.arrival ? 'entered' : 'loaded'}?`,
+                      `The ${row.arrival ? 'arrival' : 'dispatch'} stays as it is and leaves this list. Say why (it is logged).`,
+                      (note) => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'fine_as_loaded', id: row.id, arrival: row.arrival, note }) })
+                        .then(() => { toast.success(row.arrival ? 'Marked fine as entered.' : 'Marked fine as loaded.'); load(); })
                         .catch((err) => toast.error(err.message)),
-                      { reason: true, required: true, confirmText: 'Fine as loaded' }
+                      { reason: true, required: true, confirmText: row.arrival ? 'Fine as entered' : 'Fine as loaded' }
                     )}>
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Fine as loaded
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {row.arrival ? 'Fine as entered' : 'Fine as loaded'}
                   </button>
                 </div>
               </div>
-              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-4 gap-y-1 text-xs">
+              <div className="mt-2 grid grid-cols-[minmax(6rem,1fr)_auto_auto] gap-x-4 gap-y-1 text-xs">
                 <span className="font-semibold uppercase tracking-wider text-muted-foreground">Item</span>
                 <span className="font-semibold uppercase tracking-wider text-muted-foreground">Tally now</span>
-                <span className="font-semibold uppercase tracking-wider text-muted-foreground">Loaded</span>
+                <span className="font-semibold uppercase tracking-wider text-muted-foreground">{row.arrival ? 'Entered' : 'Loaded'}</span>
                 {ids.map((id) => {
                   const now = itemText(row.tallyNow.filter((r) => Number(r.itemId) === id));
                   const was = itemText(row.loaded.filter((r) => Number(r.itemId) === id));

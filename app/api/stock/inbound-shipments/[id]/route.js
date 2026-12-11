@@ -441,6 +441,11 @@ async function patchInboundShipment(request, context) {
     const { id } = await context.params;
     const body = await request.json();
     const action = body.action || 'update';
+    // Entered from a Tally purchase on sync: Tally is the record, so its changes come through To review.
+    const [origin] = await sql('SELECT created_by FROM stock_inbound_shipments WHERE id = $1', [id]);
+    if (origin?.created_by === 'tally-issue') {
+      return NextResponse.json({ error: 'This arrival came from Tally. Change it in Tally; the app follows under Settings → Tally → To review.' }, { status: 409 });
+    }
 
     if (action === 'approve') {
       const requestIdempotencyKey = String(
