@@ -11,7 +11,7 @@ export function NeedsYou({ waiting, outOfStock, onOutOfStock, toLoad, onToLoad, 
     [waiting.requests, t('toFix'), '/stock/admin?focus=change-requests'],
     [toLoad?.changed, t('toLoadChangedChip'), '/stock/settings?tab=tally'],
   ].filter(([count]) => count > 0);
-  const toLoadCount = toLoad?.items?.length || 0;
+  const toLoadCount = onToLoad ? (toLoad?.items?.length || 0) : 0; // no onToLoad: this role cannot dispatch
   if (!links.length && !outOfStock && !toLoadCount) return null;
   return (
     <section aria-label={t('needsYou')} className="flex flex-wrap gap-2">

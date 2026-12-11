@@ -108,7 +108,7 @@ export function DispatchesPanel({
   editingLabel,
   onToast,
   toLoad = { on: false, items: [] },
-  dispatchTab = 'dispatches',
+  dispatchTab = 'manual',
   setDispatchTab,
   onLoad,
   load = null,
@@ -193,6 +193,21 @@ export function DispatchesPanel({
               <SheetTitle className="text-base">{load ? `${t('toLoadTitle')} · ${load.tally?.number ?? editingLabel ?? ''}` : editingLabel === null ? t('logNewDispatch') : `${t('editDispatch')} ${editingLabel}`}</SheetTitle>
               <SheetDescription className="text-xs">{dispatchNotice?.type === 'loading' ? dispatchNotice.message : t('logNewDispatchDesc')}</SheetDescription>
             </SheetHeader>
+            {showToLoad && !load && editingLabel === null ? (
+              <div className="mt-6"><TabTrack role="tablist">
+                {[['toLoad', `${t('toLoadTitle')} (${toLoad.items.length})`], ['manual', t('toLoadManual')]].map(([key, label]) => (
+                  <button key={key} type="button" role="tab" aria-selected={dispatchTab === key} onClick={() => setDispatchTab(key)} className={tabButtonClass(dispatchTab === key)}>
+                    {label}
+                  </button>
+                ))}
+              </TabTrack></div>
+            ) : null}
+            {showToLoad && !load && editingLabel === null && dispatchTab === 'toLoad' ? (
+              <div className="mt-6">
+                {/* The preview is its own sheet: close this one first. */}
+                <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => { setDispatchSheetOpen(false); openShipmentPreview('dispatch', row); }} tc={tc} t={t} canApprove={canEdit} />
+              </div>
+            ) : (<>
             {onPickInvoice && !load ? (
               <InvoicePicker invoices={toDispatch} value={salesInvoiceId} onPick={onPickInvoice} onClear={onNewDispatch} disabled={dispatchSubmitting} />
             ) : null}
@@ -217,23 +232,10 @@ export function DispatchesPanel({
               load={load}
               onOpenToLoad={onLoad}
             />
+            </>)}
           </SheetContent>
         </Sheet>
       </div>
-      {showToLoad ? (
-        <div className="pb-3">
-          <TabTrack role="tablist">
-            {[['toLoad', `${t('toLoadTitle')} (${toLoad.items.length})`], ['dispatches', t('dispatches')]].map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={dispatchTab === key} onClick={() => setDispatchTab(key)} className={tabButtonClass(dispatchTab === key)}>
-                {label}
-              </button>
-            ))}
-          </TabTrack>
-        </div>
-      ) : null}
-      {showToLoad && dispatchTab === 'toLoad' ? (
-        <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => openShipmentPreview('dispatch', row)} tc={tc} t={t} canApprove={canEdit} />
-      ) : (
       <section id="dispatches" className={PANEL_SECTION_CLASS}>
         <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card px-4 py-2">
           <div className="relative group min-w-0 flex-1">
@@ -505,7 +507,6 @@ export function DispatchesPanel({
           />
         </div>
       </section>
-      )}
 
       <ProductSalesReport open={salesReportOpen} onOpenChange={setSalesReportOpen} />
     </div>
