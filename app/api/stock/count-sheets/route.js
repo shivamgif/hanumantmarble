@@ -35,7 +35,8 @@ export const GET = stockRoute(async function GET(request) {
 /**
  * { locationId, brandId?, typeId?, tallyOnly } → a new open sheet listing the
  * active products of that brand and type; tallyOnly keeps those Tally shows
- * stock for (any godown).
+ * stock for (any godown). { locationId, countLaterIds } → a sheet of those
+ * "count later" rows' products (Settings → Tally), linked to them.
  */
 export const POST = stockRoute(async function POST(request) {
   const { appUser } = await getStockContext(request);
@@ -50,6 +51,25 @@ export const POST = stockRoute(async function POST(request) {
   }
   const brandId = Number(body.brandId) > 0 ? Number(body.brandId) : null;
   const typeId = Number(body.typeId) > 0 ? Number(body.typeId) : null;
+  // Settings → Tally → Count later: just those rows' products, at their godown.
+  const later = Array.isArray(body.countLaterIds) ? body.countLaterIds.map(Number).filter((n) => n > 0) : null;
+  if (later) {
+    const found = await sql(
+      `SELECT id, item_id FROM tally_count_later
+        WHERE id = ANY($1::bigint[]) AND location_id = $2 AND status = 'open' AND item_id IS NOT NULL FOR UPDATE`,
+      [later, location.id]
+    );
+    if (found.length !== new Set(later).size) return NextResponse.json({ error: 'Some of those rows are gone, counted, or not at this godown: reload the list.' }, { status: 409 });
+    const itemIds = [...new Set(found.map((r) => Number(r.item_id)))];
+    if (itemIds.length > MAX_ITEMS) return NextResponse.json({ error: `That is ${itemIds.length} products: pick fewer, so one sheet stays under ${MAX_ITEMS}.` }, { status: 400 });
+    const [sheet] = await sql(
+      `INSERT INTO stock_count_sheets (sheet_number, location_id, item_ids, created_by_user_id)
+       VALUES ($1, $2, $3::bigint[], $4) RETURNING id, sheet_number`,
+      [generateReference('CS'), location.id, itemIds, appUser.id]
+    );
+    await sql('UPDATE tally_count_later SET count_sheet_id = $1, updated_at = NOW() WHERE id = ANY($2::bigint[])', [sheet.id, later]);
+    return NextResponse.json({ sheet, listed: itemIds.length }, { status: 201 });
+  }
   if (!brandId && !typeId) return NextResponse.json({ error: 'Pick a brand or a type, so the sheet stays a size people can count.' }, { status: 400 });
   const rows = await sql(
     `SELECT i.id FROM stock_items i
