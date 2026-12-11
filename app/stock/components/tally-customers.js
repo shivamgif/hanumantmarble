@@ -204,7 +204,7 @@ export function TallyCustomers({ ask, send, run }) {
         {data.counts.waiting ? (
           <p className={SUBTLE}>
             {plural(data.counts.waiting, 'party waits', 'parties wait')}: {plural(waiting['no-phone'], 'has', 'have')} no phone on the invoices
-            loaded so far (older invoices are still coming from the Tally PC){waiting.old ? `, ${plural(waiting.old, 'has', 'have')} no sale in the last 12 months` : ''}.
+            loaded so far (older invoices are still coming from the Tally PC){waiting.old ? `, ${plural(waiting.old, 'has', 'have')} no sale in the last 12 months` : ''}{waiting['other-godowns'] ? `, ${plural(waiting['other-godowns'], 'bought', 'bought')} only at godowns where trucks don't load in the app (no app customer needed)` : ''}.
           </p>
         ) : null}
       </div>

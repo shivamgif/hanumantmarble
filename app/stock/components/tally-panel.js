@@ -498,7 +498,8 @@ export function TallyPanel() {
 const SAMPLE = 100;
 
 function LinkLists({ links, picked, setPicked, busy, ask, link }) {
-  const [ticked, setTicked] = useState(new Set()); // "customer looks different" rows, ticked
+  // "Customer looks different" rows start ticked (Tally's number is final); this holds the ones a person unticked.
+  const [unticked, setUnticked] = useState(new Set());
   const agree = links.exact.filter((m) => m.nameAgrees);
   const differ = links.exact.filter((m) => !m.nameAgrees);
   const d = (x) => `${x.number || `#${x.id}`} (Tally no. ${x.tallyNumber}, ${day(x.date)}${x.customer ? `, ${x.customer}` : ''})`;
@@ -548,7 +549,7 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
     );
   };
 
-  const differTicked = differ.filter((m) => ticked.has(m.dispatch.id));
+  const differTicked = differ.filter((m) => !unticked.has(m.dispatch.id));
   return (
     <div className="mt-4 space-y-6">
       <div>
@@ -578,20 +579,20 @@ function LinkLists({ links, picked, setPicked, busy, ask, link }) {
         {differ.length ? (
           <>
             <h4 className="mt-6 flex items-center gap-2 text-xs font-semibold"><Chip tone="amber">Customer looks different</Chip> {count(differ.length)}</h4>
-            <p className={SUBTLE}>The number fits, but the app customer and the Tally party don&apos;t look alike. Tick only the ones that are the same buyer.</p>
+            <p className={SUBTLE}>The number fits, but the app customer and the Tally party don&apos;t look alike. Tally&apos;s number is final: the invoice keeps Tally&apos;s party and shows the dispatch customer as delivered to. Untick a row only if the typed number is wrong.</p>
             <div className={`mt-2 max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>
               {head(`md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)]`, <><span /><span>Dispatch</span></>, <span>Tally sale</span>)}
               {differ.map((m) => (
-                <label key={m.dispatch.id} className={`${rowClass(ticked.has(m.dispatch.id))} cursor-pointer grid-cols-[auto_minmax(0,1fr)] text-xs md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)]`}>
-                  <RowCheck label={`Select dispatch ${m.dispatch.number || m.dispatch.id}`} checked={ticked.has(m.dispatch.id)}
-                    onChange={(on) => setTicked((t) => { const next = new Set(t); if (on) next.add(m.dispatch.id); else next.delete(m.dispatch.id); return next; })} />
+                <label key={m.dispatch.id} className={`${rowClass(!unticked.has(m.dispatch.id))} cursor-pointer grid-cols-[auto_minmax(0,1fr)] text-xs md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)]`}>
+                  <RowCheck label={`Select dispatch ${m.dispatch.number || m.dispatch.id}`} checked={!unticked.has(m.dispatch.id)}
+                    onChange={(on) => setUnticked((t) => { const next = new Set(t); if (on) next.delete(m.dispatch.id); else next.add(m.dispatch.id); return next; })} />
                   <span className="min-w-0">{d(m.dispatch)}</span>
                   <b className="col-start-2 min-w-0 font-medium md:col-start-auto">{v(m.voucher)}</b>
                 </label>
               ))}
             </div>
             <SelectBar total={differ.length} selected={differTicked.length}
-              onAll={(on) => setTicked(on ? new Set(differ.map((m) => m.dispatch.id)) : new Set())}>
+              onAll={(on) => setUnticked(on ? new Set() : new Set(differ.map((m) => m.dispatch.id)))}>
               {differTicked.length ? (
                 <button type="button" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}
                   onClick={() => confirmPairs(differTicked.map((m) => ({ dispatchId: m.dispatch.id, voucherId: m.voucher.id, text: `${d(m.dispatch)} → ${v(m.voucher)}` })))}>

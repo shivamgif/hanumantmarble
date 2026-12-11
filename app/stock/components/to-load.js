@@ -9,6 +9,7 @@ import { AlertTriangle, CheckCircle2, Search, Send, Truck } from 'lucide-react';
 import { isOverStock } from '@/lib/stock-piece-balance';
 import { atGodown } from '@/lib/location-stock.mjs';
 import { unitTotals } from '@/lib/tally-drafts.mjs';
+import { tidyName } from '@/lib/tally-display.mjs';
 import { itemStockSummary, SaveKey } from './stock-form-fields';
 import { EmptyList } from './list-tools';
 import { FORM_INPUT_CLASS, PANEL_SECTION_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
@@ -187,6 +188,18 @@ export function LoadBar({ lines, submitting, disabled, tc }) {
         <SaveKey />
       </button>
     </div>
+  );
+}
+
+/** The invoice's goods billed at other godowns: they leave those godowns through Tally, not on this truck. */
+export function ElsewhereNote({ lines, tc }) {
+  if (!lines?.length) return null;
+  const text = lines.map((l) => `${tidyName(l.item)} ${+Number(l.qty).toFixed(3)} ${l.unit || ''}`.trim());
+  const godowns = [...new Set(lines.map((l) => l.godown))].join(', ');
+  return (
+    <p className="mt-4 rounded-lg border border-border bg-muted/60 px-4 py-3 text-sm text-slate-600 dark:text-slate-300">
+      {fill(tc.toLoadElsewhere, { godown: godowns, items: text.join(', ') })}
+    </p>
   );
 }
 
