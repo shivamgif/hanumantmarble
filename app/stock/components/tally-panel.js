@@ -3,13 +3,14 @@
 import { toast } from '@/app/stock/components/stock-toast';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags } from 'lucide-react';
+import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags, Users } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
+import { TallyCustomers } from './tally-customers';
 import { BatchDialog, Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass, useBatchRun } from './tally-batch';
 import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
@@ -17,7 +18,7 @@ import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
  * Settings → Tally. The Tally PC's script sends every sale, credit note and
  * transfer here. At the top, what needs a person, counted; below, one tab per
  * job: the connection, what to review (new series, held vouchers, vouchers gone
- * from Tally), Tally's names, its products, and old dispatches to link to their
+ * from Tally), Tally's names, its products and customers, and old dispatches to link to their
  * Tally invoice. Nothing changes without a button here, and every button asks first.
  */
 
@@ -100,6 +101,7 @@ const TABS = [
   { key: 'connection', label: 'Connection', icon: Plug },
   { key: 'names', label: 'Names', icon: Tags },
   { key: 'products', label: 'Products', icon: Package },
+  { key: 'customers', label: 'Customers', icon: Users },
   { key: 'links', label: 'Dispatch links', icon: Link2 },
 ];
 
@@ -465,6 +467,8 @@ export function TallyPanel() {
       {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 
       {current === 'products' ? <TallyProducts ask={ask} send={send} run={run} /> : null}
+
+      {current === 'customers' ? <TallyCustomers ask={ask} send={send} run={run} /> : null}
 
       {current === 'links' ? (
         <Card icon={Link2} title="Dispatch links" n={data.notLinked.dispatches}
