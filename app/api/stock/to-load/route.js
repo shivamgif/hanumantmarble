@@ -4,7 +4,10 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { istToday } from '@/lib/attendance.mjs';
 import { tallyAdminGuard } from '@/lib/tally-sync';
-import { loadSettings, syncTallyDraftsSince, tallyView, toLoadWithNumber } from '@/lib/tally-drafts';
+import { insertLines, loadSettings, syncTallyDraftsSince, tallyView, toLoadWithNumber } from '@/lib/tally-drafts';
+import { changeMoves } from '@/lib/tally-drafts.mjs';
+import { moveRows } from '@/lib/tally-issue';
+import { stockLocation } from '@/lib/location-stock.js';
 import { shipmentLines } from '@/lib/delivery.mjs';
 
 // Tally sales waiting to load (Phase 4A): the loaders' list, and the managers'
@@ -15,7 +18,7 @@ const LIVE = "o.approval_status NOT IN ('draft', 'rejected') AND o.status <> 'ca
 // A sale that could load at a godown switched on in the app (the waiting and preview counts).
 const LOADABLE = `v.kind = 'sale' AND v.state IN ('ok', 'accepted') AND NOT v.is_cancelled AND v.deleted_in_tally_at IS NULL
   AND v.lines_loaded AND v.voucher_date >= $1::date
-  AND NOT EXISTS (SELECT 1 FROM stock_outbound_shipments o WHERE o.tally_voucher_id = v.id AND ${LIVE})`;
+  AND NOT EXISTS (SELECT 1 FROM stock_outbound_shipments o WHERE o.tally_voucher_id = v.id AND ${LIVE} AND o.created_by IS DISTINCT FROM 'tally-issue')`;
 const AT_LOADING = `JOIN tally_voucher_lines l ON l.voucher_id = v.id
   JOIN tally_links g ON g.kind = 'godown' AND g.tally_name = l.godown AND g.meta->>'role' = 'stock'
   JOIN stock_locations s ON s.id = g.target_id AND s.loads_in_app AND s.is_active`;
@@ -107,7 +110,7 @@ async function changed({ count = false } = {}) {
     out.push({
       id: Number(o.id), shipment_number: o.shipment_number, invoice_number: o.invoice_number, voucher_id: Number(o.tally_voucher_id),
       approval_status: o.approval_status, customer_name: o.customer_name, location_name: o.location_name,
-      deleted: view.deleted, tallyNow: view.left, loaded: shipmentLines(lines).map((l) => ({ ...l, itemId: Number(l.itemId) })), names: Object.fromEntries(names),
+      deleted: view.deleted, tallyNow: view.left, issued: o.created_by === 'tally-issue', loaded: shipmentLines(lines).map((l) => ({ ...l, itemId: Number(l.itemId) })), names: Object.fromEntries(names),
     });
   }
   return out;
@@ -171,6 +174,51 @@ export const PATCH = stockRoute(async function PATCH(request) {
     if (!row) return NextResponse.json({ error: 'This dispatch is no longer listed as changed.' }, { status: 409 });
     await logAudit({ action: 'tally_fine_as_loaded', entityType: 'stock_outbound_shipments', entityId: row.id, userId: user.id, userEmail: user.email, details: { note }, request });
     return NextResponse.json({ ok: true });
+  }
+
+  // A sale that left a godown on sync, changed in Tally since: move only the difference, as Tally has it now.
+  if (body.action === 'apply_tally') {
+    const [o] = await sql(
+      `SELECT o.* FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id
+        WHERE o.id = $1 AND o.created_by = 'tally-issue' AND ${CHANGED}`,
+      [Number(body.id)]
+    );
+    if (!o) return NextResponse.json({ error: 'This is no longer listed as changed.' }, { status: 409 });
+    await sql('SELECT id FROM tally_vouchers WHERE id = $1 FOR UPDATE', [o.tally_voucher_id]);
+    await sql('SELECT id FROM stock_outbound_shipments WHERE id = $1 FOR UPDATE', [o.id]);
+    const lines = await sql(
+      `SELECT soi.*, i.unit_of_measure FROM stock_outbound_shipment_items soi JOIN stock_items i ON i.id = soi.item_id
+        WHERE soi.outbound_shipment_id = $1 ORDER BY soi.id`, [o.id]);
+    // ponytail: a return on it would be counted twice by the difference; the rare case goes through returns by hand.
+    if (lines.some((l) => Number(l.returned_whole_qty) > 0 || Number(l.returned_broken_qty) > 0 || Number(l.returned_qty_sqft) > 0)) {
+      return NextResponse.json({ error: 'Goods were returned on this one: record Tally\'s change as a return or a count instead.' }, { status: 409 });
+    }
+    const view = await tallyView(o, lines);
+    const now = view.deleted ? [] : view.left;
+    const { out, back } = changeMoves(now, shipmentLines(lines));
+    const location = await stockLocation(o.source_location_id);
+    const stamp = Date.now().toString(36).toUpperCase();
+    const movement = (kind) => (suffix) => ({
+      number: `MOV-${o.shipment_number}-T${stamp}-${kind}${suffix}`, type: kind === 'O' ? 'sale_issue' : 'return_in',
+      sourceType: 'tally_sale', sourceId: o.id, reference: o.invoice_number, notes: `Tally changed invoice ${o.invoice_number}`, createdBy: user.email,
+    });
+    try {
+      await moveRows(back, location, 1, movement('B'));
+      await moveRows(out, location, -1, movement('O'));
+    } catch (error) {
+      if (error.statusCode === 409) return NextResponse.json({ error: `${error.message} Count it or move it there, then apply again.` }, { status: 409 });
+      throw error;
+    }
+    await sql('DELETE FROM stock_outbound_shipment_items WHERE outbound_shipment_id = $1', [o.id]);
+    await insertLines(o.id, now);
+    await sql(
+      `UPDATE stock_outbound_shipments o SET tally_goods_hash = v.goods_hash, status = CASE WHEN $2 THEN 'cancelled' ELSE o.status END, updated_at = NOW()
+         FROM tally_vouchers v WHERE o.id = $1 AND v.id = o.tally_voucher_id`,
+      [o.id, now.length === 0]
+    );
+    await logAudit({ action: 'tally_apply_change', entityType: 'stock_outbound_shipments', entityId: o.id, userId: user.id, userEmail: user.email,
+      changes: { out, back, cancelled: now.length === 0 }, details: `Tally's change applied to ${o.shipment_number} (invoice ${o.invoice_number})`, request });
+    return NextResponse.json({ ok: true, out: out.length, back: back.length, cancelled: now.length === 0 });
   }
 
   if (body.action === 'set_load_from') {

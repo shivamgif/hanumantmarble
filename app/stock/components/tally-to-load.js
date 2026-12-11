@@ -128,6 +128,19 @@ export function ChangedAfterLoading({ ask }) {
                   {row.deleted ? <span className="ml-2 text-rose-700 dark:text-rose-400">Deleted or cancelled in Tally</span> : null}
                 </p>
                 <div className="flex gap-2">
+                  {row.issued ? (
+                    <button type="button" className={PILL_PRIMARY_BUTTON_CLASS}
+                      onClick={() => ask(
+                        `${row.invoice_number}: apply Tally's change?`,
+                        `This sale left ${row.location_name || 'the godown'} on sync. Its stock there moves by the difference only, so it matches "Tally now" below${row.deleted ? ': everything comes back and the record is cancelled' : ''}. Logged.`,
+                        () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'apply_tally', id: row.id }) })
+                          .then(() => { toast.success("Tally's change applied."); load(); })
+                          .catch((err) => toast.error(err.message)),
+                        { confirmText: 'Apply' }
+                      )}>
+                      Apply Tally&apos;s change
+                    </button>
+                  ) : null}
                   <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className={PILL_BUTTON_CLASS}>
                     <ExternalLink className="h-3.5 w-3.5" /> Open dispatch
                   </Link>
