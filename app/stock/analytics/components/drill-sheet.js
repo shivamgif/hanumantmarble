@@ -1,6 +1,7 @@
 'use client';
 // The detail behind any clicked chart mark: one slice of the range, broken
-// down by division / item / customer / salesperson, plus the dispatches in it.
+// down by division / item / customer / salesperson / branch / PIN code, plus the
+// Tally invoices and app dispatches in it.
 // Clicking a row narrows the slice; the breadcrumb walks back out.
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -11,7 +12,7 @@ import { getTranslation } from '@/lib/translations';
 import { EmptyState, formatCompactINR, formatCompactNumber, formatINR, formatRangeLabel } from '../../components/dashboard-ui';
 import { RankedBars, SERIES } from './chart-kit';
 
-const DIMENSIONS = ['division', 'item', 'customer', 'salesperson'];
+const DIMENSIONS = ['division', 'item', 'customer', 'salesperson', 'branch', 'pincode'];
 
 function sliceUrl({ filter, by }, range) {
   const params = new URLSearchParams({ section: 'drill', by, from: filter.from || range.from, to: filter.to || range.to });
@@ -56,8 +57,7 @@ export function DrillSheet({ request, range, onClose }) {
   const setBy = (by) => setStack((s) => [...s.slice(0, -1), { ...s[s.length - 1], by }]);
   const narrow = (row) => {
     if (!current || row.key === '-' ) return;
-    const value = current.by === 'item' || current.by === 'customer' ? Number(row.key) : row.key;
-    const filter = { ...current.filter, [current.by]: value };
+    const filter = { ...current.filter, [current.by]: row.key };
     const nextBy = DIMENSIONS.find((d) => filter[d] == null) || current.by;
     setStack((s) => [...s, { title: row.label, filter, by: nextBy }]);
   };
@@ -165,8 +165,8 @@ export function DrillSheet({ request, range, onClose }) {
               <div className="divide-y divide-border/50 rounded-lg border border-border/60">
                 {(data?.dispatches || []).map((d) => (
                   <Link
-                    key={d.id}
-                    href={`/stock?entityType=outbound_shipment&entityId=${d.id}`}
+                    key={`${d.src}${d.id}`}
+                    href={d.src === 'tally' ? `/stock/invoices/tally/${d.id}` : `/stock?entityType=outbound_shipment&entityId=${d.id}`}
                     className="group flex items-center gap-3 px-3 py-2 text-xs transition-colors hover:bg-muted/60 focus-ring"
                   >
                     <div className="min-w-0 flex-1">

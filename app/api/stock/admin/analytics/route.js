@@ -7,12 +7,12 @@ import {
   freightRepeatFlagExpr,
   freightRepeatedAmountExpr,
   goalProgressSql,
-  netRevenueExpr,
-  netUnitsExpr,
   idleStockWhere,
-  marginAggregates,
+  lastTallySaleCte,
   marginColumns,
-  shippedFilter,
+  salesLinesCte,
+  salesMarginAggregates,
+  salesStillLoadingSql,
   unitCostCte,
 } from '@/lib/stock-analytics-sql.mjs';
 import { parseAnalyticsRange } from '@/lib/analytics-range.mjs';
@@ -279,53 +279,45 @@ async function loadReview(schemaCaps, startDate, endDate) {
 }
 
 // The side sheet behind every clickable chart mark. One slice of the range
-// (narrowed by any of division / salesperson / customer / item, and by the
-// clicked bucket's own from/to), broken down by one dimension, plus the
-// dispatches that make it up. Every figure goes through the same revenue,
-// cost and shipped-status fragments as the charts it was opened from.
+// (narrowed by any of division / salesperson / customer / item / branch /
+// pincode, and by the clicked bucket's own from/to), broken down by one
+// dimension, plus the invoices and dispatches that make it up. Every figure
+// comes from the same sales lines and costing as the charts it was opened from.
 const DRILL_BY = {
-  division: { key: `COALESCE(d.name, 'Uncategorized')`, label: `COALESCE(d.name, 'Uncategorized')`, sub: `NULL::text` },
-  item: { key: `i.id::text`, label: `i.name`, sub: `i.sku` },
-  customer: { key: `COALESCE(c.id::text, '-')`, label: `COALESCE(c.name, '—')`, sub: `NULL::text` },
-  salesperson: { key: null, label: null, sub: `NULL::text` },
+  division: { key: 'sl.division', label: 'sl.division', sub: 'NULL::text' },
+  item: { key: 'sl.item_key', label: 'sl.item_name', sub: 'sl.sku' },
+  customer: { key: 'sl.customer_key', label: 'sl.customer', sub: 'sl.area' },
+  salesperson: { key: 'sl.seller', label: 'sl.seller', sub: 'NULL::text' },
+  branch: { key: 'sl.branch', label: 'sl.branch', sub: 'NULL::text' },
+  pincode: { key: "COALESCE(sl.pincode, '-')", label: "COALESCE(sl.pincode, '—')", sub: 'sl.area' },
 };
 
-async function loadDrill(schemaCaps, searchParams, startDate, endDate, salespersonLabelExpr, salespersonUserJoin) {
+async function loadDrill(schemaCaps, searchParams, startDate, endDate) {
   const by = DRILL_BY[searchParams.get('by')] ? searchParams.get('by') : 'division';
-  const dim = by === 'salesperson'
-    ? { key: salespersonLabelExpr, label: salespersonLabelExpr, sub: 'NULL::text' }
-    : DRILL_BY[by];
+  const dim = DRILL_BY[by];
   const text = (k) => (searchParams.get(k) || '').trim() || null;
-  const id = (k) => (Number.isInteger(Number(searchParams.get(k))) && Number(searchParams.get(k)) > 0 ? Number(searchParams.get(k)) : null);
-  const params = [startDate, endDate, text('division'), text('salesperson'), id('customer'), id('item')];
-  const netRevenue = netRevenueExpr(schemaCaps, 'osi', 'i');
-  const netUnits = netUnitsExpr(schemaCaps, 'osi', 'i');
-  const from = `FROM stock_outbound_shipments o
-           JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = o.id
-           JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN stock_divisions d ON d.id = i.division_id
-           LEFT JOIN stock_customers c ON c.id = o.customer_id
-           LEFT JOIN stock_sales_people sp ON sp.id = o.salesperson_id
-           ${salespersonUserJoin.replace('s.salesperson_user_id', 'o.salesperson_user_id')}
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${shippedFilter('o')}
-             AND ($3::text IS NULL OR COALESCE(d.name, 'Uncategorized') = $3::text)
-             AND ($4::text IS NULL OR ${salespersonLabelExpr} = $4::text)
-             AND ($5::int IS NULL OR o.customer_id = $5::int)
-             AND ($6::int IS NULL OR i.id = $6::int)`;
+  const params = [startDate, endDate, text('division'), text('salesperson'), text('customer'), text('item'), text('branch'), text('pincode')];
+  const from = `FROM sales_lines sl
+           LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
+           WHERE ($3::text IS NULL OR sl.division = $3::text)
+             AND ($4::text IS NULL OR sl.seller = $4::text)
+             AND ($5::text IS NULL OR sl.customer_key = $5::text)
+             AND ($6::text IS NULL OR sl.item_key = $6::text)
+             AND ($7::text IS NULL OR sl.branch = $7::text)
+             AND ($8::text IS NULL OR sl.pincode = $8::text)`;
+  const ctes = `${unitCostCte(schemaCaps)}, ${salesLinesCte(schemaCaps)}`;
 
   const [breakdown, dispatches] = await Promise.all([
     sql(
-      `WITH ${unitCostCte(schemaCaps)}, g AS (
+      `WITH ${ctes}, g AS (
          SELECT
            ${dim.key} AS key,
            MAX(${dim.label}) AS label,
            MAX(${dim.sub}) AS sub,
-           COUNT(DISTINCT o.id)::int AS dispatches,
-           COALESCE(SUM(${netUnits}), 0)::numeric(14,2) AS units,
-           COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS revenue,
-           ${marginAggregates(schemaCaps)}
+           COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS dispatches,
+           COALESCE(SUM(sl.cost_units), 0)::numeric(14,2) AS units,
+           COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS revenue,
+           ${salesMarginAggregates()}
          ${from}
          GROUP BY 1
        )
@@ -335,6 +327,7 @@ async function loadDrill(schemaCaps, searchParams, startDate, endDate, salespers
          SUM(g.revenue) OVER ()::numeric(14,2) AS all_revenue,
          SUM(g.uncosted_revenue) OVER ()::numeric(14,2) AS all_uncosted,
          SUM(g.cost) OVER ()::numeric(14,2) AS all_cost,
+         SUM(g.dispatches) OVER ()::int AS all_docs,
          COUNT(*) OVER ()::int AS all_groups
        FROM g
        WHERE g.revenue <> 0
@@ -342,21 +335,22 @@ async function loadDrill(schemaCaps, searchParams, startDate, endDate, salespers
        LIMIT 100`,
       params
     ),
-    // Only the lines inside the slice count toward a dispatch's value here, so
-    // a mixed truck opened from "Tiles" shows its tile value, not the truck's.
+    // Only the lines inside the slice count toward a sale's value here, so a
+    // mixed invoice opened from "Tiles" shows its tile value, not the whole bill.
     sql(
-      `WITH ${unitCostCte(schemaCaps)}
+      `WITH ${ctes}
        SELECT
-         o.id,
-         o.shipment_number,
-         o.dispatch_date::date::text AS dispatch_date,
-         MAX(c.name) AS customer,
-         MAX(${salespersonLabelExpr}) AS salesperson,
-         COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS value,
+         sl.src,
+         sl.doc_id AS id,
+         MAX(sl.doc_no) AS shipment_number,
+         MAX(sl.day)::text AS dispatch_date,
+         MAX(sl.customer) AS customer,
+         MAX(sl.seller) AS salesperson,
+         COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS value,
          COUNT(*) OVER ()::int AS all_dispatches
        ${from}
-       GROUP BY o.id, o.shipment_number, o.dispatch_date
-       ORDER BY value DESC
+       GROUP BY sl.src, sl.doc_id
+       ORDER BY ABS(COALESCE(SUM(sl.revenue), 0)) DESC
        LIMIT 50`,
       params
     ),
@@ -410,18 +404,10 @@ export const GET = stockRoute(async function GET(request) {
     }
 
     const schemaCaps = await getStockSchemaCapabilities();
-    const salespersonLabelExpr = schemaCaps.hasOutboundSalespersonUserId
-      ? `COALESCE(spu.name, sp.name, 'Unassigned')`
-      : `COALESCE(sp.name, 'Unassigned')`;
-    const salespersonUserJoin = schemaCaps.hasOutboundSalespersonUserId
-      ? `LEFT JOIN stock_app_users spu ON spu.id = s.salesperson_user_id`
-      : '';
 
-    const netRevenue = netRevenueExpr(schemaCaps, 'osi', 'i');
-    const netUnits = netUnitsExpr(schemaCaps, 'osi', 'i');
     const availableQty = availableQtyExpr(schemaCaps, 'i');
-    const outboundShipped = shippedFilter('s');
-    const outboundShippedO = shippedFilter('o');
+    // Every sale in the range ($1..$2): Tally's, and app dispatches Tally does not hold yet.
+    const sales = salesLinesCte(schemaCaps);
 
     if (section === 'review') {
       const payload = await loadReview(schemaCaps, startDate, endDate);
@@ -430,7 +416,7 @@ export const GET = stockRoute(async function GET(request) {
     }
 
     if (section === 'drill') {
-      const payload = await loadDrill(schemaCaps, searchParams, startDate, endDate, salespersonLabelExpr, salespersonUserJoin);
+      const payload = await loadDrill(schemaCaps, searchParams, startDate, endDate);
       cacheSet(cacheKey, payload);
       return NextResponse.json({ ...payload, _cache: 'miss' });
     }
@@ -460,50 +446,33 @@ export const GET = stockRoute(async function GET(request) {
       monthlyProfitRows,
       priceDispersionRows,
       periodTotalRows,
+      stillLoadingRows,
     ] = await Promise.all([
-      // Outbound activity per month: how many dispatches went out and what they
-      // billed. Draft, cancelled and rejected shipments are excluded - a draft
-      // would otherwise book revenue, because dispatch_date defaults to NOW().
+      // Sales per bucket (every Tally sale, and app dispatches Tally does not
+      // hold yet): invoices billed, returns (credit notes) and net value.
       sql(
-        `WITH ${periodsCte}, dispatch_value AS (
-           SELECT
-             osi.outbound_shipment_id,
-             SUM(${netRevenue}) AS revenue
-           FROM stock_outbound_shipment_items osi
-           JOIN stock_items i ON i.id = osi.item_id
-           GROUP BY osi.outbound_shipment_id
-         ), dispatches AS (
-           SELECT
-             date_trunc('${unit}', s.dispatch_date)::date AS bucket,
-             s.status,
-             COALESCE(dv.revenue, 0) AS revenue
-           FROM stock_outbound_shipments s
-           LEFT JOIN dispatch_value dv ON dv.outbound_shipment_id = s.id
-           WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShipped}
-         )
+        `WITH ${periodsCte}, ${sales}
          SELECT
            p.bucket::text AS bucket,
-           COUNT(d.*)::int AS total,
-           COUNT(*) FILTER (WHERE d.status = 'delivered')::int AS delivered,
-           COALESCE(SUM(d.revenue), 0)::numeric(14,2) AS revenue
+           COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS total,
+           COALESCE(-SUM(sl.revenue) FILTER (WHERE sl.is_return), 0)::numeric(14,2) AS returns,
+           COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS revenue
          FROM periods p
-         LEFT JOIN dispatches d ON d.bucket = p.bucket
+         LEFT JOIN sales_lines sl ON date_trunc('${unit}', sl.day)::date = p.bucket
          GROUP BY p.bucket
          ORDER BY p.bucket ASC`,
         [startDate, endDate]
       ),
-      // Inbound value per month, in rupees, so it can be compared against
-      // outbound revenue on one axis. grand_total is what the shipment was
-      // actually priced at.
+      // Purchases per bucket, before GST, so they compare with sales (also
+      // before GST) on one axis. Cancelled and rejected arrivals never came in.
       sql(
         `WITH ${periodsCte}, arrivals AS (
            SELECT
              date_trunc('${unit}', COALESCE(s.arrival_date, s.created_at))::date AS bucket,
-             COALESCE(s.grand_total, 0) AS inbound_value
+             COALESCE(s.grand_total, 0) / (1 + COALESCE(s.gst_percent, 0) / 100.0) AS inbound_value
            FROM stock_inbound_shipments s
            WHERE COALESCE(s.arrival_date, s.created_at)::date BETWEEN $1::date AND $2::date
-             AND s.approval_status <> 'rejected'
+             AND s.approval_status <> 'rejected' AND s.status <> 'cancelled'
          )
          SELECT
            p.bucket::text AS bucket,
@@ -548,19 +517,14 @@ export const GET = stockRoute(async function GET(request) {
       // Every salesperson x month row, no LIMIT - the Team tab slices this down
       // client-side for the spotlight without a second fetch.
       sql(
-        `SELECT
-           date_trunc('${unit}', s.dispatch_date)::date::text AS bucket,
-           ${salespersonLabelExpr} AS salesperson,
-           COUNT(DISTINCT s.id)::int AS shipment_count,
-           COALESCE(SUM(${netUnits}), 0)::numeric(14,2) AS total_qty,
-           COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS total_revenue
-         FROM stock_outbound_shipments s
-         LEFT JOIN stock_sales_people sp ON sp.id = s.salesperson_id
-         ${salespersonUserJoin}
-         LEFT JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-         LEFT JOIN stock_items i ON i.id = osi.item_id
-         WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-           AND ${outboundShipped}
+        `WITH ${sales}
+         SELECT
+           date_trunc('${unit}', sl.day)::date::text AS bucket,
+           sl.seller AS salesperson,
+           COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS shipment_count,
+           COALESCE(SUM(sl.cost_units), 0)::numeric(14,2) AS total_qty,
+           COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS total_revenue
+         FROM sales_lines sl
          GROUP BY bucket, salesperson
          ORDER BY bucket ASC, total_revenue DESC`,
         [startDate, endDate]
@@ -575,34 +539,20 @@ export const GET = stockRoute(async function GET(request) {
       // consistency_score is the share of the range's buckets (days or months,
       // $4 of them) with any sales.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}, monthly AS (
+        `WITH ${unitCostCte(schemaCaps)}, ${sales}, ${salesLinesCte(schemaCaps, { from: '$3', to: '($1::date - 1)', name: 'prev_lines' })}, monthly AS (
            SELECT
-             date_trunc('${unit}', s.dispatch_date)::date AS bucket,
-             ${salespersonLabelExpr} AS salesperson,
-             COUNT(DISTINCT s.id)::int AS shipment_count,
-             COALESCE(SUM(${netUnits}), 0)::numeric(14,2) AS total_qty,
-             COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS total_revenue,
-             ${marginAggregates(schemaCaps)}
-           FROM stock_outbound_shipments s
-           LEFT JOIN stock_sales_people sp ON sp.id = s.salesperson_id
-           ${salespersonUserJoin}
-           LEFT JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-           LEFT JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShipped}
+             date_trunc('${unit}', sl.day)::date AS bucket,
+             sl.seller AS salesperson,
+             COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS shipment_count,
+             COALESCE(SUM(sl.cost_units), 0)::numeric(14,2) AS total_qty,
+             COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS total_revenue,
+             ${salesMarginAggregates()}
+           FROM sales_lines sl
+           LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
            GROUP BY bucket, salesperson
          ), previous AS (
-           SELECT
-             ${salespersonLabelExpr} AS salesperson,
-             COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS revenue
-           FROM stock_outbound_shipments s
-           LEFT JOIN stock_sales_people sp ON sp.id = s.salesperson_id
-           ${salespersonUserJoin}
-           LEFT JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-           LEFT JOIN stock_items i ON i.id = osi.item_id
-           WHERE s.dispatch_date::date BETWEEN $3::date AND ($1::date - 1)
-             AND ${outboundShipped}
+           SELECT sl.seller AS salesperson, COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS revenue
+           FROM prev_lines sl
            GROUP BY 1
          ), ranked AS (
            SELECT
@@ -638,18 +588,10 @@ export const GET = stockRoute(async function GET(request) {
         [startDate, endDate, prevFrom, range.bucketCount]
       ),
       sql(
-        `WITH item_sales AS (
-           SELECT
-             COALESCE(d.name, 'Uncategorized') AS division,
-             i.name AS item_name,
-             COALESCE(SUM(${netRevenue}), 0) AS revenue
-           FROM stock_outbound_shipments s
-           JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-           JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN stock_divisions d ON d.id = i.division_id
-           WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShipped}
-           GROUP BY division, i.name
+        `WITH ${sales}, item_sales AS (
+           SELECT sl.division, MAX(sl.item_name) AS item_name, COALESCE(SUM(sl.revenue), 0) AS revenue
+           FROM sales_lines sl
+           GROUP BY sl.division, sl.item_key
          ), ranked_items AS (
            SELECT
              division,
@@ -661,17 +603,12 @@ export const GET = stockRoute(async function GET(request) {
            WHERE revenue > 0
          ), division_totals AS (
            SELECT
-             COALESCE(d.name, 'Uncategorized') AS division,
-             COUNT(DISTINCT s.id)::int AS shipment_count,
-             COALESCE(SUM(${netUnits}), 0)::numeric(14,2) AS total_qty,
-             COALESCE(SUM(${netRevenue}), 0)::numeric(14,2) AS total_revenue
-           FROM stock_outbound_shipments s
-           JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = s.id
-           JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN stock_divisions d ON d.id = i.division_id
-           WHERE s.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShipped}
-           GROUP BY division
+             sl.division,
+             COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS shipment_count,
+             COALESCE(SUM(sl.cost_units), 0)::numeric(14,2) AS total_qty,
+             COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS total_revenue
+           FROM sales_lines sl
+           GROUP BY sl.division
          )
          SELECT
            dt.division,
@@ -725,16 +662,13 @@ export const GET = stockRoute(async function GET(request) {
       // Reorder Now: items at or below reorder level that sold in the range.
       // days_cover is stock on hand over the range's average daily sales.
       sql(
-        `WITH velocity AS (
-           SELECT
-             osi.item_id,
-             SUM(${netUnits})::numeric AS sold_in_range
-           FROM stock_outbound_shipment_items osi
-           JOIN stock_outbound_shipments o ON o.id = osi.outbound_shipment_id
-           JOIN stock_items i ON i.id = osi.item_id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShippedO}
-           GROUP BY osi.item_id
+        `WITH ${sales}, velocity AS (
+           -- Only sales out of godowns the app holds stock for: a branch's
+           -- sales would make the app's own stock look short.
+           SELECT sl.item_id, SUM(sl.cost_units)::numeric AS sold_in_range
+           FROM sales_lines sl
+           WHERE sl.app_stock AND sl.item_id IS NOT NULL
+           GROUP BY sl.item_id
          )
          SELECT
            i.id,
@@ -758,7 +692,7 @@ export const GET = stockRoute(async function GET(request) {
       // at what the stock actually cost to buy; items with no priced receipt
       // are counted but contribute no value rather than a made-up zero-cost one.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}
+        `WITH ${unitCostCte(schemaCaps)}, ${lastTallySaleCte()}
          SELECT
            COUNT(*)::int AS item_count,
            COALESCE(SUM(${availableQty}), 0)::numeric(14,2) AS units_idle,
@@ -766,7 +700,8 @@ export const GET = stockRoute(async function GET(request) {
            COUNT(*) FILTER (WHERE uc.cost_per_unit IS NULL)::int AS uncosted_items
          FROM stock_items i
          LEFT JOIN unit_cost uc ON uc.item_id = i.id
-         WHERE ${idleStockWhere(schemaCaps, 'i', '$1::date')}`,
+         LEFT JOIN last_tally_sale lts ON lts.item_id = i.id
+         WHERE ${idleStockWhere(schemaCaps, 'i', '$1::date', 'lts')}`,
         [startDate]
       ),
       // Pending Queue: 5 oldest pending dispatches
@@ -794,25 +729,21 @@ export const GET = stockRoute(async function GET(request) {
       // number for the same person.
       sql(`${goalProgressSql(schemaCaps)}
          LIMIT 20`, []),
-      // Customer concentration. share_pct is measured against every customer in
-      // the range, not just the eight returned, so the shares do not sum to 100
-      // and the widget renders the remainder as its own slice.
+      // Customer concentration. share_pct is measured against every sale in the
+      // range (sales with no customer included, as "—"), not just the eight
+      // returned, so the shares do not sum to 100 and the widget renders the
+      // remainder as its own slice. A customer is name + mobile, across Tally and the app.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}, totals AS (
+        `WITH ${unitCostCte(schemaCaps)}, ${sales}, totals AS (
            SELECT
-             c.id,
-             c.name,
-             COALESCE(SUM(${netRevenue}), 0) AS revenue,
-             COUNT(DISTINCT o.id)::int AS shipments,
-             ${marginAggregates(schemaCaps)}
-           FROM stock_outbound_shipments o
-           JOIN stock_customers c ON c.id = o.customer_id
-           LEFT JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = o.id
-           LEFT JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShippedO}
-           GROUP BY c.id, c.name
+             sl.customer_key AS id,
+             MAX(sl.customer) AS name,
+             COALESCE(SUM(sl.revenue), 0) AS revenue,
+             COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS shipments,
+             ${salesMarginAggregates()}
+           FROM sales_lines sl
+           LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
+           GROUP BY sl.customer_key
          ), grand AS (SELECT SUM(revenue) AS total FROM totals)
          SELECT
            t.id,
@@ -857,24 +788,23 @@ export const GET = stockRoute(async function GET(request) {
       // a best seller with a small number here is the one to reorder first.
       // Units and stock are in the item's own unit, so compare within a row.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}, item_rev AS (
+        `WITH ${unitCostCte(schemaCaps)}, ${sales}, item_rev AS (
+           -- units are in the item's own unit (boxes, bags, sq ft), so they
+           -- compare with its stock; Tally items not linked yet have none.
            SELECT
-             i.id,
-             i.name,
-             i.sku,
-             COALESCE(d.name, 'Uncategorized') AS division,
-             SUM(${netRevenue}) AS revenue,
-             COALESCE(SUM(${netUnits}), 0) AS units,
-             ${marginAggregates(schemaCaps)}
-           FROM stock_outbound_shipment_items osi
-           JOIN stock_outbound_shipments o ON o.id = osi.outbound_shipment_id
-           JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN stock_divisions d ON d.id = i.division_id
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShippedO}
-           GROUP BY i.id, i.name, i.sku, d.name
-           HAVING SUM(${netRevenue}) > 0
+             sl.item_key AS id,
+             MAX(sl.item_id) AS item_id,
+             MAX(sl.item_name) AS name,
+             MAX(sl.sku) AS sku,
+             MAX(sl.division) AS division,
+             SUM(sl.revenue) AS revenue,
+             COALESCE(SUM(sl.cost_units), 0) AS units,
+             COALESCE(SUM(sl.cost_units) FILTER (WHERE sl.app_stock), 0) AS app_units,
+             ${salesMarginAggregates()}
+           FROM sales_lines sl
+           LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
+           GROUP BY sl.item_key
+           HAVING SUM(sl.revenue) > 0
          ), ranked AS (
            SELECT
              *,
@@ -902,13 +832,13 @@ export const GET = stockRoute(async function GET(request) {
            ROUND((r.revenue / NULLIF(r.total_revenue, 0)) * 100, 1)::numeric(5,1) AS share_pct,
            ROUND((r.cum_revenue / NULLIF(r.total_revenue,0)) * 100, 2)::numeric(6,2) AS cumulative_pct,
            ${availableQty}::numeric(14,2) AS in_stock,
-           CASE WHEN r.units > 0
-             THEN ROUND(GREATEST(${availableQty}, 0) / (r.units / ($2::date - $1::date + 1)), 0)::int
+           CASE WHEN r.app_units > 0
+             THEN ROUND(GREATEST(${availableQty}, 0) / (r.app_units / ($2::date - $1::date + 1)), 0)::int
            END AS days_left,
            r.total_items::int AS total_items_with_sales,
            p.rank_at_80
          FROM ranked r
-         JOIN stock_items i ON i.id = r.id
+         LEFT JOIN stock_items i ON i.id = r.item_id
          CROSS JOIN pareto p
          ORDER BY r.rank
          LIMIT 50`,
@@ -920,18 +850,13 @@ export const GET = stockRoute(async function GET(request) {
       // revenue is reported separately as uncosted_revenue instead of being
       // silently treated as pure profit.
       sql(
-        `WITH ${periodsCte}, ${unitCostCte(schemaCaps)}, sales AS (
+        `WITH ${periodsCte}, ${unitCostCte(schemaCaps)}, ${sales}, sales AS (
            SELECT
-             date_trunc('${unit}', o.dispatch_date)::date AS bucket,
-             SUM(${netRevenue}) AS revenue,
-             SUM(${netRevenue}) FILTER (WHERE uc.cost_per_unit IS NULL) AS uncosted_revenue,
-             SUM(${netUnits} * uc.cost_per_unit) FILTER (WHERE uc.cost_per_unit IS NOT NULL) AS cost
-           FROM stock_outbound_shipments o
-           JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = o.id
-           JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShippedO}
+             date_trunc('${unit}', sl.day)::date AS bucket,
+             SUM(sl.revenue) AS revenue,
+             ${salesMarginAggregates()}
+           FROM sales_lines sl
+           LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
            GROUP BY bucket
          )
          SELECT
@@ -959,32 +884,35 @@ export const GET = stockRoute(async function GET(request) {
       // rather than modelled - a median over three sales is an anecdote, and
       // acting on it would send someone to renegotiate noise.
       sql(
-        `WITH sale_lines AS (
+        `WITH ${sales}, sale_lines AS (
+           -- One price per item and unit: a tile sold by the box and by the piece has two.
+           -- Tally lines repeat per godown allocation, so they are summed back to one line.
            SELECT
-             osi.item_id,
-             i.sku,
-             i.name,
-             ${netUnits} AS units,
-             COALESCE(osi.rate_per_unit, 0) AS rate
-           FROM stock_outbound_shipments o
-           JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = o.id
-           JOIN stock_items i ON i.id = osi.item_id
-           WHERE o.dispatch_date::date BETWEEN $1::date AND $2::date
-             AND ${outboundShippedO}
+             sl.item_key AS item_id,
+             sl.unit,
+             MAX(sl.sku) AS sku,
+             MAX(sl.item_name) AS name,
+             SUM(sl.units) AS units,
+             MAX(COALESCE(sl.rate, 0)) AS rate
+           FROM sales_lines sl
+           WHERE NOT sl.is_return
+           GROUP BY sl.src, sl.doc_id, sl.item_key, sl.unit, sl.rate
          ), typical AS (
            SELECT
              item_id,
+             unit,
              COUNT(*)::int AS sale_count,
              PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rate)::numeric(12,2) AS median_rate,
              MIN(rate)::numeric(12,2) AS min_rate,
              MAX(rate)::numeric(12,2) AS max_rate
            FROM sale_lines
            WHERE units > 0 AND rate > 0
-           GROUP BY item_id
+           GROUP BY item_id, unit
            HAVING COUNT(*) >= $3::int
          ), by_item AS (
            SELECT
              l.item_id,
+             l.unit,
              MAX(l.sku) AS sku,
              MAX(l.name) AS name,
              t.sale_count,
@@ -995,9 +923,9 @@ export const GET = stockRoute(async function GET(request) {
              COUNT(*) FILTER (WHERE l.rate < t.median_rate)::int AS below_count,
              SUM(CASE WHEN l.rate < t.median_rate THEN l.units * (t.median_rate - l.rate) ELSE 0 END)::numeric(14,2) AS uplift
            FROM sale_lines l
-           JOIN typical t ON t.item_id = l.item_id
+           JOIN typical t ON t.item_id = l.item_id AND t.unit = l.unit
            WHERE l.units > 0 AND l.rate > 0
-           GROUP BY l.item_id, t.sale_count, t.median_rate, t.min_rate, t.max_rate
+           GROUP BY l.item_id, l.unit, t.sale_count, t.median_rate, t.min_rate, t.max_rate
            HAVING SUM(CASE WHEN l.rate < t.median_rate THEN l.units * (t.median_rate - l.rate) ELSE 0 END) > 0
          )
          SELECT
@@ -1013,30 +941,19 @@ export const GET = stockRoute(async function GET(request) {
       // The headline: the range against the same number of days just before
       // it, with profit costed the same way as the monthly profit chart.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}, lines AS (
-           SELECT
-             (o.dispatch_date::date >= $1::date) AS is_current,
-             ${netRevenue} AS revenue,
-             CASE WHEN uc.cost_per_unit IS NULL THEN ${netRevenue} END AS uncosted,
-             ${netUnits} * uc.cost_per_unit AS cost,
-             o.id AS shipment_id
-           FROM stock_outbound_shipments o
-           JOIN stock_outbound_shipment_items osi ON osi.outbound_shipment_id = o.id
-           JOIN stock_items i ON i.id = osi.item_id
-           LEFT JOIN unit_cost uc ON uc.item_id = i.id
-           WHERE o.dispatch_date::date BETWEEN $3::date AND $2::date
-             AND ${outboundShippedO}
-         )
+        `WITH ${unitCostCte(schemaCaps)}, ${salesLinesCte(schemaCaps, { from: '$3', to: '$2' })}
          SELECT
-           is_current,
-           COALESCE(SUM(revenue), 0)::numeric(14,2) AS revenue,
-           COALESCE(SUM(uncosted), 0)::numeric(14,2) AS uncosted_revenue,
-           COALESCE(SUM(cost), 0)::numeric(14,2) AS cost,
-           COUNT(DISTINCT shipment_id)::int AS dispatches
-         FROM lines
-         GROUP BY is_current`,
+           (sl.day >= $1::date) AS is_current,
+           COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS revenue,
+           ${salesMarginAggregates()},
+           COUNT(DISTINCT sl.src || sl.doc_id) FILTER (WHERE NOT sl.is_return)::int AS dispatches,
+           COALESCE(SUM(sl.revenue) FILTER (WHERE sl.src = 'tally'), 0)::numeric(14,2) AS tally_revenue
+         FROM sales_lines sl
+         LEFT JOIN unit_cost uc ON uc.item_id = sl.item_id
+         GROUP BY 1`,
         [startDate, endDate, prevFrom]
       ),
+      sql(salesStillLoadingSql(), [startDate, endDate]),
     ]);
 
     const approvalOpsRow = approvalOps[0] || {};
@@ -1048,7 +965,10 @@ export const GET = stockRoute(async function GET(request) {
       const revenue = Number(row.revenue || 0);
       const uncosted = Number(row.uncosted_revenue || 0);
       const cost = Number(row.cost || 0);
-      return { revenue, uncostedRevenue: uncosted, cost, profit: revenue - uncosted - cost, dispatches: Number(row.dispatches || 0) };
+      return {
+        revenue, uncostedRevenue: uncosted, cost, profit: revenue - uncosted - cost,
+        dispatches: Number(row.dispatches || 0), tallyRevenue: Number(row.tally_revenue || 0),
+      };
     };
 
     const payload = {
@@ -1056,6 +976,8 @@ export const GET = stockRoute(async function GET(request) {
       // pit part of a day or month against a whole one (partialLastBucket).
       range,
       periodTotals: { current: period(true), previous: period(false) },
+      // Tally invoices in the range whose lines have not loaded yet: not in any figure.
+      stillLoading: Number(stillLoadingRows[0]?.vouchers || 0),
       dispatchPerformance: {
         trend: dispatchTrend,
       },

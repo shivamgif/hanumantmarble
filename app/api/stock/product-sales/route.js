@@ -3,6 +3,7 @@ import { ensureDatabaseAvailable, getStockContext, stockRoute } from '@/lib/stoc
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { netRevenueExpr, shippedFilter } from '@/lib/stock-analytics-sql.mjs';
+import { istToday } from '@/lib/analytics-range.mjs';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -25,7 +26,7 @@ export const GET = stockRoute(async function GET(request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const month = searchParams.get('month') || new Date().toISOString().slice(0, 7);
+  const month = searchParams.get('month') || istToday().slice(0, 7);
   if (!MONTH_RE.test(month)) {
     return NextResponse.json({ error: 'Invalid month, expected YYYY-MM' }, { status: 400 });
   }

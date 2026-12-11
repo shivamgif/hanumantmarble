@@ -6,13 +6,7 @@ import { loadFormSuggestions } from '@/lib/stock-suggestions';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { listSalesInvoices, promisedStock } from '@/lib/sales-invoices';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
-import {
-  netRevenueExpr,
-  ownershipFilter,
-  sellFirstItem,
-  sellFirstSql,
-  shippedFilter,
-} from '@/lib/stock-analytics-sql.mjs';
+import { salesLinesCte, sellFirstItem, sellFirstSql } from '@/lib/stock-analytics-sql.mjs';
 
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
@@ -154,15 +148,11 @@ export const GET = stockRoute(async function GET(request) {
     const currentMonthValuePromise = canSell(appUser) && appUser?.id
       ? sql(
           // The same month-to-date figure the analytics page and the admin goal
-          // tracker report, so all three agree: shared revenue rule, shared
-          // ownership rule, shared excluded statuses, IST month boundaries.
-          `SELECT COALESCE(SUM(${netRevenueExpr(schemaCaps, 'soi', 'i')}), 0) AS current_month_dispatch_value
-           FROM stock_outbound_shipments s
-           JOIN stock_outbound_shipment_items soi ON soi.outbound_shipment_id = s.id
-           JOIN stock_items i ON i.id = soi.item_id
-           WHERE ${ownershipFilter(schemaCaps, 's', '$1')}
-             AND DATE_TRUNC('month', s.dispatch_date) = DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata'))
-             AND ${shippedFilter('s')}`,
+          // tracker report (goalProgressSql), so all three agree: Tally and app
+          // sales, the same seller rule, IST month boundaries.
+          `WITH ${salesLinesCte(schemaCaps, { from: `DATE_TRUNC('month', (NOW() AT TIME ZONE 'Asia/Kolkata'))`, to: `(NOW() AT TIME ZONE 'Asia/Kolkata')` })}
+           SELECT COALESCE(SUM(revenue), 0) AS current_month_dispatch_value
+           FROM sales_lines WHERE seller_user_id = $1`,
           [appUser.id]
         )
       : Promise.resolve([{ current_month_dispatch_value: 0 }]);
