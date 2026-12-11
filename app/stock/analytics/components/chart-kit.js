@@ -12,6 +12,13 @@ import { BarChart3, ChevronRight, Table2 } from 'lucide-react';
 // validated step.
 export const SERIES = Array.from({ length: 8 }, (_, i) => `var(--series-${i + 1})`);
 export const OTHER = 'var(--series-other)';
+
+// Colour follows the entity: its place in the range's full, unfiltered list
+// (alphabetical), so filtering never repaints the ones left. Past eight: Other.
+export const colorOf = (list = []) => (name) => {
+  const i = list.indexOf(name);
+  return i >= 0 && i < SERIES.length ? SERIES[i] : OTHER;
+};
 export const STATUS_GOOD = 'var(--status-good)';
 export const STATUS_BAD = 'var(--status-bad)';
 
