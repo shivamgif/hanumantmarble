@@ -180,6 +180,9 @@ export default function StockDashboard() {
   // Tally invoices waiting to load: { on, items, waiting, changed }.
   const [toLoad, setToLoad] = useState({ on: false, items: [], waiting: 0, changed: 0 });
   const [dispatchTab, setDispatchTab] = useState('dispatches');
+  // ponytail: once Tally feeds To load, app-made invoices leave the strip and the form's picker (one source of work);
+  // their own page and QR still open a prefilled dispatch.
+  const appToDispatch = toLoad.on ? [] : (data?.toDispatch || []);
   // Set when the dispatch form was prefilled by scanning an invoice QR; sent with
   // the dispatch so the server links them and checks the items still match.
   const [salesInvoiceId, setSalesInvoiceId] = useState(null);
@@ -1553,17 +1556,17 @@ export default function StockDashboard() {
       )}
 
       {/* Stock maintainers: approved orders and Tally invoices waiting for a truck. Same row as above. */}
-      {accessRole === 'stock_maintainer' && ((data?.toDispatch?.length ?? 0) + toLoad.items.length) > 0 && (
+      {accessRole === 'stock_maintainer' && (appToDispatch.length + toLoad.items.length) > 0 && (
         <section aria-labelledby="to-dispatch-title" className="glass-panel rounded-lg p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 id="to-dispatch-title" className="text-sm font-semibold text-foreground">
               {toLoad.items.length ? t('toLoadTitle') : t('toDispatchTitle')}
-              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{(data?.toDispatch?.length ?? 0) + toLoad.items.length}</span>
+              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{appToDispatch.length + toLoad.items.length}</span>
             </h2>
             <p className="text-xs text-muted-foreground">{toLoad.items.length ? t('toLoadSubtitle') : t('toDispatchSubtitle')}</p>
           </div>
           <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
-            {(data?.toDispatch || []).map((order) => (
+            {appToDispatch.map((order) => (
               <li key={`inv-${order.id}`} className="shrink-0 snap-start">
                 <button
                   type="button"
@@ -1746,7 +1749,7 @@ export default function StockDashboard() {
           onNewDispatch={handleNewDispatch}
           dispatchDraft={dispatchDraft}
           salesInvoiceId={salesInvoiceId}
-          toDispatch={data?.toDispatch}
+          toDispatch={appToDispatch}
           onPickInvoice={editingDispatchId ? null : fillDispatchFromInvoice}
           toLoad={toLoad}
           dispatchTab={dispatchTab}
