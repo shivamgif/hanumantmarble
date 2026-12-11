@@ -19,6 +19,11 @@
     walks the year, ~23 s) -> roll-call to the app -> fetch what it asks for.
     Then, if Tally's masters changed since the app last stored them (AltMstId),
     the item list (name, group, unit, closing; ~3.4 s, ~4 MB) as an "items" push.
+    Then, if a manager asked for one (Settings -> Tally -> Count later), the
+    stock read: Tally's closing per godown, one small request per item
+    (Batch, CHILDOF the quoted name; ~30 ms each, ~15 minutes for the list),
+    pushed 200 items at a time as "stock". Names with a " are skipped and
+    reported. A reply slower than 5 s, or any failure, stops the read.
   During the day: in a quiet cycle, the item list again when Tally's masters
     changed, at most once an hour (itemsEveryMinutes), so a new item is
     linkable the day it is made.
@@ -36,7 +41,9 @@
     - 60 s timeout; after a timeout, wait 15 minutes. One request at a time.
     - GET / must answer "TallyPrime Server is Running" within 5 s first.
     - No name is ever put in a TDL formula: filters are plain numbers; the
-      company name goes only in SVCURRENTCOMPANY, XML-escaped.
+      company name goes only in SVCURRENTCOMPANY, XML-escaped. The stock read
+      puts an item name in CHILDOF only as a quoted string literal (rule 8,
+      the shape used for 7,157 items on 12-09), never a name with a quote.
     - Any timeout: check the server screen for a Tally message box.
 
   tally-sync.ps1            run for ever (the scheduled task)
@@ -51,7 +58,7 @@
 param([switch]$Once, [switch]$DryRun, [long]$ProbeFrom = 0, [string]$SaveTo = '', [string]$Request = '')
 
 # Bump on every change to this file, and TALLY_SCRIPT_VERSION in lib/tally-display.mjs with it.
-$ScriptVersion = '2026-12-11'
+$ScriptVersion = '2026-12-11b'
 if (($SaveTo -or $Request) -and -not $DryRun) { throw '-SaveTo and -Request are for dry runs only: add -DryRun.' }
 
 $ErrorActionPreference = 'Stop'
@@ -94,6 +101,12 @@ function Req-Items([string]$Company) {
 function Req-Voucher([string]$Company, [long]$MasterId) {
   $fields = 'Date','VoucherTypeName','VoucherNumber','GUID','MasterID','AlterID','BasicShipVesselNo','PartyLedgerName','AllInventoryEntries','LedgerEntries' | ForEach-Object { "<FETCH>$_</FETCH>" }
   "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Object</TYPE><SUBTYPE>Voucher</SUBTYPE><ID TYPE=`"Name`">ID:$MasterId</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>`$`$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>$(Esc $Company)</SVCURRENTCOMPANY></STATICVARIABLES><FETCHLIST>$($fields -join '')</FETCHLIST></DESC></BODY></ENVELOPE>"
+}
+# One item's closing per godown. The name only ever as a quoted literal (rule 8);
+# a name with a " is never sent (Read-Stock skips it).
+function Req-Batch([string]$Company, [string]$Item) {
+  if ($Item.Contains('"')) { throw "Refused: item name with a quote: $Item" }
+  "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Bt</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>`$`$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>$(Esc $Company)</SVCURRENTCOMPANY></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=`"Bt`" ISMODIFY=`"No`"><TYPE>Batch</TYPE><CHILDOF>&quot;$(Esc $Item)&quot;</CHILDOF><FETCH>GodownName, ClosingBalance</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"
 }
 # Plain number comparisons only (the $AlterID > n shape ran on 12-09 in 23.3 s).
 function Req-Scan([string]$Company, $FromMasterId, [long]$AlterCursor) {
@@ -314,6 +327,36 @@ function Start-Check($Company) {
     if (@($reply.refetch).Count) { Push-Replies $Company.Guid (Get-Vouchers $Company @($reply.refetch)) }
   }
   Send-Items $Company
+  if ($cur.stockRead) { Read-Stock $Company ([long]$cur.stockRead) }
+}
+
+# The stock read a manager asked for (at start-up only, before staff begin).
+function Read-Stock($Company, [long]$ReadId) {
+  $script:Busy = $true
+  $send = { param($extra) $p = @{ kind = 'stock'; companyGuid = $Company.Guid; readId = $ReadId }; foreach ($k in $extra.Keys) { $p[$k] = $extra[$k] }; Use-Reply (Send-App $p) }
+  try { & $send @{ event = 'start'; altVchId = $Company.AltVchId } } catch { Log "Stock read $ReadId not started: $($_.Exception.Message)"; return }
+  $t0 = Get-Date
+  $names = @([regex]::Matches((Invoke-Tally (Req-Items $Company.Name)), '<STOCKITEM NAME="([^"]*)"') | ForEach-Object { [Net.WebUtility]::HtmlDecode($_.Groups[1].Value) })
+  $skipped = @($names | Where-Object { $_.Contains('"') })
+  $batch = New-Object Collections.Generic.List[object]
+  $read = 0; $note = $null; $tallyFailed = $false
+  foreach ($name in $names) {
+    if ($name.Contains('"')) { continue }
+    $s = Get-Date
+    try { $xml = Invoke-Tally (Req-Batch $Company.Name $name) } catch { $note = "Stopped at $name : $($_.Exception.Message)"; $tallyFailed = $true; break }
+    $secs = ((Get-Date) - $s).TotalSeconds
+    if ($secs -gt 5) { $note = ("Stopped at {0}: Tally took {1:N1} s. Check the server screen for a Tally message box." -f $name, $secs); break }
+    $batch.Add(@{ item = $name; xml = $xml }); $read++
+    if ($batch.Count -ge 200) { & $send @{ event = 'lines'; replies = $batch.ToArray() }; $batch.Clear() }
+    Start-Sleep -Milliseconds 80
+  }
+  if ($batch.Count) { & $send @{ event = 'lines'; replies = $batch.ToArray() } }
+  # Tally's voucher counter again: a change means Tally was edited while it read.
+  $after = $null
+  if (-not $tallyFailed) { $after = (Read-Companies (Invoke-Tally (Req-Companies)) | Where-Object { $_.Guid -eq $Company.Guid }).AltVchId }
+  $event = 'done'; if ($note) { $event = 'stopped' }
+  & $send @{ event = $event; altVchId = $after; itemsRead = $read; skipped = $skipped; note = $note }
+  Log ("Stock read {0}: {1} of {2} items in {3:N0} s, {4} skipped{5}" -f $ReadId, $read, $names.Count, ((Get-Date) - $t0).TotalSeconds, $skipped.Count, $(if ($note) { ". $note" } else { '' }))
 }
 
 # Tally's item list, for linking items to app products: at start, and in a

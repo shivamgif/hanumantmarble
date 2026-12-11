@@ -10,8 +10,8 @@ import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
-import { TallyCustomers } from './tally-customers';
-import { ChangedAfterLoading, ToLoadCard } from './tally-to-load';
+import { TallyCustomerExtras, TallyCustomers } from './tally-customers';
+import { ChangedAfterLoading, CountLaterCard, ToLoadCard } from './tally-to-load';
 import { BatchDialog, Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass, useBatchRun } from './tally-batch';
 import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
@@ -337,6 +337,7 @@ export function TallyPanel() {
         <>
           {/* ponytail: its count is not in the tab badge; fetched here only when the tab opens. */}
           <ChangedAfterLoading ask={ask} />
+          <CountLaterCard ask={ask} />
           {!toReview ? (
             <div className={CLASSES.card}>
               <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><ListChecks className="h-4 w-4 text-emerald-600" /> Nothing to review. Everything Tally sent checks out.</p>
@@ -472,7 +473,7 @@ export function TallyPanel() {
 
       {current === 'products' ? <TallyProducts ask={ask} send={send} run={run} /> : null}
 
-      {current === 'customers' ? <TallyCustomers ask={ask} send={send} run={run} /> : null}
+      {current === 'customers' ? <><TallyCustomers ask={ask} send={send} run={run} /><TallyCustomerExtras ask={ask} send={send} run={run} /></> : null}
 
       {current === 'links' ? (
         <Card icon={Link2} title="Dispatch links" n={data.notLinked.dispatches}

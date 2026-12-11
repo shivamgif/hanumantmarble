@@ -1,6 +1,6 @@
 import { gunzipSync } from 'node:zlib';
 import { sql, withTenant } from '@/lib/db';
-import { hello, pushItems, pushLines, pushVouchers, reportError, rollcall, sourceTenant } from '@/lib/tally-sync';
+import { hello, pushItems, pushLines, pushStock, pushVouchers, reportError, rollcall, sourceTenant } from '@/lib/tally-sync';
 import release from '@/tools/tally-sync/release.json';
 
 // Pushes are gzipped JSON: { kind, ... } with Tally's raw XML inside. Tally's
@@ -13,7 +13,7 @@ const update = async () => {
   if (!release.version) throw Object.assign(new Error('There is no signed release to send.'), { statusCode: 404 });
   return { version: release.version, sha256: release.sha256, signature: release.signature, script: release.script };
 };
-const HANDLERS = { hello, vouchers: pushVouchers, lines: pushLines, items: pushItems, rollcall, error: reportError, update };
+const HANDLERS = { hello, vouchers: pushVouchers, lines: pushLines, items: pushItems, stock: pushStock, rollcall, error: reportError, update };
 
 // What the PC says about itself with every push (kept even when the push is refused).
 const REPORT_SQL = `UPDATE tally_sync_sources SET script_version = $2,

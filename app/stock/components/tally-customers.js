@@ -241,3 +241,103 @@ export function TallyCustomers({ ask, send, run }) {
     </div>
   );
 }
+
+const MERGE_BATCH = 20;
+const MERGE_COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]';
+const who = (c) => `${label(c)} (${plural(c.dispatches, 'dispatch', 'dispatches')})`;
+
+/**
+ * Below the customer lists: the numbers on linked parties' invoices that can
+ * join their customers, and parties with several app entries under their name
+ * to merge into one. Nothing changes until confirmed.
+ */
+export function TallyCustomerExtras({ ask, send, run }) {
+  const [numbers, setNumbers] = useState(null);
+  const [dups, setDups] = useState(null);
+  const [off, setOff] = useState(new Set()); // merge rows a person unticked
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    setError('');
+    const get = (view) => fetch(`${API}?view=${view}`, { cache: 'no-store' }).then(async (res) => {
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not load');
+      return json;
+    });
+    Promise.all([get('numbers'), get('duplicates')])
+      .then(([n, d]) => { setNumbers(n); setDups(d); setOff(new Set()); })
+      .catch((err) => setError(err.message));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  if (!numbers || !dups) return error ? <p className="mt-4 text-[11px] font-bold text-red-600">{error}</p> : null;
+
+  const { toAdd, shared } = numbers;
+  const addNumbers = () => ask(`Add ${plural(toAdd.numbers, 'number', 'numbers')} to ${plural(toAdd.customers, 'customer', 'customers')}?`,
+    'Each linked customer gets the other numbers on its Tally party\'s invoices, so the forms find it by any of them. Its main phone stays as it is, and nothing is removed. Numbers on more than one party, and our staff\'s numbers, are left out.',
+    () => send('PATCH', { action: 'add_party_phones' }, 'Numbers added.', API).then((json) => { if (json) load(); }));
+
+  const picked = dups.groups.filter((g) => !off.has(g.ledger));
+  const entries = picked.reduce((n, g) => n + g.merge.length, 0);
+  const merge = () => ask(`Merge ${plural(entries, 'entry', 'entries')} into ${plural(picked.length, 'customer', 'customers')}?`,
+    `${picked.slice(0, 8).map((g) => `${spaces(g.ledger)}: ${g.merge.map(label).join(', ')} → ${label(g.keep)}`).join('; ')}${picked.length > 8 ? `; and ${picked.length - 8} more` : ''}. `
+      + 'Their dispatches, invoices and orders move to the kept customer, which gets their numbers and any details it lacks, and is linked to the Tally party. The merged entries are deleted; the audit log keeps them, for an undo.',
+    () => run({
+      title: 'Merging customers',
+      finish: (n) => `${plural(n, 'party', 'parties')} merged.`,
+      after: load,
+      steps: [{ label: 'Merging', rows: picked, size: MERGE_BATCH, url: API, body: (b) => ({ action: 'merge_parties', ledgers: b.map((g) => g.ledger) }) }],
+    }));
+
+  return (
+    <>
+      <div className={`${CLASSES.card} mt-4 space-y-3`}>
+        <h3 className={SECTION}>Numbers from Tally</h3>
+        <p className={SUBTLE}>
+          {toAdd.numbers
+            ? `${plural(toAdd.numbers, 'number', 'numbers')} on linked parties' invoices ${toAdd.numbers === 1 ? 'is' : 'are'} not on ${toAdd.customers === 1 ? 'its customer' : 'their customers'} yet (${plural(toAdd.customers, 'customer', 'customers')}). New invoices add theirs as they arrive.`
+            : 'Every linked customer has the numbers on its Tally invoices. New invoices add theirs as they arrive.'}
+        </p>
+        {toAdd.numbers ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={addNumbers}>Add {plural(toAdd.numbers, 'number', 'numbers')}</button> : null}
+        {shared.length ? (
+          <details>
+            <summary className={`cursor-pointer ${SUBTLE}`}>{plural(shared.length, 'number is', 'numbers are')} on more than one Tally party, so {shared.length === 1 ? 'it stays' : 'they stay'} off every customer</summary>
+            <div className={`mt-2 max-h-80 overflow-y-auto ${LIST_CLASS}`}>
+              {shared.map((s) => (
+                <div key={s.phone} className={`${rowClass(false)} grid-cols-[8rem_minmax(0,1fr)] text-xs`}>
+                  <span className="tabular-nums">{s.phone}{s.staff ? <Chip tone="amber">Staff</Chip> : null}</span>
+                  <span className="min-w-0">{s.ledgers.map(spaces).join(' · ')}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        ) : null}
+      </div>
+      <div className={`${CLASSES.card} mt-4 space-y-3`}>
+        <h3 className={SECTION}>Same customer, several entries ({dups.groups.length.toLocaleString('en-IN')})</h3>
+        <p className={SUBTLE}>
+          One Tally party is one customer. These parties have more than one app entry with their name (other phones or
+          spellings); each row merges them into the kept one. Entries under other names stay apart: they may be a contractor&apos;s clients.
+          {dups.skipped ? ` ${plural(dups.skipped, 'party is', 'parties are')} left out because an entry also belongs to another party.` : ''}
+        </p>
+        {dups.groups.length ? (
+          <>
+            <div className={`max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>
+              <div className={`${HEAD_CLASS} ${MERGE_COLS}`}><span /><span>Tally party</span><span>Keep</span><span>Merge into it</span></div>
+              {dups.groups.map((g) => (
+                <label key={g.ledger} className={`${rowClass(!off.has(g.ledger))} cursor-pointer ${MERGE_COLS} text-xs`}>
+                  <RowCheck label={`Merge ${spaces(g.ledger)}`} checked={!off.has(g.ledger)}
+                    onChange={(on) => setOff((o) => { const next = new Set(o); if (on) next.delete(g.ledger); else next.add(g.ledger); return next; })} />
+                  <span className="min-w-0 font-medium">{spaces(g.ledger)}</span>
+                  <span className="col-start-2 min-w-0 md:col-start-auto">{who(g.keep)}</span>
+                  <span className="col-start-2 min-w-0 text-slate-500 md:col-start-auto">{g.merge.map(who).join(', ')}</span>
+                </label>
+              ))}
+            </div>
+            <SelectBar total={dups.groups.length} selected={picked.length} onAll={(on) => setOff(on ? new Set() : new Set(dups.groups.map((g) => g.ledger)))}>
+              {picked.length ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={merge}>Merge {plural(picked.length, 'party', 'parties')}</button> : null}
+            </SelectBar>
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+}

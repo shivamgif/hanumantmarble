@@ -4,7 +4,9 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
-import { fillsFor, newCustomerFields, proposeParty } from '@/lib/tally-customers.mjs';
+import { fillsFor, mergeGroups, newCustomerFields, proposeParty } from '@/lib/tally-customers.mjs';
+import { addPartyPhones, partyPhonesToAdd, sharedNumbers } from '@/lib/tally-party-phones';
+import { mergeCustomers } from '@/lib/customer-merge';
 
 // Settings → Tally → Customers (Phase 2C): which app customer each Tally party
 // ledger is. Proposals are computed on every load from the stored vouchers and
@@ -51,7 +53,7 @@ async function ledgerFacts(only = null) {
 
 async function customers(ids = null) {
   const rows = await sql(
-    `SELECT id, name, phone, gst_number, billing_address FROM stock_customers WHERE is_active ${ids ? 'AND id = ANY($1::bigint[])' : ''}`,
+    `SELECT id, name, phone, phones, gst_number, billing_address FROM stock_customers WHERE is_active ${ids ? 'AND id = ANY($1::bigint[])' : ''}`,
     ids ? [ids] : []
   );
   return rows.map((c) => ({ ...c, id: Number(c.id) }));
@@ -67,8 +69,9 @@ async function view(state) {
   const byId = new Map(all.map((c) => [c.id, c]));
   const byPhone = new Map();
   for (const c of all) {
-    const k = phoneKey(c.phone);
-    if (/^[6-9]\d{9}$/.test(k)) byPhone.set(k, [...(byPhone.get(k) || []), c]);
+    for (const k of new Set([phoneKey(c.phone), ...(c.phones || [])])) {
+      if (/^[6-9]\d{9}$/.test(k)) byPhone.set(k, [...(byPhone.get(k) || []), c]);
+    }
   }
   const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const link = new Map(links.map((l) => [l.tally_name, l]));
@@ -98,10 +101,33 @@ async function view(state) {
   };
 }
 
+/** One Tally party, several app entries with its name: what merging would do. */
+async function duplicates() {
+  const [facts, all, links] = await Promise.all([ledgerFacts(), customers(), partyLinks()]);
+  const byId = new Map(all.map((c) => [c.id, c]));
+  const { groups, skipped } = mergeGroups([...facts.values()], { byId, links: new Map(links.map((l) => [l.tally_name, Number(l.target_id)])) });
+  const show = (id) => ({ id, name: byId.get(id).name, phone: byId.get(id).phone || '' });
+  const dispatches = (ledger, id) => facts.get(ledger).dispatchCustomers.find((d) => Number(d.id) === id)?.n || 0;
+  return {
+    groups: groups.map((g) => ({
+      ledger: g.ledger,
+      keep: { ...show(g.keep), dispatches: dispatches(g.ledger, g.keep) },
+      merge: g.merge.map((id) => ({ ...show(id), dispatches: dispatches(g.ledger, id) })),
+    })).sort((a, b) => b.merge.length - a.merge.length || a.ledger.localeCompare(b.ledger)),
+    skipped,
+  };
+}
+
 export const GET = stockRoute(async function GET(request) {
   const gate = await tallyAdminGuard(request);
   if (gate.error) return gate.error;
-  const state = new URL(request.url).searchParams.get('state') || 'match';
+  const params = new URL(request.url).searchParams;
+  if (params.get('view') === 'numbers') {
+    const [toAdd, shared] = await Promise.all([partyPhonesToAdd(), sharedNumbers()]);
+    return json({ toAdd, shared });
+  }
+  if (params.get('view') === 'duplicates') return json(await duplicates());
+  const state = params.get('state') || 'match';
   if (!STATES.includes(state)) return json({ error: `Unknown state "${state}".` }, 400);
   return json(await view(state));
 });
@@ -155,6 +181,7 @@ async function linkParties(body, user, request) {
   );
   const fills = done.filter((d) => Object.keys(d.filled).length);
   if (fills.length) await fill(fills.map((d) => d.customerId), fills.map((d) => d.filled));
+  await addPartyPhones(done.map((d) => d.ledger));
   await logAudit({ action: 'tally_link_parties', entityType: 'tally_links', entityId: null, userId: user.id, userEmail: user.email,
     changes: { rows: done }, details: `${done.length} Tally customer${done.length === 1 ? '' : 's'} linked`, request });
   return json({ ok: true, linked: done.length, filled: done.filter((d) => Object.keys(d.filled).length).length });
@@ -189,6 +216,7 @@ async function makeParties(body, user, request) {
     linked.add(f.ledger);
     done.push({ ledger: f.ledger, customerId: id, name: c.customer_name, phone });
   }
+  await addPartyPhones(done.map((d) => d.ledger));
   await logAudit({ action: 'tally_make_parties', entityType: 'stock_customers', entityId: done[0].customerId, userId: user.id, userEmail: user.email,
     changes: { rows: done }, details: `${done.length} customer${done.length === 1 ? '' : 's'} made or found from Tally`, request });
   return json({ ok: true, linked: done.length });
@@ -202,7 +230,41 @@ async function unlinkParty(body, user, request) {
   return json({ ok: true });
 }
 
-const ACTIONS = { link_parties: linkParties, make_parties: makeParties, unlink_party: unlinkParty };
+/** Adds every linked party's invoice numbers to its customer (shared and staff numbers left out). */
+async function addPhones(body, user, request) {
+  const added = await addPartyPhones();
+  await logAudit({ action: 'tally_party_phones', entityType: 'stock_customers', entityId: null, userId: user.id, userEmail: user.email,
+    changes: added, details: `${added.numbers} Tally number${added.numbers === 1 ? '' : 's'} added to ${added.customers} customer${added.customers === 1 ? '' : 's'}`, request });
+  return json({ ok: true, ...added });
+}
+
+/**
+ * Merges each party's same-name entries into one customer, linked to the party:
+ * { ledgers: [ledger] }, at most 20. The groups are worked out again here, so
+ * only what the list proposed can be merged. The undo data goes to the audit log.
+ */
+async function mergeParties(body, user, request) {
+  const ledgers = Array.isArray(body.ledgers) ? [...new Set(body.ledgers.map(String))] : [];
+  if (!ledgers.length || ledgers.length > 20) return json({ error: 'Send the parties to merge (at most 20 at a time).' }, 400);
+  // Worked out over every party, so an entry shared with another party's group is still caught.
+  const groups = (await duplicates()).groups.filter((g) => ledgers.includes(g.ledger));
+  const missing = ledgers.filter((l) => !groups.some((g) => g.ledger === l));
+  if (missing.length) return json({ error: `Nothing to merge for "${normalizeText(missing[0])}" any more: reload the list.` }, 409);
+  const plan = groups.map((g) => ({ ledger: g.ledger, keep: g.keep.id, merge: g.merge.map((m) => m.id) }));
+  try {
+    const undo = await mergeCustomers(plan);
+    for (const g of plan) await saveLink(g.ledger, g.keep, user.id);
+    await addPartyPhones(ledgers);
+    await logAudit({ action: 'tally_merge_parties', entityType: 'stock_customers', entityId: plan[0].keep, userId: user.id, userEmail: user.email,
+      changes: { plan, undo }, details: `${plan.reduce((n, g) => n + g.merge.length, 0)} duplicate customer entr${plan.reduce((n, g) => n + g.merge.length, 0) === 1 ? "y" : "ies"} merged into ${plan.length}`, request });
+  } catch (error) {
+    if (error.statusCode) return json({ error: error.message }, error.statusCode);
+    throw error;
+  }
+  return json({ ok: true, merged: plan.reduce((n, g) => n + g.merge.length, 0), customers: plan.length });
+}
+
+const ACTIONS = { link_parties: linkParties, make_parties: makeParties, unlink_party: unlinkParty, add_party_phones: addPhones, merge_parties: mergeParties };
 
 export const PATCH = stockRoute(async function PATCH(request) {
   const gate = await tallyAdminGuard(request);

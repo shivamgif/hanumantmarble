@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Truck } from 'lucide-react';
 import { toast } from '@/app/stock/components/stock-toast';
 import { unitTotals } from '@/lib/tally-drafts.mjs';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
+import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 import { qtyText } from './to-load';
 
 // Settings → Tally (Phase 4A): switching To load on, and dispatches whose Tally invoice changed after loading.
@@ -164,3 +165,118 @@ export function ChangedAfterLoading({ ask }) {
     </div>
   );
 }
+
+const STOCK_API = '/api/stock/tally-sync/stock';
+const HINTS = {
+  renamed: ['Renamed?', 'Another Tally name linked to the same product has stock here: the company may have renamed it.'],
+  display: ['Display?', 'DISPLAY holds this item: it may have been sold from the showroom.'],
+  other_godown: ['Other godown?', 'Another godown has this item: it may have been invoiced from here by mistake.'],
+};
+const READ_WORDS = { requested: 'Waiting for the Tally PC to start', reading: 'Reading now', done: 'Done', stopped: 'Stopped' };
+const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+
+/**
+ * Settings → Tally → To review: Tally's negative balances per godown, from the
+ * stock read the Tally PC does at start-up when asked. Never copied into the
+ * app: each row is counted (a blind count sheet) or taken off with a reason.
+ */
+export function CountLaterCard({ ask }) {
+  const [data, setData] = useState(null);
+  const [godown, setGodown] = useState('');
+  const [ticked, setTicked] = useState(new Set());
+  const load = useCallback(() => {
+    call(STOCK_API).then((json) => { setData(json); setTicked(new Set()); }).catch((err) => toast.error(err.message));
+  }, []);
+  useEffect(load, [load]);
+  if (!data) return null;
+
+  const patch = (body, done) => call(STOCK_API, { method: 'PATCH', body: JSON.stringify(body) })
+    .then(() => { toast.success(done); load(); }).catch((err) => toast.error(err.message));
+  const last = data.reads[0];
+  const open = last && ['requested', 'reading'].includes(last.status);
+  const godowns = [...new Set(data.rows.map((r) => r.location_name || r.godown))];
+  const here = godown && godowns.includes(godown) ? godown : godowns[0];
+  const rows = data.rows.filter((r) => (r.location_name || r.godown) === here);
+  const picked = rows.filter((r) => ticked.has(r.id));
+  const countable = picked.filter((r) => r.countable && r.item_id && !r.sheet_number);
+  const toggle = (id, on) => setTicked((t) => { const next = new Set(t); if (on) next.add(id); else next.delete(id); return next; });
+
+  return (
+    <div className={CLASSES.card}>
+      <h2 className={CLASSES.title}>Count later <span className="font-normal text-slate-500">{data.rows.length}</span></h2>
+      <p className={`mt-1 ${SUBTLE}`}>
+        Items below zero in Tally: renamed by the company, sold from display, or invoiced from another godown. The app never copies them; count them, or take them off with a reason.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-slate-600 dark:text-slate-300">
+          {last
+            ? <>Last stock read: {READ_WORDS[last.status]}{last.finished_at ? ` · ${when(last.finished_at)}` : ` · asked ${when(last.requested_at)}`}
+                {last.status === 'done' || last.status === 'stopped' ? ` · ${Number(last.items_read).toLocaleString('en-IN')} items` : ''}
+                {last.skipped ? ` · ${last.skipped} skipped (a " in the name)` : ''}
+                {last.status === 'done' && last.changed_during ? ' · Tally changed while it read' : ''}
+                {last.note ? ` · ${last.note}` : ''}</>
+            : 'No stock read yet.'}
+        </span>
+        {last?.status === 'requested' ? (
+          <button type="button" className={PILL_BUTTON_CLASS} onClick={() => patch({ action: 'cancel_read' }, 'Stock read cancelled.')}>Cancel</button>
+        ) : !open ? (
+          <button type="button" className={PILL_BUTTON_CLASS}
+            onClick={() => ask('Read Tally stock at the next start-up?',
+              'When the Tally PC next starts, it reads each item\'s closing per godown (about 15 minutes, before staff begin) and lists what is below zero here. Tally is only read.',
+              () => patch({ action: 'request_read' }, 'The Tally PC reads stock at its next start-up.'), { confirmText: 'Read at next start-up' })}>
+            Read at the next start-up
+          </button>
+        ) : null}
+      </div>
+      {rows.length ? (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2" role="tablist">
+            {godowns.map((g) => (
+              <button key={g} type="button" role="tab" aria-selected={g === here} className={tabButtonClass(g === here)}
+                onClick={() => { setGodown(g); setTicked(new Set()); }}>
+                {g} <span className="text-slate-500">{data.rows.filter((r) => (r.location_name || r.godown) === g).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className={`mt-3 max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>
+            <div className={`${HEAD_CLASS} ${LATER_COLS}`}><span /><span>Tally item</span><span>In Tally</span><span>Why it may be</span></div>
+            {rows.map((r) => (
+              <label key={r.id} className={`${rowClass(ticked.has(r.id))} cursor-pointer ${LATER_COLS} text-xs`}>
+                <RowCheck label={`Pick ${r.tally_item}`} checked={ticked.has(r.id)} onChange={(on) => toggle(r.id, on)} />
+                <span className="min-w-0">
+                  <span className="font-medium">{r.item_name || r.tally_item.replace(/\s+/g, ' ')}</span>
+                  {r.item_name ? null : <span className="ml-1 text-slate-500">(not linked to a product)</span>}
+                  {r.sheet_number ? <span className="ml-2 text-slate-500">on count sheet {r.sheet_number}</span> : null}
+                </span>
+                <span className="col-start-2 tabular-nums text-rose-700 dark:text-rose-400 md:col-start-auto">{r.qty} {r.unit}</span>
+                <span className="col-start-2 md:col-start-auto">{HINTS[r.hint] ? <Chip tone="amber" title={HINTS[r.hint][1]}>{HINTS[r.hint][0]}</Chip> : null}</span>
+              </label>
+            ))}
+          </div>
+          <SelectBar total={rows.length} selected={picked.length} onAll={(on) => setTicked(on ? new Set(rows.map((r) => r.id)) : new Set())}
+            note={picked.length > countable.length ? `${picked.length - countable.length} can't go on a sheet (not linked, not a godown, or already on one)` : undefined}>
+            {countable.length ? (
+              <button type="button" className={PILL_PRIMARY_BUTTON_CLASS}
+                onClick={() => ask(`Make a count sheet of ${countable.length} item${countable.length === 1 ? '' : 's'} at ${here}?`,
+                  'A blind count sheet (no figures shown) with only these items. When another person approves it, the app takes the counted figures and they leave this list.',
+                  () => call('/api/stock/count-sheets', { method: 'POST', body: JSON.stringify({ locationId: countable[0].location_id, countLaterIds: countable.map((r) => r.id) }) })
+                    .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: open it under Stock → Count sheets.`); load(); })
+                    .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' })}>
+                Count these
+              </button>
+            ) : null}
+            {picked.length ? (
+              <button type="button" className={PILL_BUTTON_CLASS}
+                onClick={() => ask(`Take ${picked.length} off the list without a count?`, 'Say why they need no count (it is logged).',
+                  (note) => patch({ action: 'dismiss', ids: picked.map((r) => r.id), note }, 'Taken off the list.'),
+                  { reason: true, required: true, confirmText: 'Take off' })}>
+                No count needed
+              </button>
+            ) : null}
+          </SelectBar>
+        </>
+      ) : null}
+    </div>
+  );
+}
+const LATER_COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_7rem_9rem]';

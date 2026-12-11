@@ -82,6 +82,8 @@ try {
   for (const t of REFS) {
     moved[t] = (await db.query(`UPDATE ${t} x SET customer_id = m.keep FROM merge_map m WHERE x.customer_id = m.dup`)).rowCount;
   }
+  // Tally party links point at customers without a foreign key.
+  moved.tally_links = (await db.query("UPDATE tally_links x SET target_id = m.keep FROM merge_map m WHERE x.kind = 'party' AND x.target_id = m.dup")).rowCount;
   const deleted = (await db.query('DELETE FROM stock_customers c USING merge_map m WHERE c.id = m.dup')).rowCount;
 
   console.log({ groups: plan.length, kept_rows_updated: filled.rowCount, moved, deleted, backup: backupPath });
