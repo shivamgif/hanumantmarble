@@ -179,7 +179,7 @@ export default function StockDashboard() {
   const [loadState, setLoadState] = useState(null);
   // Tally invoices waiting to load: { on, items, waiting, changed }.
   const [toLoad, setToLoad] = useState({ on: false, items: [], waiting: 0, changed: 0 });
-  const [dispatchTab, setDispatchTab] = useState('dispatches');
+  const [dispatchTab, setDispatchTab] = useState('manual');
   // ponytail: once Tally feeds To load, app-made invoices leave the strip and the form's picker (one source of work);
   // their own page and QR still open a prefilled dispatch.
   const appToDispatch = toLoad.on ? [] : (data?.toDispatch || []);
@@ -900,8 +900,10 @@ export default function StockDashboard() {
     setFromInvoice(false);
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice(null);
+    // Tally invoices waiting: the sheet opens on To load; Enter manually is the other tab.
+    setDispatchTab(toLoad.items.length ? 'toLoad' : 'manual');
     setDispatchSheetOpen(true);
-  }, [dispatchForm, setDispatchSheetOpen]);
+  }, [dispatchForm, setDispatchSheetOpen, toLoad.items.length]);
 
   const handleEditDispatch = useCallback(async (row) => {
     prefillRef.current = null;
@@ -1315,6 +1317,7 @@ export default function StockDashboard() {
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
     setFromInvoice(true);
+    setDispatchTab('manual');
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice({ type: 'loading', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
@@ -1453,7 +1456,7 @@ export default function StockDashboard() {
         outOfStock={outOfStock}
         onOutOfStock={() => { setStockSort({ key: 'whole', direction: 'asc' }); setActiveTableView('items'); }}
         toLoad={toLoad}
-        onToLoad={() => { setActiveTableView('dispatches'); setDispatchTab('toLoad'); }}
+        onToLoad={['admin', 'manager', 'stock_maintainer'].includes(accessRole) ? () => { setActiveTableView('dispatches'); handleNewDispatch(); } : null}
         t={t}
       />
 
@@ -1551,63 +1554,6 @@ export default function StockDashboard() {
                 </li>
               );
             })}
-          </ul>
-        </section>
-      )}
-
-      {/* Stock maintainers: approved orders and Tally invoices waiting for a truck. Same row as above. */}
-      {accessRole === 'stock_maintainer' && (appToDispatch.length + toLoad.items.length) > 0 && (
-        <section aria-labelledby="to-dispatch-title" className="glass-panel rounded-lg p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 id="to-dispatch-title" className="text-sm font-semibold text-foreground">
-              {toLoad.items.length ? t('toLoadTitle') : t('toDispatchTitle')}
-              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{appToDispatch.length + toLoad.items.length}</span>
-            </h2>
-            <p className="text-xs text-muted-foreground">{toLoad.items.length ? t('toLoadSubtitle') : t('toDispatchSubtitle')}</p>
-          </div>
-          <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
-            {appToDispatch.map((order) => (
-              <li key={`inv-${order.id}`} className="shrink-0 snap-start">
-                <button
-                  type="button"
-                  onClick={() => fillDispatchFromInvoice(order.id)}
-                  className="min-w-[12rem] max-w-[18rem] rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
-                >
-                  <span className="block truncate text-sm font-medium text-foreground">{order.customerName}</span>
-                  <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs tabular-nums">
-                    <span className="text-foreground">{order.customerPhone}</span>
-                    <span className="whitespace-nowrap text-muted-foreground">{order.invoiceNumber}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-            {toLoad.items.slice(0, 6).map((row) => (
-              <li key={`load-${row.id}`} className="shrink-0 snap-start">
-                <button
-                  type="button"
-                  onClick={() => handleLoadDraft(row)}
-                  className="min-w-[12rem] max-w-[18rem] rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
-                >
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-sm font-medium text-foreground">{row.customer_name || '—'}</span>
-                    <span className="whitespace-nowrap text-xs font-semibold tabular-nums text-foreground">{row.invoice_number}</span>
-                  </span>
-                  <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs tabular-nums">
-                    <span className="truncate text-muted-foreground">{qtyText({ box: row.box, piece: row.pcs, bag: row.bags, sqft: row.sqft, broken: row.broken }, tc)}</span>
-                    <span className={`whitespace-nowrap ${row.age_days >= 2 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                      {row.age_days <= 0 ? t('toLoadToday') : t('toLoadDays').replace('{n}', row.age_days)}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-            {toLoad.items.length > 6 ? (
-              <li className="shrink-0 snap-start self-center">
-                <button type="button" onClick={() => { setActiveTableView('dispatches'); setDispatchTab('toLoad'); }} className="whitespace-nowrap px-3 text-sm font-medium text-brand-primary hover:underline">
-                  {t('toLoadSeeAll').replace('{n}', toLoad.items.length)}
-                </button>
-              </li>
-            ) : null}
           </ul>
         </section>
       )}
