@@ -3,6 +3,7 @@ import { normalizeText, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
+import { godownsView, makeOpeningSheet } from '@/lib/tally-stock-read';
 
 // Settings → Tally → Count later: ask the Tally PC for a stock read, and the
 // list of Tally's negative balances to count (lib/tally-stock-read.js).
@@ -11,6 +12,7 @@ const json = (body, status = 200) => NextResponse.json(body, { status });
 export const GET = stockRoute(async function GET(request) {
   const gate = await tallyAdminGuard(request);
   if (gate.error) return gate.error;
+  if (new URL(request.url).searchParams.get('view') === 'godowns') return json(await godownsView());
   const [reads, rows] = await Promise.all([
     sql(`SELECT r.id, r.status, r.requested_at, r.started_at, r.finished_at, r.items_read, cardinality(r.skipped) AS skipped, r.note,
                 r.alt_vch_before IS DISTINCT FROM r.alt_vch_after AS changed_during, u.name AS requested_by
@@ -62,7 +64,20 @@ async function dismiss(body, user, request) {
   return json({ ok: true, dismissed: done.length });
 }
 
-const ACTIONS = { request_read: requestRead, cancel_read: cancelRead, dismiss };
+/** { locationId }: Opening from Tally, a count sheet of the last read's figures (Settings → Tally → Godowns). */
+async function opening(body, user, request) {
+  try {
+    const made = await makeOpeningSheet(Number(body.locationId), user);
+    await logAudit({ action: 'tally_opening_sheet', entityType: 'stock_count_sheets', entityId: made.sheet.id, userId: user.id, userEmail: user.email,
+      changes: made, details: `Opening for ${made.location} from Tally read ${made.readId}: count sheet ${made.sheet.sheet_number}, ${made.listed} products`, request });
+    return json({ ok: true, ...made });
+  } catch (error) {
+    if (!error.statusCode) throw error;
+    return json({ error: error.message }, error.statusCode);
+  }
+}
+
+const ACTIONS = { request_read: requestRead, cancel_read: cancelRead, dismiss, opening };
 
 export const PATCH = stockRoute(async function PATCH(request) {
   const gate = await tallyAdminGuard(request);
