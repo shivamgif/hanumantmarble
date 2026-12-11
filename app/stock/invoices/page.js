@@ -137,7 +137,7 @@ const copyToForm = (invoice) => {
   };
 };
 
-const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '', differs: '' };
+const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '' };
 
 /** The browser's local date, `days` from now, as YYYY-MM-DD. */
 const localDate = (days = 0) => {
@@ -191,12 +191,13 @@ function InvoiceTags({ invoice, t }) {
     const tag = invoice.deleted ? [STATUS_TONE.cancelled, t('deletedInTally')]
       : invoice.kind === 'credit_note' ? [STATUS_TONE.part_sent, t('creditNote')]
         : invoice.dispatches ? [STATUS_TONE.dispatched, invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
-          : [STATUS_TONE.approved, t('notDispatched')];
+          : invoice.otherGodowns ? ['bg-muted text-slate-600 dark:text-slate-300', invoice.otherGodowns.join(' · ')]
+            : [STATUS_TONE.approved, t('notDispatched')];
     return (
       <>
         <span className={`${TAG} ${tag[0]}`}>{tag[1]}</span>
         {invoice.held ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('heldInTally')}</span> : null}
-        {invoice.customerDiffers ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('customerDiffers')}</span> : null}
+        {invoice.deliveredTo ? <span className="text-xs text-slate-500">{t('deliveredTo', { name: invoice.deliveredTo })}</span> : null}
         {invoice.app_ref ? <span className="text-xs text-slate-500">{t('appRef')} {invoice.app_ref}</span> : null}
       </>
     );
@@ -744,18 +745,7 @@ export default function InvoicesPage() {
                         </SelectField>
                       </div>
                     ) : null}
-                    {seesTally ? (
-                      <>
-                        <label className="inline-flex items-center gap-2 text-sm">
-                          <Checkbox
-                            checked={filters.differs === '1'}
-                            onChange={(event) => { setFilters((current) => ({ ...current, differs: event.target.checked ? '1' : '' })); setPage(1); }}
-                          />
-                          {t('customerDiffers')}
-                        </label>
-                        <p className="max-w-[16rem] text-xs text-slate-500">{t('tallyFilterHint')}</p>
-                      </>
-                    ) : null}
+                    {seesTally ? <p className="max-w-[16rem] text-xs text-slate-500">{t('tallyFilterHint')}</p> : null}
                     {filterCount ? <button type="button" onClick={() => { setFilters(NO_FILTERS); setPage(1); }} className={PILL_BUTTON_CLASS}>{t('clearFilters')}</button> : null}
                   </PopoverContent>
                 </Popover>

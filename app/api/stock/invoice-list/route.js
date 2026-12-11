@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hasAnyStockRole, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { salesInvoiceGuard } from '@/lib/sales-invoices';
-import { customerDiffers, listInvoices, TALLY_INVOICE_ROLES } from '@/lib/tally-invoices';
+import { listInvoices, TALLY_INVOICE_ROLES } from '@/lib/tally-invoices';
 
 // A real calendar day: Postgres would reject 2026-02-31.
 const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
@@ -31,7 +31,6 @@ export const GET = stockRoute(async function GET(request) {
       locationId: Number(params.get('locationId')) || null,
       ownerUserId: role === 'salesperson' ? Number(appUser.id) : null,
       withTally,
-      differs: withTally && params.get('differs') === '1' ? [...(await customerDiffers())] : null,
       limit: pageSize,
       offset: (page - 1) * pageSize,
     });

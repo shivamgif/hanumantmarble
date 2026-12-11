@@ -78,7 +78,6 @@ export default function TallyInvoicePage() {
             <li key={d.id} className="flex flex-wrap items-center gap-x-2">
               <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${d.id}`} className="font-medium hover:underline">{d.shipment_number}</Link>
               <span className="text-slate-500">{formatDateTime(d.date)} · {d.customer || '—'}</span>
-              {d.customerDiffers ? <span className="rounded-lg bg-muted px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">{t('customerDiffers')}</span> : null}
             </li>
           ))}
         </ul>

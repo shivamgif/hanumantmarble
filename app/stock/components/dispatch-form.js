@@ -31,7 +31,7 @@ import {
   FORM_SECTION_CLASS,
   SUBMIT_BUTTON_CLASS,
 } from '../lib/stock-utils';
-import { LoadBanner, LoadBar, LoadLineRow } from './to-load';
+import { ElsewhereNote, LoadBanner, LoadBar, LoadLineRow } from './to-load';
 
 // On an invoice a line carries its HSN where a dispatch carries returns. The
 // GST rate rides along hidden (18% unless the saved line had another): rates
@@ -452,6 +452,7 @@ export function DispatchFormContent({
             <Plus className="h-3.5 w-3.5" />
             {t('addItem')}
           </button>}
+          {load ? <ElsewhereNote lines={load.tally?.elsewhere} tc={tc} /> : null}
         </section>
         <section className={FORM_SECTION_CLASS}>
           <FormField

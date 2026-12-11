@@ -19,8 +19,15 @@ async function ledgerFacts(only = null) {
   const pick = (v = '') => (only ? `AND ${v}party_ledger = ANY($1::text[])` : '');
   const args = only ? [only] : [];
   const [ledgers, phones, addresses, dispatches] = await Promise.all([
+    // other_only: its loaded invoices this year hold goods only at godowns that don't load in the app
+    // (NULL when no godown loads in the app yet, or none of its lines are in yet).
     sql(`SELECT party_ledger AS ledger, COUNT(*)::int AS invoices, MAX(voucher_date)::text AS last_date,
-                (ARRAY_AGG(party_gstin ORDER BY voucher_date DESC) FILTER (WHERE COALESCE(party_gstin, '') <> ''))[1] AS gstin
+                (ARRAY_AGG(party_gstin ORDER BY voucher_date DESC) FILTER (WHERE COALESCE(party_gstin, '') <> ''))[1] AS gstin,
+                CASE WHEN EXISTS (SELECT 1 FROM stock_locations WHERE loads_in_app) AND BOOL_OR(lines_loaded AND voucher_date >= CURRENT_DATE - 365)
+                     THEN NOT BOOL_OR(voucher_date >= CURRENT_DATE - 365 AND EXISTS (
+                       SELECT 1 FROM tally_voucher_lines l JOIN tally_links gk ON gk.kind = 'godown' AND gk.tally_name = l.godown
+                         JOIN stock_locations gl ON gl.id = gk.target_id AND gl.loads_in_app
+                        WHERE l.voucher_id = tally_vouchers.id)) END AS other_only
            FROM tally_vouchers WHERE ${live()} ${pick()} GROUP BY 1`, args),
     sql(`SELECT party_ledger AS ledger, p.phone FROM tally_vouchers v,
                 jsonb_array_elements_text(${ARRAY("v.data->'phones'->'valid'")}) AS p(phone)
@@ -34,7 +41,7 @@ async function ledgerFacts(only = null) {
           GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`, args),
   ]);
   const facts = new Map(ledgers.map((l) => [l.ledger, {
-    ledger: l.ledger, invoices: l.invoices, lastDate: l.last_date, gstin: l.gstin, phones: [], addressLines: [], dispatchCustomers: [],
+    ledger: l.ledger, invoices: l.invoices, lastDate: l.last_date, gstin: l.gstin, otherGodownsOnly: l.other_only === true, phones: [], addressLines: [], dispatchCustomers: [],
   }]));
   for (const p of phones) facts.get(p.ledger)?.phones.push(p.phone);
   for (const a of addresses) if (facts.has(a.ledger)) facts.get(a.ledger).addressLines = a.lines;
@@ -66,7 +73,7 @@ async function view(state) {
   const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const link = new Map(links.map((l) => [l.tally_name, l]));
   const counts = Object.fromEntries([...STATES, 'waiting'].map((s) => [s, 0]));
-  const waiting = { 'no-phone': 0, old: 0 };
+  const waiting = { 'no-phone': 0, old: 0, 'other-godowns': 0 };
   const rows = [];
   for (const f of facts.values()) {
     const l = link.get(f.ledger);
