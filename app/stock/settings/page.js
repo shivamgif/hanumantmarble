@@ -1,7 +1,7 @@
 'use client';
 
 import { TabTrack } from '../components/tab-track';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Building2, MapPin, Plug, Ruler, Settings, Users } from 'lucide-react';
 import { useAuthUser } from '@/lib/auth-client';
@@ -33,6 +33,11 @@ export default function SettingsPage() {
   const { user } = useAuthUser();
   const { accessRole } = useStockAccess(user);
   const [tab, setTab] = useState('company');
+  // ?tab=tally (links from To load); read once after mount, so the server render matches.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (TABS.some((t) => t.key === wanted)) setTab(wanted);
+  }, []);
 
   if (!getRoleFlags(accessRole).canApprove) {
     return (

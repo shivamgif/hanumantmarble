@@ -102,7 +102,8 @@ export const GET = stockRoute(async function GET(request) {
     params.push(offset);
     const offsetParam = `$${pIdx++}`;
 
-    const where = `WHERE 1=1 ${salespersonFilter} ${searchFilter}`;
+    // To load items have their own list (/api/stock/to-load) until they are sent for approval.
+    const where = `WHERE sos.approval_status <> 'draft' ${salespersonFilter} ${searchFilter}`;
     const pageSort = PAGE_FIRST[sortKey];
     const pageIds = pageSort
       ? `WITH page AS MATERIALIZED (

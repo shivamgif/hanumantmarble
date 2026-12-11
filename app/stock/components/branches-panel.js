@@ -69,7 +69,7 @@ function useMyLocation(onFix) {
  * One branch. The "use my location" button is the point of this row: a manager
  * standing in the branch gets its coordinates without looking up a map.
  */
-function BranchRow({ branch, businesses, onSave, onRetire, onRestore }) {
+function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInApp }) {
   const [name, setName] = useState(branch.name);
   const [locationType, setLocationType] = useState(branch.locationType);
   const [businessId, setBusinessId] = useState(branch.businessId == null ? '' : String(branch.businessId));
@@ -210,6 +210,14 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore }) {
           </button>
         )}
       </div>
+      {/* Tally → To load: this godown's Tally sales wait in the app until a truck is loaded. */}
+      {branch.isActive && ['warehouse', 'yard'].includes(branch.locationType) ? (
+        <label className="mt-2 flex items-center gap-2 text-sm text-foreground">
+          <input type="checkbox" checked={branch.loadsInApp} onChange={(e) => onLoadsInApp(e.target.checked)} />
+          Trucks load here in the app
+          <span className="text-xs text-muted-foreground">(Tally invoices from here appear in To load)</span>
+        </label>
+      ) : null}
     </div>
   );
 }
@@ -517,6 +525,12 @@ export function BranchesPanel({ onChanged }) {
                 send(
                   { method: 'PATCH', body: JSON.stringify({ locationId: branch.id, isActive: false }) },
                   `${branch.name} retired. Its past records are untouched.`
+                )
+              }
+              onLoadsInApp={(on) =>
+                send(
+                  { method: 'PATCH', body: JSON.stringify({ locationId: branch.id, loadsInApp: on }) },
+                  on ? `Trucks load at ${branch.name} in the app` : `${branch.name}: To load switched off; its open items are gone`
                 )
               }
               onRestore={() =>

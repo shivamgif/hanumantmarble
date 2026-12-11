@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, findOrCreateCustomer, generateReference, getStockContext, hasAnyStockRole, normalizeStockRole, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
+import { approverUserIds, ensureDatabaseAvailable, findOrCreateCustomer, generateReference, getStockContext, hasAnyStockRole, normalizeStockRole, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { isPieceSale } from '@/lib/stock-piece-balance';
@@ -8,6 +8,8 @@ import { netRevenueExpr, sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { dispatchFitsInvoice, editedLine, fitsQuantity, leftToSend, shipmentLines } from '@/lib/delivery.mjs';
 import { lockSent } from '@/lib/sales-invoices';
 import { checkDispatchLine, defaultGodown, lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
+import { syncTallyDraft, tallyLeftAt, tallyView } from '@/lib/tally-drafts';
+import { fitsTally } from '@/lib/tally-drafts.mjs';
 
 async function loadShipmentWithItems(id) {
   const schemaCaps = await getStockSchemaCapabilities();
@@ -149,7 +151,8 @@ async function resolveDispatchSalespersonUserTx(tx, body) {
 }
 
 async function validateDispatchDivisionIntegrityTx(tx, items, salespersonUser) {
-  const itemIds = items.map((item) => Number(item.itemId)).filter(Boolean);
+  // One item may sit on two lines (whole and broken boxes): each is looked up once.
+  const itemIds = [...new Set(items.map((item) => Number(item.itemId)).filter(Boolean))];
   const itemRows = itemIds.length
     ? await tx(
         `SELECT i.id, i.division_id, d.name AS division_name
@@ -304,6 +307,25 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
     if (shipment.approval_status === 'approved') {
       return { shipment, items, idempotent: true, idempotencyKey };
     }
+    if (shipment.approval_status === 'draft') {
+      throw Object.assign(new Error('This is still To load: load it and send it for approval first.'), { statusCode: 409 });
+    }
+    // Two people: the one who sent a dispatch never approves it.
+    if (shipment.submitted_by_user_id && Number(shipment.submitted_by_user_id) === Number(appUser?.id)) {
+      throw Object.assign(new Error('Someone else must approve a dispatch you sent.'), { statusCode: 403 });
+    }
+
+    // Loaded from a Tally invoice: still on it, and still within it.
+    if (shipment.tally_voucher_id && shipment.tally_goods_hash) {
+      const [voucher] = await tx('SELECT voucher_number, deleted_in_tally_at, is_cancelled FROM tally_vouchers WHERE id = $1', [shipment.tally_voucher_id]);
+      if (!voucher || voucher.deleted_in_tally_at || voucher.is_cancelled) {
+        throw Object.assign(new Error(`Tally invoice ${voucher?.voucher_number || ''} was deleted in Tally: reject this dispatch.`), { statusCode: 409 });
+      }
+      const location = shipment.source_location_id || (await defaultGodown()).id;
+      if (!fitsTally(await tallyLeftAt(shipment.tally_voucher_id, location, shipment.id), shipmentLines(items))) {
+        throw Object.assign(new Error(`This is more than Tally invoice ${voucher.voucher_number} has left to load, or not at its rates. Edit it first.`), { statusCode: 409 });
+      }
+    }
 
     // A rejected dispatch approved after all, once its goods went on another truck.
     if (shipment.sales_invoice_id) {
@@ -379,7 +401,7 @@ export const GET = stockRoute(async function GET(request, context) {
       );
     }
 
-    return NextResponse.json({ shipment, items, documents });
+    return NextResponse.json({ shipment, items, documents, tally: await tallyView(shipment, items) });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to load shipment', detail: error.message }, { status: 500 });
   }
@@ -391,13 +413,36 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
 
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!(await ensureDatabaseAvailable())) return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  if (!hasAnyStockRole(appUser, ['admin', 'manager'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
     const { id } = await context.params;
     shipmentIdForLogging = id;
     const body = await request.json();
     const action = body.action || 'update';
+    // Loaders send To load items for approval; everything else is for approvers.
+    if (!hasAnyStockRole(appUser, action === 'submit' ? ['admin', 'manager', 'stock_maintainer'] : ['admin', 'manager'])) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    // A Tally dispatch: its invoice is locked before the dispatch, the order the sync locks them in.
+    const [link] = await sql('SELECT tally_voucher_id FROM stock_outbound_shipments WHERE id = $1', [id]);
+    if (link?.tally_voucher_id) await sql('SELECT id FROM tally_vouchers WHERE id = $1 FOR UPDATE', [link.tally_voucher_id]);
+
+    if (action === 'close_draft') {
+      const reason = String(body.notes || '').trim();
+      if (reason.length < 3) return NextResponse.json({ error: 'Say why this will not load here.' }, { status: 400 });
+      const [row] = await sql(
+        `UPDATE stock_outbound_shipments SET status = 'cancelled', approval_notes = $1, reviewed_at = NOW(), reviewed_by_user_id = $2, updated_at = NOW()
+          WHERE id = $3 AND approval_status = 'draft' AND status = 'draft' RETURNING *`,
+        [reason, appUser?.id || null, id]
+      );
+      if (!row) return NextResponse.json({ error: 'This is no longer waiting to load.' }, { status: 409 });
+      await recordTimelineEvent({
+        eventType: 'other', entityType: 'outbound_shipment', entityId: id,
+        summary: 'To load item closed without loading', details: { reason }, userId: appUser?.id || null,
+      });
+      return NextResponse.json({ shipment: row });
+    }
 
     if (action === 'approve') {
       const requestIdempotencyKey = String(
@@ -445,7 +490,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
              reviewed_at = NOW(),
              reviewed_by_user_id = $2,
              updated_at = NOW()
-         WHERE id = $3 AND approval_status <> 'approved'
+         WHERE id = $3 AND approval_status NOT IN ('approved', 'draft')
          RETURNING *`,
         [body.notes || null, appUser?.id || null, id]
       );
@@ -453,9 +498,11 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       if (!rows[0]) {
         const found = await sql('SELECT 1 FROM stock_outbound_shipments WHERE id = $1', [id]);
         return found.length
-          ? NextResponse.json({ error: 'Approved dispatch: record a return instead.' }, { status: 409 })
+          ? NextResponse.json({ error: 'Approved dispatch or still To load: record a return, or close it from To load.' }, { status: 409 })
           : NextResponse.json({ error: 'Shipment not found' }, { status: 404 });
       }
+      // Its goods go back to To load.
+      if (rows[0].tally_voucher_id) await syncTallyDraft(rows[0].tally_voucher_id);
 
       await recordTimelineEvent({
         eventType: 'change_rejected',
@@ -472,6 +519,8 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
     }
 
     if (action === 'request_changes') {
+      const [current] = await sql('SELECT approval_status FROM stock_outbound_shipments WHERE id = $1', [id]);
+      if (current?.approval_status === 'draft') return NextResponse.json({ error: 'This is still To load: nothing was sent for approval yet.' }, { status: 409 });
       const changeRequestRows = await sql(
         `INSERT INTO stock_change_requests (
           request_number,
@@ -554,7 +603,8 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       // Mutability guard: approved outbound shipments have already deducted stock.
       // Post-approval, only return-qty edits are permitted; they credit stock back via delta.
       const existingRows = await tx(
-        `SELECT id, approval_status, locked_at, shipment_number, invoice_number, source_location_id
+        `SELECT id, approval_status, status, locked_at, shipment_number, invoice_number, source_location_id,
+                tally_voucher_id, salesperson_user_id
                 ${schemaCaps.hasSalesInvoices ? ', sales_invoice_id' : ''}
          FROM stock_outbound_shipments WHERE id = $1 FOR UPDATE`,
         [id]
@@ -562,6 +612,19 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       const existing = existingRows[0];
       if (!existing) {
         throw new Error('Shipment not found');
+      }
+      const submitting = existing.approval_status === 'draft';
+      if (submitting !== (action === 'submit')) {
+        throw Object.assign(new Error(submitting ? 'Load this To load item and send it for approval.' : 'Only a To load item is sent for approval this way.'), { statusCode: 409 });
+      }
+      if (submitting) {
+        if (existing.status !== 'draft') throw Object.assign(new Error('This was closed without loading.'), { statusCode: 409 });
+        if (!Array.isArray(body.items)) throw Object.assign(new Error('Say what goes on this truck.'), { statusCode: 400 });
+        // The invoice's number, date and godown stay Tally's; its salesperson too, unless an approver changes it.
+        Object.assign(body, { invoiceNumber: undefined, dispatchDate: undefined, sourceLocationId: existing.source_location_id });
+        if (existing.salesperson_user_id && !hasAnyStockRole(appUser, ['admin', 'manager'])) {
+          Object.assign(body, { salespersonUserId: existing.salesperson_user_id, salespersonName: undefined });
+        }
       }
       if (existing.approval_status === 'approved' || existing.locked_at) {
         if (!Array.isArray(body.items)) {
@@ -754,6 +817,11 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         });
       }
 
+      // A To load item: this truck takes part or all of what the Tally invoice has left here, at its rates.
+      if (submitting && !fitsTally(await tallyLeftAt(existing.tally_voucher_id, existing.source_location_id, Number(id)), editedLines)) {
+        throw Object.assign(new Error(`This is more than Tally invoice ${existing.invoice_number} has left to load here, or not at its rates.`), { statusCode: 400 });
+      }
+
       // A dispatch registered from an invoice stays within what that invoice has left to send.
       // Customer and seller stay the invoice's too, same as on create.
       if (existing.sales_invoice_id) {
@@ -932,12 +1000,46 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         }
       }
 
+      // An approver changed a Tally dispatch's goods: what it no longer carries goes back to To load.
+      if (!submitting && editedLines && existing.tally_voucher_id) await syncTallyDraft(existing.tally_voucher_id);
+
+      if (submitting) {
+        // Sent for approval; whatever stays behind becomes the invoice's next To load item.
+        const [sent] = await tx(
+          `UPDATE stock_outbound_shipments o
+              SET status = 'submitted', approval_status = 'pending', submitted_at = NOW(), submitted_by_user_id = $2,
+                  recorded_by_user_id = $2, tally_goods_hash = v.goods_hash, updated_at = NOW()
+             FROM tally_vouchers v WHERE o.id = $1 AND v.id = o.tally_voucher_id RETURNING o.*`,
+          [id, appUser?.id || null]
+        );
+        const plan = await syncTallyDraft(existing.tally_voucher_id);
+        return {
+          shipment: sent,
+          divisionValidation,
+          salespersonUser: resolvedSalespersonUser,
+          submitted: true,
+          toLoad: plan.find((step) => step.action !== 'remove')?.rows ?? [],
+        };
+      }
+
       return {
         shipment: shipmentRows[0],
         divisionValidation,
         salespersonUser: resolvedSalespersonUser,
       };
     });
+
+    if (result.submitted) {
+      await notifyUsers({
+        userIds: await approverUserIds(),
+        actorId: appUser?.id,
+        eventType: 'outbound_dispatch',
+        messageText: `New stock dispatch submitted: ${result.shipment.shipment_number} (Tally invoice ${result.shipment.invoice_number}). Review and approve before issue.`,
+        sourceTable: 'stock_outbound_shipments',
+        sourceId: result.shipment.id,
+        createdBy: session.user.email,
+      });
+    }
 
     await recordTimelineEvent({
       eventType: 'other',

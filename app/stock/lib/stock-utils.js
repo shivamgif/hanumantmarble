@@ -369,6 +369,8 @@ export function formatShowroomQty(movement) {
 
 export function getStatusVariant(status) {
   const normalized = String(status || '').toLowerCase();
+  // A dispatch waiting to load (a Tally invoice not on a truck yet) reads like one waiting for a person.
+  if (normalized === 'draft') return 'pending';
   if (normalized.includes('approved') || normalized.includes('active') || normalized.includes('complete')) return 'approved';
   if (normalized.includes('pending') || normalized.includes('review') || normalized.includes('warning')) return 'pending';
   if (normalized.includes('rejected') || normalized.includes('failed') || normalized.includes('critical')) return 'rejected';
@@ -588,7 +590,7 @@ export async function fetchShipmentDetails(kind, id) {
   if (!response.ok) throw new Error(json.error || json.detail || 'Failed to load details');
   if (!json.shipment) throw new Error(`This ${kind === 'arrival' ? 'purchase' : 'dispatch'} no longer exists.`);
 
-  shipmentCache.set(cacheKey, { shipment: json.shipment, items: json.items, documents: json.documents });
+  shipmentCache.set(cacheKey, { shipment: json.shipment, items: json.items, documents: json.documents, tally: json.tally || null });
   if (json.documents) documentCache.set(cacheKey, { documents: json.documents });
 
   return json;

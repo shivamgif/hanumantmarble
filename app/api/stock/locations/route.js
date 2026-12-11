@@ -3,6 +3,7 @@ import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } fr
 import { sql } from '@/lib/db';
 import { logTimeline, readCoordinate } from '@/lib/attendance-db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
+import { syncTallyDraftsSince } from '@/lib/tally-drafts';
 
 /**
  * Branches — the one place that writes stock_locations.
@@ -25,7 +26,7 @@ import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 // Mirrors the CHECK on stock_locations.location_type. Keep in sync.
 const LOCATION_TYPES = ['warehouse', 'yard', 'showroom', 'in_transit', 'customer_site', 'supplier_site', 'other'];
 
-const COLUMNS = 'id, name, location_type, address, latitude, longitude, is_active';
+const COLUMNS = 'id, name, location_type, address, latitude, longitude, is_active, loads_in_app';
 
 // business_id (the GSTIN a branch trades under) arrives with
 // scripts/migrate-sales-invoices.mjs; before it, branches work as they always did.
@@ -50,6 +51,7 @@ function serializeLocation(row) {
     latitude: row.latitude === null ? null : Number(row.latitude),
     longitude: row.longitude === null ? null : Number(row.longitude),
     isActive: row.is_active !== false,
+    loadsInApp: row.loads_in_app === true,
     businessId: row.business_id == null ? null : Number(row.business_id),
   };
 }
@@ -207,6 +209,7 @@ export const PATCH = stockRoute(async function PATCH(request) {
     }
     if (body.address !== undefined) push('address', body.address ? String(body.address).trim() : null);
     if (body.isActive !== undefined) push('is_active', Boolean(body.isActive));
+    if (body.loadsInApp !== undefined) push('loads_in_app', body.loadsInApp === true);
 
     const anchor = readAnchor(body);
     if (anchor.error) return NextResponse.json({ error: anchor.error }, { status: 400 });
@@ -232,6 +235,12 @@ export const PATCH = stockRoute(async function PATCH(request) {
     if (!rows[0]) return NextResponse.json({ error: 'Branch not found' }, { status: 404 });
 
     const location = serializeLocation(rows[0]);
+    // Trucks load here in the app (Tally → To load): its Tally sales become To load items, or stop being.
+    if (body.loadsInApp === false || body.isActive === false) {
+      await sql("DELETE FROM stock_outbound_shipments WHERE approval_status = 'draft' AND status = 'draft' AND source_location_id = $1", [locationId]);
+    } else if (body.loadsInApp === true) {
+      await syncTallyDraftsSince('2000-01-01');
+    }
     const summary =
       body.isActive === false
         ? `${gate.appUser.name} retired the branch "${location.name}"`

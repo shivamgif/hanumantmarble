@@ -19,6 +19,7 @@ import { checkDispatchLine, stockLocation } from '@/lib/location-stock.js';
 import { dispatchFitsInvoice, leftToSend } from '@/lib/delivery.mjs';
 import { loadSalesInvoice, lockSent } from '@/lib/sales-invoices';
 import { istToday } from '@/lib/attendance.mjs';
+import { toLoadWithNumber } from '@/lib/tally-drafts';
 
 function toPositiveInteger(value) {
   const parsed = Number.parseInt(value, 10);
@@ -449,6 +450,15 @@ export const POST = stockRoute(async function POST(request) {
 
     if (items.length === 0) {
       return NextResponse.json({ error: 'At least one item row is required' }, { status: 400 });
+    }
+
+    // The Tally invoice is already waiting in To load here: load it from there, never as a second dispatch.
+    const waiting = await toLoadWithNumber(body.invoiceNumber, (await stockLocation(body.sourceLocationId, appUser)).id);
+    if (waiting) {
+      return NextResponse.json(
+        { error: `Tally invoice ${waiting.invoice_number} is waiting in To load: open it there and load it.`, toLoadId: Number(waiting.id) },
+        { status: 409 }
+      );
     }
 
     // Once the books have started, every sale must reach them: a dispatch has to

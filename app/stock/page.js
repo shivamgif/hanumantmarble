@@ -59,12 +59,48 @@ import { showroomSplit } from '@/lib/stock-showroom';
 import { StockToast, useToastNotice } from './components/stock-toast';
 import { useInvoiceText } from './components/invoice-form';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { qtyText } from './components/to-load';
+import { unitTotals } from '@/lib/tally-drafts.mjs';
 
 /** The number people know an entry by, for the edit form's title. */
 const entryLabel = (rows, id) => {
   const row = rows.find((entry) => Number(entry.id) === Number(id));
   return row?.invoice_number || row?.shipment_number || '';
 };
+
+// Saved dispatch lines in the form's row shape: Edit and the Load sheet both open them.
+function formItemsOf(items) {
+  return items.map((item) => {
+    const isBag = item.unit_of_measure === 'bag';
+    // Stone carries its quantity in qty_sqft, not loaded_whole_qty.
+    const isStone = item.unit_of_measure === 'sqft';
+    return {
+      itemId: String(item.item_id),
+      itemLabel: item.sku ? `${item.sku} - ${item.item_name}` : (item.item_name || ''),
+      itemCategory: isBag ? 'bag' : isStone ? 'stone' : 'tile',
+      loadedWholeQty: isBag || isStone ? '' : String(item.loaded_whole_qty ?? 0),
+      // A line sold from broken stock reopens as one, or saving would zero it.
+      fromBroken: !isBag && !isStone && !Number(item.loaded_whole_qty) && Number(item.loaded_broken_qty) > 0,
+      loadedBrokenQty: isBag || isStone ? '' : String(item.loaded_broken_qty ?? 0),
+      qtyBags: isBag ? String(item.loaded_whole_qty ?? 0) : '',
+      qtySqft: isStone ? String(item.qty_sqft ?? 0) : '',
+      returnQtySqft: isStone ? (item.returned_qty_sqft != null ? String(item.returned_qty_sqft) : '') : '',
+      sellUnit: isBag ? 'bag' : isStone ? 'sqft' : (item.sell_unit || 'box'),
+      ratePerUnit: item.rate_per_unit != null
+        ? String(item.rate_per_unit)
+        : (item.rate_per_box != null ? String(item.rate_per_box) : (item.rate_per_bag != null ? String(item.rate_per_bag) : '')),
+      returnWholeQty: isBag || isStone ? '' : (item.returned_whole_qty != null ? String(item.returned_whole_qty) : ''),
+      returnBrokenQty: isBag || isStone ? '' : (item.returned_broken_qty != null ? String(item.returned_broken_qty) : ''),
+      returnQtyBags: isBag ? (item.returned_whole_qty != null ? String(item.returned_whole_qty) : '') : '',
+      notes: item.notes || '',
+      skip: false,
+    };
+  });
+}
+
+// What one Load sheet line shows: Tally's billed quantity and what is left for this truck.
+const lineKey = (row) => `${Number(row.itemId)}|${row.sellUnit === 'piece'}|${Boolean(row.fromBroken)}`;
+const lineQtyOf = (row) => Number(row.fromBroken ? row.loadedBrokenQty : row.itemCategory === 'stone' ? row.qtySqft : row.itemCategory === 'bag' ? row.qtyBags : row.loadedWholeQty) || 0;
 
 export default function StockDashboard() {
   const { language } = useLanguage();
@@ -136,6 +172,11 @@ export default function StockDashboard() {
   const [editingArrivalId, setEditingArrivalId] = useState(null);
   const [editingBagArrivalId, setEditingBagArrivalId] = useState(null);
   const [editingDispatchId, setEditingDispatchId] = useState(null);
+  // The To load item open in the Load sheet: { id, tally, rows, lines, rejectedNote }.
+  const [loadState, setLoadState] = useState(null);
+  // Tally invoices waiting to load: { on, items, waiting, changed }.
+  const [toLoad, setToLoad] = useState({ on: false, items: [], waiting: 0, changed: 0 });
+  const [dispatchTab, setDispatchTab] = useState('dispatches');
   // Set when the dispatch form was prefilled by scanning an invoice QR; sent with
   // the dispatch so the server links them and checks the items still match.
   const [salesInvoiceId, setSalesInvoiceId] = useState(null);
@@ -346,6 +387,17 @@ export default function StockDashboard() {
     return () => { mounted = false; };
   }, [user?.id, dispatchPage, pageSize, debouncedDispatchSearch, dispatchSort.key, dispatchSort.direction, dispatchDays, dispatchRefreshKey]);
 
+  // Tally invoices waiting to load, for the strip and the To load tab.
+  useEffect(() => {
+    if (!user || !['admin', 'manager', 'stock_maintainer'].includes(accessRole)) return undefined;
+    let mounted = true;
+    fetch('/api/stock/to-load', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => { if (mounted && json) setToLoad(json); })
+      .catch(() => {}); // offline: the list stays as it was
+    return () => { mounted = false; };
+  }, [user?.id, accessRole, dispatchRefreshKey]);
+
   const addPhoto = useCallback(async (kind, record, file) => {
     const ok = await attachPhotos({
       entry: { entityType: kind === 'arrival' ? 'inbound_shipment' : 'outbound_shipment', entityId: record.id, documentNumber: record.invoice_number },
@@ -403,6 +455,22 @@ export default function StockDashboard() {
       },
     });
   }, [handleShipmentInlineAction]);
+  const onCloseDraft = useCallback((record) => {
+    setReasonDialog({
+      title: t('toLoadCloseTitle'),
+      description: t('toLoadCloseDesc').replace('{number}', record?.invoice_number || ''),
+      placeholder: t('toLoadClosePlaceholder'),
+      required: true,
+      isValid: (value) => value.trim().length >= 3,
+      confirmText: t('toLoadCloseConfirm'),
+      tone: 'rose',
+      onSubmit: async (reason) => {
+        await handleShipmentInlineAction('dispatch', record, 'close_draft', { notes: reason });
+        closePreview();
+        setDispatchRefreshKey((k) => k + 1);
+      },
+    });
+  }, [handleShipmentInlineAction, closePreview, t]);
   const onRequestShipmentChanges = useCallback((kind, record) => {
     setReasonDialog({
       title: 'Request changes',
@@ -433,6 +501,7 @@ export default function StockDashboard() {
         record: cached.shipment || row,
         items: cached.items || [],
         documents: cached.documents || [],
+        tally: cached.tally || null,
         error: null,
       });
       return;
@@ -462,6 +531,7 @@ export default function StockDashboard() {
         record: shipmentJson.shipment || row,
         items: shipmentJson.items || [],
         documents: shipmentJson.documents || [],
+        tally: shipmentJson.tally || null,
         error: null,
       });
     } catch (fetchError) {
@@ -817,6 +887,7 @@ export default function StockDashboard() {
 
   const handleNewDispatch = useCallback(() => {
     prefillRef.current = null;
+    setLoadState(null);
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
     setFromInvoice(false);
@@ -827,6 +898,7 @@ export default function StockDashboard() {
 
   const handleEditDispatch = useCallback(async (row) => {
     prefillRef.current = null;
+    setLoadState(null);
     dispatchForm.reset(createInitialDispatchDraft()); // as for purchases, above
     setDispatchNotice({ type: 'loading', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
@@ -858,31 +930,7 @@ export default function StockDashboard() {
         transportCost: shipment.transport_cost ?? '',
         laborCost: shipment.loading_labour_cost ?? '',
         notes: shipment.notes || '',
-        items: items.map((item) => {
-          const isBag = item.unit_of_measure === 'bag';
-          // Stone carries its quantity in qty_sqft, not loaded_whole_qty.
-          const isStone = item.unit_of_measure === 'sqft';
-          return {
-            itemId: String(item.item_id),
-            itemLabel: item.sku ? `${item.sku} - ${item.item_name}` : (item.item_name || ''),
-            itemCategory: isBag ? 'bag' : isStone ? 'stone' : 'tile',
-            loadedWholeQty: isBag || isStone ? '' : String(item.loaded_whole_qty ?? 0),
-            // A line sold from broken stock reopens as one, or saving would zero it.
-            fromBroken: !isBag && !isStone && !Number(item.loaded_whole_qty) && Number(item.loaded_broken_qty) > 0,
-            loadedBrokenQty: isBag || isStone ? '' : String(item.loaded_broken_qty ?? 0),
-            qtyBags: isBag ? String(item.loaded_whole_qty ?? 0) : '',
-            qtySqft: isStone ? String(item.qty_sqft ?? 0) : '',
-            returnQtySqft: isStone ? (item.returned_qty_sqft != null ? String(item.returned_qty_sqft) : '') : '',
-            sellUnit: isBag ? 'bag' : isStone ? 'sqft' : (item.sell_unit || 'box'),
-            ratePerUnit: item.rate_per_unit != null
-              ? String(item.rate_per_unit)
-              : (item.rate_per_box != null ? String(item.rate_per_box) : (item.rate_per_bag != null ? String(item.rate_per_bag) : '')),
-            returnWholeQty: isBag || isStone ? '' : (item.returned_whole_qty != null ? String(item.returned_whole_qty) : ''),
-            returnBrokenQty: isBag || isStone ? '' : (item.returned_broken_qty != null ? String(item.returned_broken_qty) : ''),
-            returnQtyBags: isBag ? (item.returned_whole_qty != null ? String(item.returned_whole_qty) : '') : '',
-            notes: item.notes || '',
-          };
-        }),
+        items: formItemsOf(items),
       });
       setDispatchNotice(null);
     } catch (err) {
@@ -891,6 +939,58 @@ export default function StockDashboard() {
       setToast({ type: 'error', message: err.message });
     }
   }, [dispatchForm, setDispatchSheetOpen, t, suggestions.godowns]);
+
+  // Opens a To load item in the Load sheet. `keep`: the truck and driver already typed in a new dispatch.
+  const handleLoadDraft = useCallback(async (row, keep = null) => {
+    prefillRef.current = null;
+    closePreview();
+    setActiveTableView('dispatches');
+    setSalesInvoiceId(null);
+    setFromInvoice(true); // no unsaved-form draft belongs in it
+    dispatchForm.reset(createInitialDispatchDraft());
+    setDispatchNotice({ type: 'loading', message: t('loadingDispatchDetails') });
+    setDispatchSheetOpen(true);
+    setEditingDispatchId(row.id);
+    setLoadState({ id: row.id, tally: null, rows: [], lines: [], rejectedNote: row.rejected_note || null });
+    try {
+      invalidateShipmentCache('dispatch', row.id);
+      const json = await fetchShipmentDetails('dispatch', row.id);
+      const { shipment, tally } = json;
+      if (shipment.approval_status !== 'draft' || shipment.status !== 'draft' || !tally) throw new Error(t('toLoadGone'));
+      const items = formItemsOf(json.items || []);
+      const billed = new Map();
+      for (const r of tally.billed) billed.set(lineKey(r), (billed.get(lineKey(r)) || 0) + lineQtyOf(r));
+      dispatchForm.reset({
+        ...createInitialDispatchDraft(),
+        approved: false,
+        sourceLocationId: String(shipment.source_location_id ?? ''),
+        customerName: shipment.customer_name || tally.partyName || '',
+        customerId: shipment.customer_id != null ? String(shipment.customer_id) : '',
+        customerPhoneNumber: shipment.customer_phone_number || tally.phone || '',
+        truckLicensePlate: keep?.truck || shipment.truck_license_plate_snapshot || '',
+        driverName: keep?.driver || shipment.driver_name_snapshot || '',
+        invoiceNumber: shipment.invoice_number || tally.number || '',
+        dispatchDate: tally.date ? `${tally.date}T00:00` : '',
+        salespersonName: shipment.salesperson_name || '',
+        salespersonUserId: shipment.salesperson_user_id != null ? String(shipment.salesperson_user_id) : '',
+        notes: shipment.notes || '',
+        items,
+      });
+      setLoadState((current) => (current?.id === row.id ? {
+        ...current,
+        tally,
+        rows: tally.left,
+        lines: items.map((item) => ({ billed: billed.get(lineKey(item)) ?? lineQtyOf(item), left: lineQtyOf(item) })),
+      } : current));
+      setDispatchNotice(null);
+    } catch (err) {
+      setDispatchSheetOpen(false);
+      setEditingDispatchId(null);
+      setLoadState(null);
+      setToast({ type: 'error', message: err.message });
+      setDispatchRefreshKey((k) => k + 1);
+    }
+  }, [dispatchForm, setDispatchSheetOpen, t, closePreview]);
 
   const handleDispatchSubmit = useCallback(async (values) => {
     setDispatchNotice(null);
@@ -901,6 +1001,8 @@ export default function StockDashboard() {
       if (!customerName) throw new Error('Customer name is required.');
 
       const items = values.items
+        // Loading: a line left on None stays in To load.
+        .filter((item) => !(loadState && item.skip))
         .map((item) => {
           const isBag = item.itemCategory === 'bag';
           const isStone = item.itemCategory === 'stone';
@@ -927,7 +1029,7 @@ export default function StockDashboard() {
         })
         .filter((item) => item.itemId);
 
-      if (items.length === 0) throw new Error(t('addOneItem'));
+      if (items.length === 0) throw new Error(loadState ? t('toLoadNoneLoaded') : t('addOneItem'));
       if (items.some((item) => !item.itemId)) throw new Error(t('selectItem'));
 
       const payload = {
@@ -972,7 +1074,7 @@ export default function StockDashboard() {
       const response = await fetch(endpoint, {
         method: editingDispatchId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingDispatchId ? { ...payload, action: 'update' } : payload),
+        body: JSON.stringify(editingDispatchId ? { ...payload, action: loadState ? 'submit' : 'update' } : payload),
       });
 
       const json = await response.json();
@@ -987,11 +1089,15 @@ export default function StockDashboard() {
       dispatchForm.reset(createInitialDispatchDraft());
       resetDispatchAttachments();
       setDispatchSheetOpen(false);
-      const successMsg = editingDispatchId ? `${language === 'hi' ? 'डिस्पैच' : 'Dispatch'} ${json.shipment?.shipment_number || ''} ${language === 'hi' ? 'अपडेट किया गया।' : 'updated.'}` : `${language === 'hi' ? 'डिस्पैच' : 'Dispatch'} ${json.shipment?.shipment_number || ''} ${t('sentForReview')}`;
+      const rest = loadState ? qtyText(unitTotals(json.toLoad || []), tc) : '';
+      const successMsg = loadState
+        ? (rest ? t('toLoadSentRest').replace('{rest}', rest) : t('toLoadSent'))
+        : editingDispatchId ? `${language === 'hi' ? 'डिस्पैच' : 'Dispatch'} ${json.shipment?.shipment_number || ''} ${language === 'hi' ? 'अपडेट किया गया।' : 'updated.'}` : `${language === 'hi' ? 'डिस्पैच' : 'Dispatch'} ${json.shipment?.shipment_number || ''} ${t('sentForReview')}`;
       setDispatchNotice({ type: 'success', message: successMsg });
       setToast({ type: 'success', message: successMsg });
       setEditingDispatchId(null);
       setSalesInvoiceId(null);
+      setLoadState(null);
 
       await attachPhotos({
         entry: { entityType: 'outbound_shipment', entityId: json.shipment?.id, documentNumber: trimText(values.invoiceNumber) },
@@ -1011,7 +1117,7 @@ export default function StockDashboard() {
     } finally {
       setDispatchSubmitting(false);
     }
-  }, [dispatchForm, dispatchAttachments, resetDispatchAttachments, setDispatchSheetOpen, refreshDashboard, editingDispatchId, salesInvoiceId, dispatchDraft]);
+  }, [dispatchForm, dispatchAttachments, resetDispatchAttachments, setDispatchSheetOpen, refreshDashboard, editingDispatchId, salesInvoiceId, dispatchDraft, loadState, tc]);
 
   const handleArrivalInvalid = useCallback(() => {
     setArrivalNotice({ type: 'error', message: t('fixPurchaseFields') });
@@ -1198,6 +1304,7 @@ export default function StockDashboard() {
     }
 
     setActiveTableView('dispatches');
+    setLoadState(null);
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
     setFromInvoice(true);
@@ -1338,6 +1445,8 @@ export default function StockDashboard() {
         waiting={waiting}
         outOfStock={outOfStock}
         onOutOfStock={() => { setStockSort({ key: 'whole', direction: 'asc' }); setActiveTableView('items'); }}
+        toLoad={toLoad}
+        onToLoad={() => { setActiveTableView('dispatches'); setDispatchTab('toLoad'); }}
         t={t}
       />
 
@@ -1439,19 +1548,19 @@ export default function StockDashboard() {
         </section>
       )}
 
-      {/* Stock maintainers: approved orders waiting for a truck. Same row as above. */}
-      {accessRole === 'stock_maintainer' && (data?.toDispatch?.length ?? 0) > 0 && (
+      {/* Stock maintainers: approved orders and Tally invoices waiting for a truck. Same row as above. */}
+      {accessRole === 'stock_maintainer' && ((data?.toDispatch?.length ?? 0) + toLoad.items.length) > 0 && (
         <section aria-labelledby="to-dispatch-title" className="glass-panel rounded-lg p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 id="to-dispatch-title" className="text-sm font-semibold text-foreground">
-              {t('toDispatchTitle')}
-              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{data.toDispatch.length}</span>
+              {toLoad.items.length ? t('toLoadTitle') : t('toDispatchTitle')}
+              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{(data?.toDispatch?.length ?? 0) + toLoad.items.length}</span>
             </h2>
-            <p className="text-xs text-muted-foreground">{t('toDispatchSubtitle')}</p>
+            <p className="text-xs text-muted-foreground">{toLoad.items.length ? t('toLoadSubtitle') : t('toDispatchSubtitle')}</p>
           </div>
           <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
-            {data.toDispatch.map((order) => (
-              <li key={order.id} className="shrink-0 snap-start">
+            {(data?.toDispatch || []).map((order) => (
+              <li key={`inv-${order.id}`} className="shrink-0 snap-start">
                 <button
                   type="button"
                   onClick={() => fillDispatchFromInvoice(order.id)}
@@ -1465,6 +1574,33 @@ export default function StockDashboard() {
                 </button>
               </li>
             ))}
+            {toLoad.items.slice(0, 6).map((row) => (
+              <li key={`load-${row.id}`} className="shrink-0 snap-start">
+                <button
+                  type="button"
+                  onClick={() => handleLoadDraft(row)}
+                  className="min-w-[12rem] max-w-[18rem] rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted"
+                >
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm font-medium text-foreground">{row.customer_name || '—'}</span>
+                    <span className="whitespace-nowrap text-xs font-semibold tabular-nums text-foreground">{row.invoice_number}</span>
+                  </span>
+                  <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs tabular-nums">
+                    <span className="truncate text-muted-foreground">{qtyText({ box: row.box, piece: row.pcs, bag: row.bags, sqft: row.sqft, broken: row.broken }, tc)}</span>
+                    <span className={`whitespace-nowrap ${row.age_days >= 2 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                      {row.age_days <= 0 ? t('toLoadToday') : t('toLoadDays').replace('{n}', row.age_days)}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+            {toLoad.items.length > 6 ? (
+              <li className="shrink-0 snap-start self-center">
+                <button type="button" onClick={() => { setActiveTableView('dispatches'); setDispatchTab('toLoad'); }} className="whitespace-nowrap px-3 text-sm font-medium text-brand-primary hover:underline">
+                  {t('toLoadSeeAll').replace('{n}', toLoad.items.length)}
+                </button>
+              </li>
+            ) : null}
           </ul>
         </section>
       )}
@@ -1608,6 +1744,11 @@ export default function StockDashboard() {
           salesInvoiceId={salesInvoiceId}
           toDispatch={data?.toDispatch}
           onPickInvoice={editingDispatchId ? null : fillDispatchFromInvoice}
+          toLoad={toLoad}
+          dispatchTab={dispatchTab}
+          setDispatchTab={setDispatchTab}
+          onLoad={handleLoadDraft}
+          load={loadState}
           onEdit={handleEditDispatch}
           pageSize={pageSize}
           setPageSize={setPageSize}
@@ -1629,6 +1770,8 @@ export default function StockDashboard() {
         onApprove={onApproveShipment}
         onReject={onRejectShipment}
         onRequestChanges={onRequestShipmentChanges}
+        onLoad={(rec) => handleLoadDraft(toLoad.items.find((x) => x.id === Number(rec.id)) || rec)}
+        onCloseDraft={onCloseDraft}
         onShowroomChanged={handleShowroomChanged}
         onEditItem={editItemInList}
         onAddPhoto={addPhoto}

@@ -28,7 +28,7 @@ export const GET = stockRoute(async function GET(request, context) {
        FROM stock_outbound_shipments o
        JOIN stock_outbound_shipment_items soi ON soi.outbound_shipment_id = o.id
        JOIN stock_items i ON i.id = soi.item_id
-       WHERE o.customer_id = $1 AND o.approval_status <> 'rejected' ${owner ? `AND ${ownershipFilter(caps, 'o', '$2')}` : ''}
+       WHERE o.customer_id = $1 AND o.approval_status NOT IN ('rejected', 'draft') ${owner ? `AND ${ownershipFilter(caps, 'o', '$2')}` : ''}
        GROUP BY o.id ORDER BY o.id DESC LIMIT 100`,
       owner ? [id, owner] : [id]
     ),
