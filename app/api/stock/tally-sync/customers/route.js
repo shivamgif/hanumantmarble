@@ -30,7 +30,7 @@ async function ledgerFacts(only = null) {
           ORDER BY party_ledger, voucher_date DESC, id DESC`, args),
     sql(`SELECT v.party_ledger AS ledger, o.customer_id AS id, COUNT(*)::int AS n
            FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id
-          WHERE o.customer_id IS NOT NULL AND ${live('v.')} ${pick('v.')}
+          WHERE o.customer_id IS NOT NULL AND o.approval_status <> 'draft' AND ${live('v.')} ${pick('v.')}
           GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`, args),
   ]);
   const facts = new Map(ledgers.map((l) => [l.ledger, {

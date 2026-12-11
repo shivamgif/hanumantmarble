@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip } from 'lucide-react';
+import { ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip, Truck, Ban } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
@@ -12,6 +12,7 @@ import { EwayBillPanel } from './ewaybill-panel';
 import { showroomSplit } from '@/lib/stock-showroom';
 import { invoiceHref, whatsappApi } from '@/lib/tally-invoice-roles.mjs';
 import { PhoneLinks } from './invoice-whatsapp';
+import { TallyCheckLine } from './to-load';
 
 const num = (v, digits = 2) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: digits });
 const money = (v, digits = 0) => `₹${num(v, digits)}`;
@@ -171,10 +172,12 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
+  // A To load item: a Tally invoice nobody has loaded yet (closed ones are cancelled).
+  const isToLoad = r.approval_status === 'draft' && r.status === 'draft';
   // A shipment with none of the three was logged with no transport paperwork at
   // all (see refineTransporter in lib/forms/stock-forms.js) — say so once,
   // rather than rendering bare dashes that look like a bug.
@@ -209,8 +212,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs text-foreground" title={r.shipment_number || undefined}>{r.invoice_number || r.shipment_number || previewState.title}</span>
         {shipmentDate ? <><span aria-hidden="true">·</span><span>{formatDateTime(shipmentDate)}</span></> : null}
-        {r.status ? <Badge variant={getStatusVariant(r.status)}>{r.status}</Badge> : null}
-        {r.approval_status && r.approval_status !== r.status ? <Badge variant={getStatusVariant(r.approval_status)}>{String(r.approval_status).replace(/_/g, ' ')}</Badge> : null}
+        {isToLoad ? <Badge variant="pending">{tc.toLoadChip}</Badge> : r.status ? <Badge variant={getStatusVariant(r.status)}>{r.status}</Badge> : null}
+        {!isToLoad && previewState.tally ? <Badge variant="neutral">{tc.fromTally}</Badge> : null}
+        {r.approval_status && r.approval_status !== r.status && r.approval_status !== 'draft' ? <Badge variant={getStatusVariant(r.approval_status)}>{String(r.approval_status).replace(/_/g, ' ')}</Badge> : null}
       </span>
     );
 
@@ -420,6 +424,19 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       footer={
         !isStock && !previewState.loading && !previewState.error ? (
           <div className="space-y-4">
+          {previewState.kind === 'dispatch' && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
+          {previewState.kind === 'dispatch' && isToLoad ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {onCloseDraft && ['admin', 'manager'].includes(userRole) ? (
+                <button type="button" onClick={() => onCloseDraft(r)} className={PILL_BUTTON_CLASS}><Ban className="h-3.5 w-3.5" /> {tc.toLoadClose}</button>
+              ) : null}
+              {onLoad && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
+                <button type="button" onClick={() => onLoad(r)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                  <Truck className="h-4 w-4" /> {tc.toLoadLoad}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id ? (
             <>
               <EwayBillPanel key={previewState.record.id} shipment={previewState.record} userRole={userRole} />

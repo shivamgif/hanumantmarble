@@ -6,6 +6,7 @@ import { tallyAdminGuard } from '@/lib/tally-sync';
 import { generateSku, upsertItemMaster } from '@/lib/item-master';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
+import { syncTallyDraftsSince } from '@/lib/tally-drafts';
 import {
   cleanName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
@@ -424,5 +425,10 @@ export const PATCH = stockRoute(async function PATCH(request) {
   const body = await request.json().catch(() => ({}));
   const run = ACTIONS[body.action];
   if (!run) return json({ error: `Unknown action "${body.action}".` }, 400);
-  return run(body, gate.appUser, request);
+  const response = await run(body, gate.appUser, request);
+  // Sales that waited on these items can now become To load items.
+  if (response.ok && ['link_items', 'create_items'].includes(body.action)) {
+    await syncTallyDraftsSince('2000-01-01', { items: body.items.map((r) => String(r.tallyName ?? '')) });
+  }
+  return response;
 });

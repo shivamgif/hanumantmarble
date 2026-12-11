@@ -4,6 +4,7 @@ import { stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { hashSourceToken, recheckHeld, tallyAdminGuard } from '@/lib/tally-sync';
+import { syncTallyDraft } from '@/lib/tally-drafts';
 import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
 import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
@@ -293,6 +294,7 @@ const ACTIONS = {
         WHERE id = $1`,
       [id, user.id, note]
     );
+    await syncTallyDraft(id);
     return { entity: 'tally_vouchers', id, details: note };
   },
 
@@ -304,6 +306,7 @@ const ACTIONS = {
       [id, user.id, note]
     );
     if (!row) return { status: 409, error: 'This voucher is no longer waiting for a decision.' };
+    await syncTallyDraft(id);
     // An ignored copy no longer counts against its number (V6): check the series' held vouchers again.
     return { entity: 'tally_vouchers', id, details: note, rechecked: await recheckHeld(row.company_id, { userId: user.id, voucherType: row.voucher_type }) };
   },
@@ -315,6 +318,7 @@ const ACTIONS = {
       [id, user.id]
     );
     if (!row) return { status: 409, error: 'This voucher is not flagged as missing.' };
+    await syncTallyDraft(id); // its To load items go; loaded dispatches show under "changed after loading"
     return { entity: 'tally_vouchers', id };
   },
 

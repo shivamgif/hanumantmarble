@@ -31,6 +31,7 @@ import {
   FORM_SECTION_CLASS,
   SUBMIT_BUTTON_CLASS,
 } from '../lib/stock-utils';
+import { LoadBanner, LoadBar, LoadLineRow } from './to-load';
 
 // On an invoice a line carries its HSN where a dispatch carries returns. The
 // GST rate rides along hidden (18% unless the saved line had another): rates
@@ -232,23 +233,33 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
   );
 });
 
-/** "Already on a dispatch to …" while a bill number is typed. A note, never a stop: one bill can go on two trucks. */
-function useInvoiceUsedNote(control, editingId, t) {
+/**
+ * "Already on a dispatch to …" while a bill number is typed. A note, never a stop: one bill can go on two trucks.
+ * A Tally number waiting in To load at this godown comes back as { waiting }: that one is loaded from there.
+ */
+function useInvoiceUsedNote(control, editingId, t, godownId) {
   const number = String(useWatch({ control, name: 'invoiceNumber' }) || '').trim();
   const [used, setUsed] = useState(null);
+  const [waiting, setWaiting] = useState(null);
   useEffect(() => {
     setUsed(null);
-    if (number.length < 3) return undefined;
+    setWaiting(null);
+    if (number.length < 3 || editingId) return undefined;
     const controller = new AbortController();
+    const get = (url) => fetch(url, { signal: controller.signal }).then((res) => (res.ok ? res.json() : {}));
     const timer = setTimeout(() => {
-      fetch(`/api/stock/dispatches?invoiceNumber=${encodeURIComponent(number)}&pageSize=5`, { signal: controller.signal })
-        .then((res) => (res.ok ? res.json() : {}))
+      get(`/api/stock/dispatches?invoiceNumber=${encodeURIComponent(number)}&pageSize=5`)
         .then(({ dispatches = [] }) => setUsed(dispatches.find((row) => Number(row.id) !== Number(editingId)) || null))
         .catch(() => {}); // offline or superseded: only a note is missed
+      if (godownId) {
+        get(`/api/stock/to-load?number=${encodeURIComponent(number)}&locationId=${godownId}`)
+          .then(({ item }) => setWaiting(item || null))
+          .catch(() => {});
+      }
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [number, editingId]);
-  return used ? t('invoiceUsed').replace('{customer}', used.customer_name || used.shipment_number) : null;
+  }, [number, editingId, godownId]);
+  return { note: used ? t('invoiceUsed').replace('{customer}', used.customer_name || used.shipment_number) : null, waiting };
 }
 
 export function DispatchFormContent({
@@ -269,13 +280,17 @@ export function DispatchFormContent({
   language,
   userRole,
   editingId,
+  load = null,
+  onOpenToLoad,
 }) {
-  const invoiceUsed = useInvoiceUsedNote(form.control, editingId, t);
   const resolvedItems = useMemo(() => allItems || activeItems || [], [allItems, activeItems]);
   // Blank = this person's own godown, the one the server picks too.
   const godownId = useWatch({ control: form.control, name: 'sourceLocationId' });
   const approved = useWatch({ control: form.control, name: 'approved' });
   const godown = (suggestions?.godowns || []).find((g) => String(g.id) === String(godownId || suggestions?.myGodownId)) || null;
+  const { note: invoiceUsed, waiting: toLoadWaiting } = useInvoiceUsedNote(form.control, editingId, t, godown?.id);
+  // Loading a Tally invoice: number, date and godown are Tally's; the salesperson too, unless an approver changes it.
+  const sellerLocked = Boolean(load) && !['admin', 'manager'].includes(userRole) && Boolean(form.getValues('salespersonUserId'));
   // A new dispatch starts at the person's own godown (Adhar Khera for most) and
   // follows the items to another godown only when one of them is not there,
   // until someone picks a godown by hand.
@@ -323,12 +338,25 @@ export function DispatchFormContent({
     <Form {...form}>
       <form className="mt-6" onSubmit={form.handleSubmit(onSubmit, onInvalid)}>
         <fieldset disabled={submitting || notice?.type === 'loading'} className="m-0 min-w-0 space-y-6 border-0 p-0">
+        {load ? <LoadBanner load={load} tc={tc} /> : null}
+        {toLoadWaiting && onOpenToLoad ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+            <span>{tc.toLoadWaitingNumber.replace('{number}', toLoadWaiting.invoice_number)}</span>
+            <button
+              type="button"
+              onClick={() => onOpenToLoad({ id: toLoadWaiting.id }, { truck: form.getValues('truckLicensePlate'), driver: form.getValues('driverName') })}
+              className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+            >
+              {tc.toLoadOpenIt}
+            </button>
+          </div>
+        ) : null}
         <section className={FORM_SECTION_CLASS}>
           <FormSectionTitle icon={Send} title={tc.dispatchBasics} description={tc.dispatchBasicsDesc} />
           {/* Who and by whom, then the invoice and its photo: two full rows of three. */}
           <div className={FORM_GRID_CLASS}>
-            <CustomerPhoneNameFields form={form} phoneLabel={`${tc.customerPhone} (${t('optional')})`} nameLabel={t('customer')} autoFocus />
-            <div className="min-w-0">
+            <CustomerPhoneNameFields form={form} phoneLabel={`${tc.customerPhone} (${t('optional')})`} nameLabel={t('customer')} autoFocus={!load} />
+            <fieldset disabled={sellerLocked} className="m-0 min-w-0 border-0 p-0">
               <SuggestComboboxField
                 control={form.control}
                 name="salespersonName"
@@ -354,9 +382,16 @@ export function DispatchFormContent({
                   </FormItem>
                 )}
               />
-            </div>
-            <StockFormField control={form.control} name="invoiceNumber" label={t('invoiceNo')} placeholder="INV-..." invoiceChars hint={invoiceUsed} />
-            <StockDateField control={form.control} name="dispatchDate" label={tc.invoiceDate} placeholder={tc.invoiceDate} />
+            </fieldset>
+            <StockFormField control={form.control} name="invoiceNumber" label={t('invoiceNo')} placeholder="INV-..." invoiceChars hint={invoiceUsed} disabled={Boolean(load)} />
+            {load ? (
+              <div>
+                <span className={FORM_LABEL_CLASS}>{tc.invoiceDate}</span>
+                <p className={`${FORM_INPUT_CLASS} opacity-70`}>{load.tally?.date ? new Date(`${load.tally.date}T00:00:00`).toLocaleDateString(tc.dateLocale, { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</p>
+              </div>
+            ) : (
+              <StockDateField control={form.control} name="dispatchDate" label={tc.invoiceDate} placeholder={tc.invoiceDate} />
+            )}
             <AttachmentField label={tc.salesInvoicePhoto} file={attachments.salesInvoice} onChange={(file) => setAttachment('salesInvoice', file)} hint={tc.salesInvoiceHint} tc={tc} />
             <GodownSelect
               godowns={suggestions?.godowns}
@@ -366,8 +401,8 @@ export function DispatchFormContent({
                 form.setValue('sourceLocationId', value, { shouldDirty: true });
               }}
               label={t('fromGodown')}
-              // Approved: the goods have left that godown; returns go back to it.
-              disabled={Boolean(approved)}
+              // Approved: the goods have left that godown; returns go back to it. A Tally invoice loads where Tally says.
+              disabled={Boolean(approved) || Boolean(load)}
             />
           </div>
         </section>
@@ -388,7 +423,9 @@ export function DispatchFormContent({
         <section className={FORM_SECTION_CLASS}>
           <FormSectionTitle icon={Package} title={t('items')} />
           <div className="mt-4 space-y-4">
-            {itemsFieldArray.fields.map((fieldRow, index) => (
+            {load ? itemsFieldArray.fields.map((fieldRow, index) => (
+              <LoadLineRow key={fieldRow.id} index={index} info={load.lines[index] || { billed: 0, left: 0 }} allItems={resolvedItems} godown={godown} tc={tc} />
+            )) : itemsFieldArray.fields.map((fieldRow, index) => (
               <DispatchItemRow
                 key={fieldRow.id}
                 index={index}
@@ -407,14 +444,14 @@ export function DispatchFormContent({
               />
             ))}
           </div>
-          <button
+          {load ? null : <button
             type="button"
             onClick={onAddItem}
             className="mt-4 inline-flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-[13px] font-semibold text-foreground transition hover:bg-border active:scale-[0.96] [&>svg]:text-brand-primary"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('addItem')}
-          </button>
+          </button>}
         </section>
         <section className={FORM_SECTION_CLASS}>
           <FormField
@@ -432,7 +469,9 @@ export function DispatchFormContent({
           />
         </section>
         </fieldset>
-        <div className={FORM_FOOTER_CLASS}>
+        {load ? (
+          <LoadBar lines={load.rows} submitting={submitting} disabled={submitting || notice?.type === 'loading'} tc={tc} />
+        ) : <div className={FORM_FOOTER_CLASS}>
           <button
             type="submit"
             disabled={submitting || notice?.type === 'loading'}
@@ -442,7 +481,7 @@ export function DispatchFormContent({
             {submitting ? tc.submitting : t('submitDispatch')}
             <SaveKey />
           </button>
-        </div>
+        </div>}
       </form>
     </Form>
   );

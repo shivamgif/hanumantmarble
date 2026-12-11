@@ -10,11 +10,13 @@ import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { SelectField } from '@/components/ui/select';
 import { DispatchFormContent } from './dispatch-form';
+import { ToLoadList } from './to-load';
+import { TabTrack } from './tab-track';
 import { useInvoiceText } from './invoice-form';
 import { DraftNotice } from './stock-form-fields';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
 import { ProductSalesReport } from './product-sales-report';
-import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS } from '../lib/stock-utils';
+import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { EmptyList, ExportButton, PeriodSelect } from './list-tools';
 import { ErrorBox } from './error-box';
 import { PhoneLinks } from './invoice-whatsapp';
@@ -105,10 +107,16 @@ export function DispatchesPanel({
   editingId,
   editingLabel,
   onToast,
+  toLoad = { on: false, items: [] },
+  dispatchTab = 'dispatches',
+  setDispatchTab,
+  onLoad,
+  load = null,
 }) {
   const canEdit = ['admin', 'manager'].includes(userRole);
   const canCreateDispatch = ['admin', 'manager', 'stock_maintainer'].includes(userRole);
   const [salesReportOpen, setSalesReportOpen] = useState(false);
+  const showToLoad = Boolean(setDispatchTab) && (toLoad.on || toLoad.items.length > 0);
 
   const toggleSort = useCallback((key) => {
     setDispatchSort((current) => ({
@@ -182,13 +190,13 @@ export function DispatchesPanel({
         <Sheet open={dispatchSheetOpen} onOpenChange={setDispatchSheetOpen}>
           <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] 2xl:w-[55vw] md:max-w-[1100px]">
             <SheetHeader className="border-b border-border pb-4">
-              <SheetTitle className="text-base">{editingLabel === null ? t('logNewDispatch') : `${t('editDispatch')} ${editingLabel}`}</SheetTitle>
+              <SheetTitle className="text-base">{load ? `${t('toLoadTitle')} · ${load.tally?.number ?? editingLabel ?? ''}` : editingLabel === null ? t('logNewDispatch') : `${t('editDispatch')} ${editingLabel}`}</SheetTitle>
               <SheetDescription className="text-xs">{dispatchNotice?.type === 'loading' ? dispatchNotice.message : t('logNewDispatchDesc')}</SheetDescription>
             </SheetHeader>
-            {onPickInvoice ? (
+            {onPickInvoice && !load ? (
               <InvoicePicker invoices={toDispatch} value={salesInvoiceId} onPick={onPickInvoice} onClear={onNewDispatch} disabled={dispatchSubmitting} />
             ) : null}
-            <DraftNotice draft={dispatchDraft} />
+            {load ? null : <DraftNotice draft={dispatchDraft} />}
             <DispatchFormContent
               form={dispatchForm}
               itemsFieldArray={dispatchItemsFieldArray}
@@ -206,10 +214,26 @@ export function DispatchesPanel({
               language={language}
               userRole={userRole}
               editingId={editingId}
+              load={load}
+              onOpenToLoad={onLoad}
             />
           </SheetContent>
         </Sheet>
       </div>
+      {showToLoad ? (
+        <div className="pb-3">
+          <TabTrack role="tablist">
+            {[['toLoad', `${t('toLoadTitle')} (${toLoad.items.length})`], ['dispatches', t('dispatches')]].map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={dispatchTab === key} onClick={() => setDispatchTab(key)} className={tabButtonClass(dispatchTab === key)}>
+                {label}
+              </button>
+            ))}
+          </TabTrack>
+        </div>
+      ) : null}
+      {showToLoad && dispatchTab === 'toLoad' ? (
+        <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => openShipmentPreview('dispatch', row)} tc={tc} t={t} canApprove={canEdit} />
+      ) : (
       <section id="dispatches" className={PANEL_SECTION_CLASS}>
         <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card px-4 py-2">
           <div className="relative group min-w-0 flex-1">
@@ -481,6 +505,7 @@ export function DispatchesPanel({
           />
         </div>
       </section>
+      )}
 
       <ProductSalesReport open={salesReportOpen} onOpenChange={setSalesReportOpen} />
     </div>

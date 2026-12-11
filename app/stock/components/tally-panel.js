@@ -11,6 +11,7 @@ import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
 import { TallyProducts } from './tally-products';
 import { TallyCustomers } from './tally-customers';
+import { ChangedAfterLoading, ToLoadCard } from './tally-to-load';
 import { BatchDialog, Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass, useBatchRun } from './tally-batch';
 import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
@@ -330,9 +331,12 @@ export function TallyPanel() {
           </dl>
         </Card>
       ) : null}
+      {current === 'connection' ? <ToLoadCard ask={ask} /> : null}
 
       {current === 'review' ? (
         <>
+          {/* ponytail: its count is not in the tab badge; fetched here only when the tab opens. */}
+          <ChangedAfterLoading ask={ask} />
           {!toReview ? (
             <div className={CLASSES.card}>
               <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><ListChecks className="h-4 w-4 text-emerald-600" /> Nothing to review. Everything Tally sent checks out.</p>
