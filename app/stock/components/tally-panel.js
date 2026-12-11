@@ -9,7 +9,7 @@ import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from './tab-track';
 import { TallyNames } from './tally-names';
-import { TallyGodowns } from './tally-godowns';
+import { HeldSales, TallyGodowns } from './tally-godowns';
 import { TallyProducts } from './tally-products';
 import { TallyCustomerExtras, TallyCustomers } from './tally-customers';
 import { ChangedAfterLoading, CountLaterCard, ToLoadCard } from './tally-to-load';
@@ -339,6 +339,7 @@ export function TallyPanel() {
         <>
           {/* ponytail: its count is not in the tab badge; fetched here only when the tab opens. */}
           <ChangedAfterLoading ask={ask} />
+          <HeldSales run={run} />
           <CountLaterCard ask={ask} />
           {!toReview ? (
             <div className={CLASSES.card}>
@@ -471,7 +472,7 @@ export function TallyPanel() {
         </>
       ) : null}
 
-      {current === 'godowns' ? <TallyGodowns ask={ask} /> : null}
+      {current === 'godowns' ? <TallyGodowns ask={ask} run={run} /> : null}
 
       {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 

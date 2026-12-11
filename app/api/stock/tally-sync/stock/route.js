@@ -4,6 +4,9 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
 import { godownsView, makeOpeningSheet } from '@/lib/tally-stock-read';
+import { heldSales, syncTallyDraft } from '@/lib/tally-drafts';
+import { describeQty } from '@/lib/location-stock.mjs';
+import { istToday } from '@/lib/attendance.mjs';
 
 // Settings → Tally → Count later: ask the Tally PC for a stock read, and the
 // list of Tally's negative balances to count (lib/tally-stock-read.js).
@@ -12,7 +15,9 @@ const json = (body, status = 200) => NextResponse.json(body, { status });
 export const GET = stockRoute(async function GET(request) {
   const gate = await tallyAdminGuard(request);
   if (gate.error) return gate.error;
-  if (new URL(request.url).searchParams.get('view') === 'godowns') return json(await godownsView());
+  const view = new URL(request.url).searchParams.get('view');
+  if (view === 'godowns') return json(await godownsView());
+  if (view === 'held') return json({ rows: await heldView() });
   const [reads, rows] = await Promise.all([
     sql(`SELECT r.id, r.status, r.requested_at, r.started_at, r.finished_at, r.items_read, cardinality(r.skipped) AS skipped, r.note,
                 r.alt_vch_before IS DISTINCT FROM r.alt_vch_after AS changed_during, u.name AS requested_by
@@ -77,7 +82,87 @@ async function opening(body, user, request) {
   }
 }
 
-const ACTIONS = { request_read: requestRead, cancel_read: cancelRead, dismiss, opening };
+const PIECES = /^(pcs?|pieces?|nos?)$/i;
+
+/** Sales held at godowns that follow Tally, with what each line needs and what the godown has. */
+async function heldView() {
+  return (await heldSales()).map(({ lines, ...sale }) => ({
+    ...sale,
+    lines: lines.map(({ itemId, name, qty, unit, item }) => {
+      const box = item.unit_of_measure === 'box' && Number(item.pieces_per_box) > 1 ? Number(item.pieces_per_box) : 1;
+      // In the smallest unit: pieces, bags or sqft.
+      const need = item.unit_of_measure === 'sqft' || item.unit_of_measure === 'bag' || PIECES.test(String(unit || '').trim()) ? qty : qty * box;
+      const have = item.unit_of_measure === 'sqft' ? Number(item.sqft || 0) : Number(item.whole_qty || 0) * box + Number(item.piece_remainder || 0);
+      return { itemId, name, need: `${qty} ${unit}`, have: describeQty(item, have, { pieces: box > 1 }), short: have < need };
+    }),
+  }));
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Sales at a godown since a day that would leave its stock (not issued yet). */
+async function salesSince(locationId, from) {
+  return (await sql(
+    `SELECT DISTINCT v.id, v.voucher_date FROM tally_vouchers v
+       JOIN tally_voucher_lines l ON l.voucher_id = v.id AND l.direction = ''
+       JOIN tally_links gk ON gk.kind = 'godown' AND gk.tally_name = l.godown AND gk.meta->>'role' = 'stock' AND gk.target_id = $1
+      WHERE v.kind = 'sale' AND v.voucher_date >= $2::date AND v.state IN ('ok', 'accepted') AND NOT v.is_cancelled
+        AND v.deleted_in_tally_at IS NULL AND v.lines_loaded
+        AND NOT EXISTS (SELECT 1 FROM stock_outbound_shipments o WHERE o.tally_voucher_id = v.id AND o.source_location_id = $1
+                          AND o.created_by = 'tally-issue' AND o.status <> 'cancelled')
+      ORDER BY v.voucher_date, v.id`,
+    [locationId, from]
+  )).map((r) => Number(r.id));
+}
+
+/**
+ * { locationId, from, preview }: from that day, the godown's Tally sales leave
+ * its stock on sync. preview → what would move; else sets the day and returns
+ * the sales to issue now (the screen sends them in batches: retry).
+ */
+async function follow(body, user, request) {
+  const from = String(body.from || '');
+  if (!DAY.test(from) || from > istToday()) return json({ error: 'Pick today or an earlier day.' }, 400);
+  const [loc] = await sql(
+    `SELECT l.id, l.name, l.loads_in_app, l.tally_start_date::text AS start,
+            EXISTS (SELECT 1 FROM tally_links t WHERE t.kind = 'godown' AND t.meta->>'role' = 'stock' AND t.target_id = l.id) AS linked,
+            (SELECT count(*) FROM stock_location_stock s WHERE s.location_id = l.id AND (s.whole_qty > 0 OR s.piece_remainder > 0 OR s.sqft > 0 OR s.broken_qty > 0))::int AS stocked
+       FROM stock_locations l WHERE l.id = $1 FOR UPDATE`,
+    [Number(body.locationId)]
+  );
+  if (!loc?.linked) return json({ error: 'That godown is not linked to a Tally stock godown.' }, 400);
+  if (loc.loads_in_app) return json({ error: `Trucks load at ${loc.name} in the app: its Tally sales become To load items.` }, 409);
+  const ids = await salesSince(loc.id, from);
+  if (body.preview) return json({ sales: ids.length, stocked: loc.stocked });
+  await sql('UPDATE stock_locations SET tally_start_date = $2, updated_at = NOW() WHERE id = $1', [loc.id, from]);
+  await logAudit({ action: 'tally_follow', entityType: 'stock_locations', entityId: loc.id, userId: user.id, userEmail: user.email,
+    changes: { from, before: loc.start, sales: ids.length }, details: `${loc.name} follows Tally from ${from}: ${ids.length} sales to take out`, request });
+  return json({ ok: true, ids });
+}
+
+async function unfollow(body, user, request) {
+  const [loc] = await sql(`UPDATE stock_locations SET tally_start_date = NULL, updated_at = NOW() WHERE id = $1 AND tally_start_date IS NOT NULL RETURNING id, name`, [Number(body.locationId)]);
+  if (!loc) return json({ error: 'That godown does not follow Tally.' }, 409);
+  await logAudit({ action: 'tally_unfollow', entityType: 'stock_locations', entityId: loc.id, userId: user.id, userEmail: user.email,
+    details: `${loc.name} stops following Tally: its sales are stored only from now`, request });
+  return json({ ok: true });
+}
+
+/** { voucherIds } (≤ 25): plan and issue these sales again. → how many parts left their godown, and how many are still short. */
+async function retry(body) {
+  const ids = Array.isArray(body.voucherIds) ? [...new Set(body.voucherIds.map(Number).filter((n) => n > 0))] : [];
+  if (!ids.length || ids.length > 25) return json({ error: 'Send 1 to 25 sales at a time.' }, 400);
+  let issued = 0, short = 0;
+  for (const id of ids) {
+    for (const part of (await syncTallyDraft(id)).issued ?? []) {
+      if (part.result === 'issued') issued += 1;
+      if (part.result === 'short') short += 1;
+    }
+  }
+  return json({ ok: true, issued, short });
+}
+
+const ACTIONS = { request_read: requestRead, cancel_read: cancelRead, dismiss, opening, follow, unfollow, retry };
 
 export const PATCH = stockRoute(async function PATCH(request) {
   const gate = await tallyAdminGuard(request);

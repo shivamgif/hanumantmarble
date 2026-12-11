@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/app/stock/components/stock-toast';
-import { CLASSES, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { Chip, HEAD_CLASS, LIST_CLASS, rowClass } from './tally-batch';
 
 /**
@@ -13,8 +13,9 @@ import { Chip, HEAD_CLASS, LIST_CLASS, rowClass } from './tally-batch';
 
 const API = '/api/stock/tally-sync/stock';
 const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
-const COLS = 'grid-cols-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_minmax(0,1.3fr)_auto]';
+const COLS = 'grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_6rem_minmax(0,1.1fr)_minmax(0,1.3fr)]';
 const n = (v) => Number(v || 0).toLocaleString('en-IN');
+const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
 async function call(url, options) {
@@ -30,8 +31,9 @@ function mode(g) {
   return <Chip>Stored only</Chip>;
 }
 
-export function TallyGodowns({ ask }) {
+export function TallyGodowns({ ask, run }) {
   const [data, setData] = useState(null);
+  const [from, setFrom] = useState({}); // location id → the day typed
   const load = useCallback(() => { call(`${API}?view=godowns`).then(setData).catch((err) => toast.error(err.message)); }, []);
   useEffect(load, [load]);
   if (!data) return null;
@@ -44,6 +46,36 @@ export function TallyGodowns({ ask }) {
     () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'opening', locationId: g.id }) })
       .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: check it under Stock → Count sheets.`); load(); })
       .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' });
+
+  // Follow Tally from a day: preview, confirm, then the sales since go out in batches.
+  const followFrom = async (g) => {
+    const day0 = from[g.id] || '';
+    if (!day0) { toast.error('Pick the day to follow Tally from.'); return; }
+    let preview;
+    try { preview = await call(API, { method: 'PATCH', body: JSON.stringify({ action: 'follow', locationId: g.id, from: day0, preview: true }) }); }
+    catch (err) { toast.error(err.message); return; }
+    ask(`${g.name} follows Tally from ${day(day0)}?`,
+      `From then on, each Tally sale at ${g.name} leaves its stock here as soon as it syncs, with no loading step. `
+        + `${n(preview.sales)} sale${preview.sales === 1 ? '' : 's'} since ${day(day0)} leave${preview.sales === 1 ? 's' : ''} now. `
+        + 'A sale bigger than the app\'s stock there moves nothing and waits under To review → Not enough stock. '
+        + `${preview.stocked ? '' : `${g.name} holds no stock in the app yet, so every sale would wait: make its opening first. `}Logged.`,
+      () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'follow', locationId: g.id, from: day0 }) })
+        .then((json) => {
+          if (!json.ids.length) { toast.success(`${g.name} follows Tally.`); load(); return; }
+          run({
+            title: `Taking ${g.name}'s sales out`,
+            finish: (count) => `${n(count)} sales checked. Any short of stock are under To review.`,
+            after: load,
+            steps: [{ label: 'Sales', rows: json.ids, size: 20, url: API, body: (ids) => ({ action: 'retry', voucherIds: ids }) }],
+          });
+        })
+        .catch((err) => toast.error(err.message)), { confirmText: 'Follow Tally' });
+  };
+  const unfollow = (g) => ask(`Stop ${g.name} following Tally?`,
+    `Its stock stays as it is. New Tally sales at ${g.name} are stored only and move nothing until it follows Tally again. Logged.`,
+    () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'unfollow', locationId: g.id }) })
+      .then(() => { toast.success(`${g.name} no longer follows Tally.`); load(); })
+      .catch((err) => toast.error(err.message)), { confirmText: 'Stop following' });
 
   return (
     <div className={CLASSES.card}>
@@ -65,20 +97,79 @@ export function TallyGodowns({ ask }) {
                 <span className="font-medium text-sm">{g.name}</span>
                 <span className={`block ${SUBTLE}`}>Tally: {g.tallyNames.map((t) => t.replace(/\s+/g, ' ')).join(', ')}</span>
               </span>
-              <span>{mode(g)}</span>
-              <span className="tabular-nums"><span className="md:hidden">In the app: </span>{g.appItems ? `${n(g.appItems)} products` : 'empty'}</span>
+              <span className="min-w-0 [&>span]:whitespace-normal">{mode(g)}</span>
+              <span className="tabular-nums"><span className="md:hidden">In the app: </span>{g.appItems ? `${n(g.appItems)} product${g.appItems === 1 ? '' : 's'}` : 'empty'}</span>
               <span className="min-w-0">
                 {g.tally
                   ? <>{n(g.tally.items)} products with stock{g.tally.negatives ? ` · ${n(g.tally.negatives)} below zero` : ''}{g.tally.unlinked ? ` · ${n(g.tally.unlinked)} not linked` : ''}{g.tally.odd ? ` · ${n(g.tally.odd)} in a unit the product can't hold` : ''}</>
                   : '—'}
                 {g.openingSheet ? <span className="block text-slate-600 dark:text-slate-300">Opening: count sheet {g.openingSheet.sheet_number} ({g.openingSheet.status})</span> : null}
               </span>
-              <span>{can ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => opening(g)}>Opening from Tally…</button> : null}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                {can ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => opening(g)}>Opening from Tally…</button> : null}
+                {!g.loadsInApp && !g.startDate && !can ? (
+                  <>
+                    <input type="date" aria-label={`Follow Tally from, ${g.name}`} className={`${FORM_INPUT_CLASS} w-36`} max={today()}
+                      value={from[g.id] || ''} onChange={(e) => setFrom((f) => ({ ...f, [g.id]: e.target.value }))} />
+                    <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={!from[g.id]} onClick={() => followFrom(g)}>Follow Tally from…</button>
+                  </>
+                ) : null}
+                {g.startDate ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => unfollow(g)}>Stop following</button> : null}
+              </span>
             </div>
           );
         })}
         {!data.godowns.length ? <p className={`px-4 py-6 ${SUBTLE}`}>No godown is linked to a Tally stock godown yet (Names tab).</p> : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Settings → Tally → To review: sales at godowns that follow Tally that
+ * didn't leave stock yet: short of app stock (nothing moved), or waiting for a
+ * product link. Each push tries 20 again; Try again does it now.
+ */
+export function HeldSales({ run }) {
+  const [rows, setRows] = useState(null);
+  const load = useCallback(() => { call(`${API}?view=held`).then((json) => setRows(json.rows)).catch((err) => toast.error(err.message)); }, []);
+  useEffect(load, [load]);
+  if (!rows?.length) return null;
+  const short = rows.filter((r) => r.action === 'issue');
+  const waiting = rows.length - short.length;
+  const retry = (ids) => run({
+    title: 'Trying again',
+    finish: (count) => `${n(count)} sales tried.`,
+    after: load,
+    steps: [{ label: 'Sales', rows: ids, size: 20, url: API, body: (b) => ({ action: 'retry', voucherIds: b }) }],
+  });
+  return (
+    <div className={CLASSES.card}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className={CLASSES.title}>Not enough stock in the app <span className="font-normal text-slate-500">{short.length}</span></h2>
+        {short.length ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => retry([...new Set(short.map((r) => r.voucherId))])}>Try all again</button> : null}
+      </div>
+      <p className={`mt-1 ${SUBTLE}`}>
+        Tally sales at godowns that follow Tally, bigger than the app&apos;s stock there: nothing moved. Count the item there, or move it in from
+        another godown (Stock → the item → Count or Move), then try again. Each sync also tries again.
+        {waiting ? ` ${n(waiting)} more wait for a product link (Products tab).` : ''}
+      </p>
+      {short.length ? (
+        <div className={`mt-3 max-h-[32rem] overflow-y-auto ${LIST_CLASS}`}>
+          <div className={`${HEAD_CLASS} md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]`}><span>Tally invoice</span><span>Needs · in the app</span><span /></div>
+          {short.map((r) => (
+            <div key={`${r.voucherId}-${r.locationId}`} className={`${rowClass(false)} grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] text-xs`}>
+              <span><span className="font-medium text-sm">{r.number}</span> · {day(r.date)}<span className={`block ${SUBTLE}`}>{r.location}</span></span>
+              <span className="space-y-0.5">
+                {r.lines.map((l, i) => (
+                  <span key={i} className={`block ${l.short ? 'text-rose-700 dark:text-rose-400' : ''}`}>{l.name}: {l.need} · {l.have} there</span>
+                ))}
+              </span>
+              <span><button type="button" className={PILL_BUTTON_CLASS} onClick={() => retry([r.voucherId])}>Try again</button></span>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
