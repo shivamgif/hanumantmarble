@@ -452,7 +452,8 @@ async function loadCustomers(schemaCaps, startDate, endDate, filter) {
     total += row.revenue;
     const pos = r.pincode && PIN_POSITIONS[r.pincode];
     if (pos) {
-      const branchShare = row.revenue > 0 ? Number(r.branch_revenue) / row.revenue : null;
+      // Net of returns, so a return through another branch can push this past 1.
+      const branchShare = row.revenue > 0 && r.branch_revenue != null ? Math.min(1, Number(r.branch_revenue) / row.revenue) : null;
       pins.push({ pincode: r.pincode, area: r.area, lat: pos[0], lng: pos[1], branch: r.branch, branchShare, ...row });
     } else {
       const bucket = unplaced[r.pincode ? 'outside' : 'none'];
