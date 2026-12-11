@@ -9,6 +9,7 @@ import {
   lastTallySaleCte,
   marginColumns,
   quietCustomersSql,
+  salesFilterFromParams,
   salesLinesCte,
   salesMarginAggregates,
   shippedFilter,
@@ -67,7 +68,7 @@ export const GET = stockRoute(async function GET(request) {
     // Same expressions the dashboard uses, so a CSV and the screen it was
     // exported from can never disagree.
     const availableQty = availableQtyExpr(schemaCaps, 'i');
-    const sales = salesLinesCte(schemaCaps);
+    const sales = salesLinesCte(schemaCaps, { filter: salesFilterFromParams(searchParams) });
 
     if (type === 'leaderboard') {
       const rows = await sql(
@@ -195,7 +196,7 @@ export const GET = stockRoute(async function GET(request) {
 
     if (type === 'reorder') {
       const rows = await sql(
-        `WITH ${sales}, velocity AS (
+        `WITH ${salesLinesCte(schemaCaps)}, velocity AS (
            SELECT sl.item_id, SUM(sl.cost_units)::numeric AS sold_in_range
            FROM sales_lines sl
            WHERE sl.app_stock AND sl.item_id IS NOT NULL

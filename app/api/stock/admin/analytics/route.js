@@ -13,6 +13,7 @@ import {
   QUIET_DAYS,
   quietCustomersSql,
   salesDocsCte,
+  salesFilterFromParams,
   salesLinesCte,
   salesMarginAggregates,
   salesStillLoadingSql,
@@ -388,8 +389,8 @@ async function loadDrill(schemaCaps, searchParams, startDate, endDate) {
 // lines as every other chart; first and last purchase look at all history.
 const QUIET_LIMIT = 100;
 
-async function loadCustomers(schemaCaps, startDate, endDate) {
-  const sales = salesLinesCte(schemaCaps);
+async function loadCustomers(schemaCaps, startDate, endDate, filter) {
+  const sales = salesLinesCte(schemaCaps, { filter });
   const params = [startDate, endDate];
   const counts = `COALESCE(SUM(revenue), 0)::numeric(14,2) AS revenue,
            COUNT(DISTINCT customer_key) FILTER (WHERE customer <> '—')::int AS customers,
@@ -489,7 +490,9 @@ export const GET = stockRoute(async function GET(request) {
     // ?section=customers the analytics Customers tab and ?section=drill its side sheet. Each caller gets only its own queries.
     const section = ['review', 'drill', 'customers'].includes(searchParams.get('section')) ? searchParams.get('section') : 'analytics';
     // Tenant first: the Map is per server instance, shared by every company.
-    const cacheKey = `${requestTenant(request).tenant?.id}:${section}:${startDate}:${endDate}${section === 'drill' ? `:${searchParams.toString()}` : ''}`;
+    // The filter bar (branch / division / salesperson) narrows every sales figure.
+    const filter = salesFilterFromParams(searchParams);
+    const cacheKey = `${requestTenant(request).tenant?.id}:${section}:${startDate}:${endDate}:${section === 'drill' ? searchParams.toString() : JSON.stringify(filter)}`;
     if (!fresh) {
       const cached = cacheGet(cacheKey);
       if (cached) {
@@ -501,7 +504,7 @@ export const GET = stockRoute(async function GET(request) {
 
     const availableQty = availableQtyExpr(schemaCaps, 'i');
     // Every sale in the range ($1..$2): Tally's, and app dispatches Tally does not hold yet.
-    const sales = salesLinesCte(schemaCaps);
+    const sales = salesLinesCte(schemaCaps, { filter });
 
     if (section === 'review') {
       const payload = await loadReview(schemaCaps, startDate, endDate);
@@ -510,7 +513,7 @@ export const GET = stockRoute(async function GET(request) {
     }
 
     if (section === 'customers') {
-      const payload = await loadCustomers(schemaCaps, startDate, endDate);
+      const payload = await loadCustomers(schemaCaps, startDate, endDate, filter);
       cacheSet(cacheKey, payload);
       return NextResponse.json({ ...payload, _cache: 'miss' });
     }
@@ -547,6 +550,7 @@ export const GET = stockRoute(async function GET(request) {
       priceDispersionRows,
       periodTotalRows,
       stillLoadingRows,
+      [mixRow],
     ] = await Promise.all([
       // Sales per bucket (every Tally sale, and app dispatches Tally does not
       // hold yet): invoices billed, returns (credit notes) and net value.
@@ -639,7 +643,7 @@ export const GET = stockRoute(async function GET(request) {
       // consistency_score is the share of the range's buckets (days or months,
       // $4 of them) with any sales.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}, ${sales}, ${salesLinesCte(schemaCaps, { from: '$3', to: '($1::date - 1)', name: 'prev_lines' })}, monthly AS (
+        `WITH ${unitCostCte(schemaCaps)}, ${sales}, ${salesLinesCte(schemaCaps, { from: '$3', to: '($1::date - 1)', name: 'prev_lines', filter })}, monthly AS (
            SELECT
              date_trunc('${unit}', sl.day)::date AS bucket,
              sl.seller AS salesperson,
@@ -762,9 +766,10 @@ export const GET = stockRoute(async function GET(request) {
       // Reorder Now: items at or below reorder level that sold in the range.
       // days_cover is stock on hand over the range's average daily sales.
       sql(
-        `WITH ${sales}, velocity AS (
+        `WITH ${salesLinesCte(schemaCaps)}, velocity AS (
            -- Only sales out of godowns the app holds stock for: a branch's
-           -- sales would make the app's own stock look short.
+           -- sales would make the app's own stock look short. Not narrowed by
+           -- the filter bar: reordering is about the whole yard's stock.
            SELECT sl.item_id, SUM(sl.cost_units)::numeric AS sold_in_range
            FROM sales_lines sl
            WHERE sl.app_stock AND sl.item_id IS NOT NULL
@@ -1041,7 +1046,7 @@ export const GET = stockRoute(async function GET(request) {
       // The headline: the range against the same number of days just before
       // it, with profit costed the same way as the monthly profit chart.
       sql(
-        `WITH ${unitCostCte(schemaCaps)}, ${salesLinesCte(schemaCaps, { from: '$3', to: '$2' })}
+        `WITH ${unitCostCte(schemaCaps)}, ${salesLinesCte(schemaCaps, { from: '$3', to: '$2', filter })}
          SELECT
            (sl.day >= $1::date) AS is_current,
            COALESCE(SUM(sl.revenue), 0)::numeric(14,2) AS revenue,
@@ -1054,6 +1059,65 @@ export const GET = stockRoute(async function GET(request) {
         [startDate, endDate, prevFrom]
       ),
       sql(salesStillLoadingSql(), [startDate, endDate]),
+      // Branches, the sales calendar, product mix and returns: one statement,
+      // so the range's sales lines are built once for all of them.
+      sql(
+        `WITH ${sales},
+         branch_buckets AS (
+           SELECT date_trunc('${unit}', day)::date::text AS bucket, branch,
+                  COALESCE(SUM(revenue) FILTER (WHERE NOT is_return), 0)::numeric(14,2) AS sales,
+                  COALESCE(-SUM(revenue) FILTER (WHERE is_return), 0)::numeric(14,2) AS returns,
+                  COUNT(DISTINCT src || doc_id) FILTER (WHERE NOT is_return)::int AS invoices
+             FROM sales_lines GROUP BY 1, 2
+         ),
+         days AS (
+           SELECT day::text, COALESCE(SUM(revenue), 0)::numeric(14,2) AS revenue,
+                  COUNT(DISTINCT src || doc_id) FILTER (WHERE NOT is_return)::int AS invoices
+             FROM sales_lines GROUP BY day
+         ),
+         -- Collected at the counter (no vehicle, or SELF) vs sent out. App
+         -- dispatches are deliveries.
+         pickup AS (
+           SELECT date_trunc('month', day)::date::text AS month,
+                  COALESCE(SUM(revenue) FILTER (WHERE self_pickup), 0)::numeric(14,2) AS self,
+                  COALESCE(SUM(revenue) FILTER (WHERE NOT self_pickup), 0)::numeric(14,2) AS delivered
+             FROM sales_lines WHERE NOT is_return GROUP BY 1
+         ),
+         mix AS (
+           SELECT division, COALESCE(brand, '—') AS brand, SUM(revenue)::numeric(14,2) AS revenue
+             FROM sales_lines GROUP BY 1, 2 HAVING SUM(revenue) > 0
+         ),
+         sizes AS (
+           SELECT size_label AS size, SUM(revenue)::numeric(14,2) AS revenue, COUNT(DISTINCT item_key)::int AS items
+             FROM sales_lines WHERE size_label IS NOT NULL
+            GROUP BY 1 HAVING SUM(revenue) > 0 ORDER BY 2 DESC LIMIT 12
+         ),
+         -- Credit notes over sales, per brand: what comes back.
+         brand_returns AS (
+           SELECT brand,
+                  COALESCE(SUM(revenue) FILTER (WHERE NOT is_return), 0)::numeric(14,2) AS sales,
+                  COALESCE(-SUM(revenue) FILTER (WHERE is_return), 0)::numeric(14,2) AS returns
+             FROM sales_lines WHERE brand IS NOT NULL
+            GROUP BY 1 HAVING SUM(revenue) FILTER (WHERE NOT is_return) > 0
+            ORDER BY 2 DESC LIMIT 12
+         ),
+         -- The filter bar's choices: everything in the range, before any filter.
+         options AS (
+           SELECT ARRAY_AGG(DISTINCT branch ORDER BY branch) AS branches,
+                  ARRAY_AGG(DISTINCT division ORDER BY division) AS divisions,
+                  ARRAY_AGG(DISTINCT seller ORDER BY seller) AS salespeople
+             FROM ${Object.keys(filter).length ? 'sales_lines_all' : 'sales_lines'}
+         )
+         SELECT
+           (SELECT COALESCE(json_agg(b ORDER BY b.bucket, b.branch), '[]') FROM branch_buckets b) AS branch_buckets,
+           (SELECT COALESCE(json_agg(d ORDER BY d.day), '[]') FROM days d) AS days,
+           (SELECT COALESCE(json_agg(p ORDER BY p.month), '[]') FROM pickup p) AS pickup,
+           (SELECT COALESCE(json_agg(m ORDER BY m.revenue DESC), '[]') FROM mix m) AS mix,
+           (SELECT COALESCE(json_agg(z), '[]') FROM sizes z) AS sizes,
+           (SELECT COALESCE(json_agg(r), '[]') FROM brand_returns r) AS brand_returns,
+           (SELECT row_to_json(o) FROM options o) AS options`,
+        [startDate, endDate]
+      ),
     ]);
 
     const approvalOpsRow = approvalOps[0] || {};
@@ -1078,6 +1142,12 @@ export const GET = stockRoute(async function GET(request) {
       periodTotals: { current: period(true), previous: period(false) },
       // Tally invoices in the range whose lines have not loaded yet: not in any figure.
       stillLoading: Number(stillLoadingRows[0]?.vouchers || 0),
+      branchBuckets: mixRow.branch_buckets,
+      salesDays: mixRow.days,
+      pickup: mixRow.pickup,
+      productMix: { tree: mixRow.mix, sizes: mixRow.sizes, brandReturns: mixRow.brand_returns },
+      filter,
+      filterOptions: mixRow.options || { branches: [], divisions: [], salespeople: [] },
       dispatchPerformance: {
         trend: dispatchTrend,
       },
