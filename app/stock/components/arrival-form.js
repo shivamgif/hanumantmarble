@@ -687,7 +687,7 @@ export function FlatRateArrivalFormContent({
   return (
     <Form {...form}>
       <form className="mt-6" onSubmit={form.handleSubmit(onSubmit, onInvalid)}>
-        {Object.entries(suggestions || {}).map(([key, values]) => (
+        {Object.entries(suggestions || {}).filter(([, values]) => Array.isArray(values)).map(([key, values]) => (
           <datalist key={key} id={`sg-${key}`}>
             {[...new Set(values || [])].map((v, idx) => <option key={`${key}-${idx}`} value={v} />)}
           </datalist>
@@ -815,7 +815,8 @@ export function ArrivalFormContent({
   return (
     <Form {...form}>
       <form className="mt-6" onSubmit={form.handleSubmit(onSubmit, onInvalid)}>
-        {Object.entries(suggestions).map(([key, values]) => (
+        {/* Name lists only: suggestions also holds godowns, salespeople and myGodownId (a number). */}
+        {Object.entries(suggestions || {}).filter(([, values]) => Array.isArray(values)).map(([key, values]) => (
           <datalist key={key} id={`sg-${key}`}>
             {[...new Set(values || [])].map((v, idx) => <option key={`${key}-${idx}`} value={v} />)}
           </datalist>
