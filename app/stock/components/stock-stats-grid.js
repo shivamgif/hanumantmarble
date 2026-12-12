@@ -3,12 +3,12 @@ export function StockStatsGrid({ divisions, pending }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2">
       <dl className="flex flex-wrap gap-x-6 gap-y-2">
-        {divisions.map(({ label, value, isBag, isSqft }) => (
+        {divisions.map(({ label, value, unit }) => (
           <div key={label}>
             <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
             <dd className="text-lg font-semibold leading-tight tabular-nums text-slate-900 dark:text-slate-50">
               {value.toLocaleString('en-IN')}
-              {isBag || isSqft ? <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{isBag ? 'bags' : 'sqft'}</span> : null}
+              <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{unit}</span>
             </dd>
           </div>
         ))}
