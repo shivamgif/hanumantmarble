@@ -2,8 +2,8 @@ import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
-import { openEntryMinutes } from '@/lib/attendance.mjs';
-import { IST_NOW, KIOSK_COOKIE, closeStaleEntry, isoDate, loadSettings, logTimeline, parseKioskToken, serializeEntry, withKioskTenant } from '@/lib/attendance-db';
+import { normalizeCardUid, openEntryMinutes } from '@/lib/attendance.mjs';
+import { IST_NOW, closeStaleEntry, isoDate, kioskRoute, loadSettings, logTimeline, resolveDevice, serializeEntry } from '@/lib/attendance-db';
 
 /**
  * Shared-tablet punching. This is the ONE route in the stock app that runs
@@ -50,37 +50,6 @@ function recordFailure(key) {
     entry.count += 1;
     entry.until = Date.now() + LOCKOUT_MS;
   }
-}
-
-/** Resolve the paired device from the cookie, or null. */
-async function resolveDevice(request) {
-  const token = parseKioskToken(request.cookies.get(KIOSK_COOKIE)?.value);
-  if (!token) return null;
-  const { deviceId, secret } = token;
-
-  const rows = await sql(
-    `SELECT d.id, d.label, d.token_hash, d.location_id, l.name AS location_name
-       FROM stock_kiosk_devices d
-       LEFT JOIN stock_locations l ON l.id = d.location_id
-      WHERE d.id = $1 AND d.is_active`,
-    [deviceId]
-  );
-  const device = rows[0];
-  if (!device) return null;
-
-  const ok = await bcrypt.compare(secret, device.token_hash);
-  if (!ok) return null;
-
-  delete device.token_hash;
-  return device;
-}
-
-/** Scope the request to the tenant that owns the paired device. */
-function kioskRoute(handler) {
-  return (request) => withKioskTenant(
-    parseKioskToken(request.cookies.get(KIOSK_COOKIE)?.value)?.deviceId,
-    () => handler(request)
-  );
 }
 
 /** Who can punch at this kiosk. Names and ids only — nothing else. */
@@ -142,37 +111,70 @@ export const POST = kioskRoute(async function POST(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    const userId = Number(body?.userId);
-    const pin = String(body?.pin || '');
+    let user;
 
-    if (!Number.isInteger(userId) || userId <= 0 || !pin) {
-      return NextResponse.json({ error: 'Select your name and enter your PIN' }, { status: 400 });
-    }
-
-    const lockKey = `${device.id}:${userId}`;
-    if (isLockedOut(lockKey)) {
-      return NextResponse.json(
-        { error: 'Too many attempts. Try again in a few minutes or ask a manager.' },
-        { status: 429 }
+    if (body?.fingerSlot !== undefined) {
+      // The attendance device: the sensor matched a finger to a slot, then a
+      // card was tapped. The finger names the person; the card must be theirs.
+      const fingerSlot = Number(body.fingerSlot);
+      const cardUid = normalizeCardUid(body.cardUid);
+      if (!Number.isInteger(fingerSlot) || fingerSlot <= 0 || !cardUid) {
+        return NextResponse.json({ error: 'Place finger, then tap card' }, { status: 400 });
+      }
+      const lockKey = `${device.id}:slot${fingerSlot}`;
+      if (isLockedOut(lockKey)) {
+        return NextResponse.json({ error: 'Too many tries. Ask a manager.' }, { status: 429 });
+      }
+      const rows = await sql(
+        `SELECT id, name, attendance_card_uid
+           FROM stock_app_users
+          WHERE attendance_finger_slot = $1 AND status = 'active' AND tracks_attendance`,
+        [fingerSlot]
       );
-    }
+      user = rows[0];
+      if (!user) return NextResponse.json({ error: 'Finger not linked' }, { status: 404 });
+      if (!user.attendance_card_uid) {
+        return NextResponse.json({ error: 'No card linked. Ask a manager' }, { status: 409 });
+      }
+      if (user.attendance_card_uid !== cardUid) {
+        recordFailure(lockKey);
+        return NextResponse.json({ error: 'Card does not match' }, { status: 401 });
+      }
+      attemptState().delete(lockKey);
+    } else {
+      const pinUserId = Number(body?.userId);
+      const pin = String(body?.pin || '');
 
-    const rows = await sql(
-      `SELECT id, name, attendance_pin_hash
-         FROM stock_app_users
-        WHERE id = $1 AND status = 'active' AND tracks_attendance`,
-      [userId]
-    );
-    const user = rows[0];
+      if (!Number.isInteger(pinUserId) || pinUserId <= 0 || !pin) {
+        return NextResponse.json({ error: 'Select your name and enter your PIN' }, { status: 400 });
+      }
 
-    // One message for "no such employee", "no PIN set" and "wrong PIN", so the
-    // kiosk cannot be used to work out who exists or who has a PIN.
-    const pinOk = user?.attendance_pin_hash ? await bcrypt.compare(pin, user.attendance_pin_hash) : false;
-    if (!pinOk) {
-      recordFailure(lockKey);
-      return NextResponse.json({ error: 'Incorrect PIN' }, { status: 401 });
+      const lockKey = `${device.id}:${pinUserId}`;
+      if (isLockedOut(lockKey)) {
+        return NextResponse.json(
+          { error: 'Too many attempts. Try again in a few minutes or ask a manager.' },
+          { status: 429 }
+        );
+      }
+
+      const rows = await sql(
+        `SELECT id, name, attendance_pin_hash
+           FROM stock_app_users
+          WHERE id = $1 AND status = 'active' AND tracks_attendance`,
+        [pinUserId]
+      );
+      user = rows[0];
+
+      // One message for "no such employee", "no PIN set" and "wrong PIN", so the
+      // kiosk cannot be used to work out who exists or who has a PIN.
+      const pinOk = user?.attendance_pin_hash ? await bcrypt.compare(pin, user.attendance_pin_hash) : false;
+      if (!pinOk) {
+        recordFailure(lockKey);
+        return NextResponse.json({ error: 'Incorrect PIN' }, { status: 401 });
+      }
+      attemptState().delete(lockKey);
     }
-    attemptState().delete(lockKey);
+    const userId = Number(user.id);
 
     // Toggle: whichever state they are in, do the other. A kiosk user should
     // not have to choose "in" or "out" — the system knows.
@@ -189,6 +191,18 @@ export const POST = kioskRoute(async function POST(request) {
       // A shift forgotten open on an earlier day is closed at its shift end, and
       // this tap becomes today's clock-in — someone at the kiosk the next
       // morning is arriving, not leaving a 24-hour shift.
+      // A second scan within a minute is the same person tapping twice, not
+      // leaving: punching straight back out would erase their arrival.
+      const recent = await tx(
+        `SELECT 1 FROM stock_attendance_entries
+          WHERE user_id = $1 AND is_active
+            AND (clock_in_at > ${IST_NOW} - INTERVAL '60 seconds'
+              OR clock_out_at > ${IST_NOW} - INTERVAL '60 seconds')
+          LIMIT 1`,
+        [userId]
+      );
+      if (recent.length) return { action: 'repeat' };
+
       stale = await closeStaleEntry(tx, openRows[0] || null, settings);
       const open = stale ? null : openRows[0] || null;
 
@@ -217,6 +231,10 @@ export const POST = kioskRoute(async function POST(request) {
       );
       return { action: 'in', entry: opened[0] };
     });
+
+    if (result.action === 'repeat') {
+      return NextResponse.json({ error: 'Already punched just now', name: user.name }, { status: 409 });
+    }
 
     if (stale) {
       await logTimeline({

@@ -30,6 +30,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
   const [deviceForm, setDeviceForm] = useState({ label: '', locationId: '' });
   const [locations, setLocations] = useState([]);
   const [pinForm, setPinForm] = useState({ userId: '', pin: '' });
+  const [enrollDeviceId, setEnrollDeviceId] = useState('');
 
   const load = useCallback(() => {
     setError('');
@@ -71,6 +72,29 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
   }
 
   const say = (_scope, message) => toast.success(message);
+
+  const patchEmployee = (emp, body, message) =>
+    post(
+      '/api/stock/attendance/employees',
+      { method: 'PATCH', body: JSON.stringify({ userId: emp.id, ...body }) },
+      () => {
+        say('staff', message);
+        onEmployeesChanged?.();
+      },
+      'staff'
+    );
+
+  // The attendance device enrolls whoever is picked here, once a manager taps
+  // their card at it. With one device paired there is nothing to choose.
+  const enrollDevice = enrollDeviceId || devices[0]?.id || '';
+  const startEnroll = (emp, kind) => {
+    if (!enrollDevice) return toast.error('Pair the attendance device first (Kiosk devices below)');
+    patchEmployee(
+      emp,
+      { enroll: { kind, deviceId: Number(enrollDevice) } },
+      `Tap your manager card on the device within 10 minutes to enroll ${emp.name}`
+    );
+  };
 
   if (!settings) {
     return error ? (
@@ -304,6 +328,23 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
           kiosk, and to report per branch.
         </p>
 
+        <p className="mt-2 text-[11px] font-bold text-slate-500">
+          Attendance device: staff place a finger, then tap their card. To link the first manager card, tap it on the
+          device and type the UID it shows into the manager&apos;s row.
+        </p>
+        {devices.length > 1 ? (
+          <SelectField
+            value={enrollDevice}
+            aria-label="Device to enroll on"
+            onChange={(e) => setEnrollDeviceId(e.target.value)}
+            className={`${FORM_INPUT_CLASS} mt-2 w-auto`}
+          >
+            {devices.map((d) => (
+              <option key={d.id} value={d.id}>Enroll on: {d.label}</option>
+            ))}
+          </SelectField>
+        ) : null}
+
         <div className="mt-4 space-y-2">
           {employees.map((emp) => (
             <div key={emp.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 p-4">
@@ -315,6 +356,12 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
                   ) : null}
                   {emp.hasPin ? (
                     <span className="ml-2 text-xs font-semibold text-emerald-600">pin</span>
+                  ) : null}
+                  {emp.hasFinger ? (
+                    <span className="ml-2 text-xs font-semibold text-emerald-600">finger</span>
+                  ) : null}
+                  {emp.hasCard ? (
+                    <span className="ml-2 text-xs font-semibold text-emerald-600">card</span>
                   ) : null}
                 </p>
                 <p className="text-xs font-medium text-slate-500">{emp.role}</p>
@@ -370,6 +417,38 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
                 />
                 Tracked
               </label>
+
+              {/* Attendance device: finger first, then card. */}
+              <div className="flex w-full flex-wrap items-center gap-2">
+                <input
+                  key={emp.cardUid || 'none'}
+                  defaultValue={emp.cardUid || ''}
+                  aria-label={`Card UID for ${emp.name}`}
+                  placeholder="Card UID (shown on device)"
+                  onBlur={(e) => {
+                    const value = e.target.value.trim();
+                    if (value !== (emp.cardUid || '')) patchEmployee(emp, { cardUid: value }, `${emp.name}'s card updated`);
+                  }}
+                  className={`${FORM_INPUT_CLASS} w-48 font-mono`}
+                />
+                <button type="button" onClick={() => startEnroll(emp, 'both')} className={PILL_BUTTON_CLASS}>
+                  Enroll finger + card
+                </button>
+                {emp.hasFinger ? (
+                  <button type="button" onClick={() => startEnroll(emp, 'card')} className={PILL_BUTTON_CLASS}>
+                    Replace card
+                  </button>
+                ) : null}
+                {emp.hasFinger || emp.hasCard ? (
+                  <button
+                    type="button"
+                    onClick={() => patchEmployee(emp, { unlinkDevice: true }, `${emp.name}'s finger and card unlinked`)}
+                    className="text-xs font-semibold text-slate-500 hover:text-rose-500"
+                  >
+                    Unlink
+                  </button>
+                ) : null}
+              </div>
             </div>
           ))}
           {!employees.length ? <p className="text-xs font-bold text-slate-500">No active employees.</p> : null}
@@ -438,7 +517,8 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
         {newToken ? (
           <div className="mt-4 rounded-lg bg-muted p-4">
             <p className="text-xs font-semibold text-amber-700">
-              Open this on the tablet now — it is shown only once
+              Open this on the tablet now — it is shown only once. For the attendance device, its token is the
+              part after <code>pair=</code>.
             </p>
             <div className="mt-2 flex items-center gap-2">
               <code className="flex-1 overflow-x-auto whitespace-nowrap rounded-lg bg-background px-2 py-2 text-[11px]">
