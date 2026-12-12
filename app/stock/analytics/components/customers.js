@@ -421,6 +421,7 @@ export function QuietCustomersWidget({ data, query }) {
             { key: 'area', label: t('area'), format: (v) => v || '—' },
             { key: 'phone', label: t('phone'), format: (v) => (v ? <a href={`tel:${v}`} className="underline-offset-2 hover:underline">{v}</a> : '—') },
             { key: 'invoices', label: capital(t('dispatchesUnit')) },
+            { key: 'lifetime_value', label: t('lifetimeValue'), format: (v) => formatINR(v) },
             { key: 'first_day', label: t('firstPurchase'), format: shortDate },
             { key: 'last_day', label: t('lastPurchase'), format: shortDate },
           ]}

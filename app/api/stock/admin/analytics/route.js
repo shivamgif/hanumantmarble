@@ -439,7 +439,7 @@ async function loadCustomers(schemaCaps, startDate, endDate, filter) {
               (SELECT MIN(day)::text FROM sales_docs) AS history_from`,
       params
     ),
-    sql(quietCustomersSql(QUIET_LIMIT)),
+    sql(quietCustomersSql(schemaCaps, QUIET_LIMIT)),
   ]);
   const { pins: pinRows, areas, b2b: b2bRows, new_repeat: newRepeat, history_from: historyFrom } = range;
 

@@ -103,12 +103,13 @@ export const GET = stockRoute(async function GET(request) {
     }
 
     if (type === 'quiet') {
-      const rows = await sql(quietCustomersSql(5000));
+      const rows = await sql(quietCustomersSql(schemaCaps, 5000));
       const headers = [
         { label: 'Customer', accessor: 'customer' },
         { label: 'Area', accessor: 'area' },
         { label: 'Phone', accessor: 'phone' },
         { label: 'Invoices', accessor: 'invoices' },
+        { label: 'Lifetime Value (INR, since Apr 2026)', accessor: 'lifetime_value' },
         { label: 'First Purchase', accessor: 'first_day' },
         { label: 'Last Purchase', accessor: 'last_day' },
       ];
