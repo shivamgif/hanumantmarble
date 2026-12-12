@@ -704,7 +704,8 @@ export function HeroCallouts({ stockedOut, approvalsWaiting, oldestPendingHours,
       icon: Hourglass,
       value: approvalsWaiting,
       label: t('approvalsWaiting'),
-      hint: approvalsWaiting > 0 ? `${formatHours(oldestPendingHours)} ${t('oldestPending')}` : null,
+      // The oldest age is a dispatch's: shown only when one waits.
+      hint: approvalsWaiting > 0 && oldestPendingHours > 0 ? `${formatHours(oldestPendingHours)} ${t('oldestPending')}` : null,
       tone: approvalsWaiting > 10 ? 'text-rose-700 bg-muted  dark:text-rose-400 border-border ' : approvalsWaiting > 0 ? 'text-amber-700 bg-muted  dark:text-amber-400 border-border ' : 'text-emerald-700 bg-muted  dark:text-emerald-400 border-border ',
       tab: 'overview',
       target: 'widget-pending',
@@ -1052,14 +1053,14 @@ export function ReorderNowWidget({ items, query, range, onDrill }) {
                 <PackageX className={`h-4 w-4 shrink-0 ${isCritical ? 'text-rose-500' : 'text-amber-500'}`} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-foreground" title={item.name}>{item.name}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{item.division} · {item.sku}</p>
+                  <p className="truncate text-[11px] text-muted-foreground" title={item.sku}>{item.division}</p>
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
                   <p className="text-xs font-semibold text-foreground">{formatCompactNumber(item.sold_in_range)}</p>
                   <p className="text-[11px] text-muted-foreground">{t('soldInRange')}</p>
                 </div>
-                <div className={`w-16 shrink-0 rounded-md px-2 py-1 text-right tabular-nums ${isCritical ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400' : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'}`}>
-                  <p className="text-xs font-semibold">{cover.toFixed(1)}d</p>
+                <div className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-right tabular-nums ${isCritical ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400' : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'}`}>
+                  <p className="text-xs font-semibold">{cover.toFixed(cover > 0 && cover < 10 ? 1 : 0)}d</p>
                   <p className="text-[10px] leading-none">{t('daysCover')}</p>
                 </div>
               </Row>

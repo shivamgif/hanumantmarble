@@ -6,7 +6,7 @@ import { CheckCircle2, ExternalLink, Truck } from 'lucide-react';
 import { toast } from '@/app/stock/components/stock-toast';
 import { unitTotals } from '@/lib/tally-drafts.mjs';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
-import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
+import { Chip, HEAD_CLASS, LIST_CLASS, OPEN_SHEETS, RowCheck, SelectBar, rowClass } from './tally-batch';
 import { qtyText } from './to-load';
 
 // Settings → Tally (Phase 4A): switching To load on, and dispatches whose Tally invoice changed after loading.
@@ -25,7 +25,7 @@ async function call(url, options) {
 }
 
 /** The start day: Tally sales from then on, at godowns that load in the app, become To load items. */
-export function ToLoadCard({ ask }) {
+export function ToLoadCard({ ask, onChange }) {
   const [state, setState] = useState(null);
   const [from, setFrom] = useState(weekAgo);
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,7 @@ export function ToLoadCard({ ask }) {
   const set = (value, success) => {
     setBusy(true);
     call(API, { method: 'PATCH', body: JSON.stringify({ action: 'set_load_from', from: value }) })
-      .then((json) => { toast.success(success(json)); load(from); })
+      .then((json) => { toast.success(success(json)); load(from); onChange?.(); })
       .catch((err) => toast.error(err.message))
       .finally(() => setBusy(false));
   };
@@ -83,7 +83,7 @@ export function ToLoadCard({ ask }) {
                   () => set(null, (json) => `To load is off. ${json.removed ?? 0} open items removed.`),
                   { confirmText: 'Switch off' }
                 )}>
-                Turn off
+                Switch off
               </button>
             ) : null}
           </div>
@@ -102,11 +102,11 @@ function itemText(rows) {
 }
 
 /** Live dispatches whose Tally invoice changed (or went) after they were sent: a person says what to do. */
-export function ChangedAfterLoading({ ask }) {
+export function ChangedAfterLoading({ ask, onCount }) {
   const [rows, setRows] = useState(null);
   const load = useCallback(() => {
-    call(`${API}?view=changed`).then((json) => setRows(json.rows)).catch((err) => toast.error(err.message));
-  }, []);
+    call(`${API}?view=changed`).then((json) => { setRows(json.rows); onCount?.(json.rows.length); }).catch((err) => toast.error(err.message));
+  }, [onCount]);
   useEffect(load, [load]);
 
   if (!rows?.length) return null;
@@ -189,20 +189,20 @@ const HINTS = {
   other_godown: ['Other godown?', 'Another godown has this item: it may have been invoiced from here by mistake.'],
 };
 const READ_WORDS = { requested: 'Waiting for the Tally PC to start', reading: 'Reading now', done: 'Done', stopped: 'Stopped' };
-const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 /**
  * Settings → Tally → To review: Tally's negative balances per godown, from the
  * stock read the Tally PC does at start-up when asked. Never copied into the
  * app: each row is counted (a blind count sheet) or taken off with a reason.
  */
-export function CountLaterCard({ ask }) {
+export function CountLaterCard({ ask, onCount }) {
   const [data, setData] = useState(null);
   const [godown, setGodown] = useState('');
   const [ticked, setTicked] = useState(new Set());
   const load = useCallback(() => {
-    call(STOCK_API).then((json) => { setData(json); setTicked(new Set()); }).catch((err) => toast.error(err.message));
-  }, []);
+    call(STOCK_API).then((json) => { setData(json); setTicked(new Set()); onCount?.(json.rows.length); }).catch((err) => toast.error(err.message));
+  }, [onCount]);
   useEffect(load, [load]);
   if (!data) return null;
 
@@ -246,9 +246,9 @@ export function CountLaterCard({ ask }) {
       </div>
       {rows.length ? (
         <>
-          <div className="mt-3 flex flex-wrap gap-2" role="tablist">
+          <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Godown">
             {godowns.map((g) => (
-              <button key={g} type="button" role="tab" aria-selected={g === here} className={tabButtonClass(g === here)}
+              <button key={g} type="button" aria-pressed={g === here} className={tabButtonClass(g === here)}
                 onClick={() => { setGodown(g); setTicked(new Set()); }}>
                 {g} <span className="text-slate-500">{data.rows.filter((r) => (r.location_name || r.godown) === g).length}</span>
               </button>
@@ -276,7 +276,7 @@ export function CountLaterCard({ ask }) {
                 onClick={() => ask(`Make a count sheet of ${countable.length} item${countable.length === 1 ? '' : 's'} at ${here}?`,
                   'A blind count sheet (no figures shown) with only these items. When another person approves it, the app takes the counted figures and they leave this list.',
                   () => call('/api/stock/count-sheets', { method: 'POST', body: JSON.stringify({ locationId: countable[0].location_id, countLaterIds: countable.map((r) => r.id) }) })
-                    .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: open it under Stock → Count sheets.`); load(); })
+                    .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made.`, { action: OPEN_SHEETS }); load(); })
                     .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' })}>
                 Count these
               </button>

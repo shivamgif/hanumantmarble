@@ -54,7 +54,7 @@ export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
             <span />
           </div>
           {rows.map((row) => (
-            <div key={row.id} className="grid gap-2 border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-border/60 md:grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] md:items-center md:gap-4">
+            <div key={row.id} className="grid gap-2 border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 md:grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] md:items-center md:gap-4">
               <button type="button" onClick={() => onOpen(row)} className="flex items-baseline justify-between gap-2 text-left md:block">
                 <span className="block text-sm font-semibold tabular-nums text-foreground">{row.invoice_number}</span>
                 <span className={`text-xs ${row.age_days >= 2 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
@@ -123,7 +123,7 @@ export function LoadLineRow({ index, info, allItems, godown, tc }) {
     setValue(`items.${index}.${field}`, String(qty), { shouldDirty: true, shouldValidate: true });
     setValue(`items.${index}.skip`, skip, { shouldDirty: true, shouldValidate: true });
   };
-  const chip = (active) => `h-7 rounded-md px-3 text-xs transition-colors ${active ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`;
+  const chip = (active) => `h-9 sm:h-7 rounded-md px-3 text-xs transition-colors ${active ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`;
   const full = !row.skip && Number(row[field]) === info.left;
 
   return (
@@ -158,7 +158,7 @@ export function LoadLineRow({ index, info, allItems, godown, tc }) {
               {...register(`items.${index}.${field}`)}
             />
           )}
-          <div role="group" className="flex h-9 items-center gap-1 rounded-lg bg-muted p-1">
+          <div role="group" className="flex h-11 sm:h-9 items-center gap-1 rounded-lg bg-muted p-1">
             <button type="button" aria-pressed={full} onClick={() => set(info.left, false)} className={chip(full)}>{tc.toLoadAll}</button>
             <button type="button" aria-pressed={Boolean(row.skip)} onClick={() => set(0, true)} className={chip(row.skip)}>{tc.toLoadNone}</button>
           </div>

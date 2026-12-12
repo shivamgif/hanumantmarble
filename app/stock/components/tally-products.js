@@ -30,7 +30,7 @@ const fromProposal = (p) => (p?.id ? `id:${p.id}` : p?.create ? 'new' : '');
 const asChoice = (value, name) => (value.startsWith('id:') ? { id: Number(value.slice(3)) } : { create: name.trim() });
 
 const toggled = (set, keys, on) => { const next = new Set(set); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; };
-const SEG = (on) => `h-8 rounded-md px-3 text-xs font-medium transition ${on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-slate-600 hover:bg-muted dark:text-slate-300'}`;
+const SEG = (on) => `h-10 sm:h-8 rounded-md px-3 text-xs font-medium transition ${on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-slate-600 hover:bg-muted dark:text-slate-300'}`;
 
 export function TallyProducts({ ask, send, run }) {
   const [wsel, setWsel] = useState(new Set()); // spelling words ticked
@@ -183,7 +183,7 @@ export function TallyProducts({ ask, send, run }) {
                         setEdits((m) => ({ ...m, [w.word]: fix }));
                         if (d && !d.keep) setWords((m) => ({ ...m, [w.word]: { fix } }));
                       }} />
-                    <span className={`whitespace-nowrap ${SUBTLE}`}>{plural(w.fixUses, 'name', 'names')}</span>
+                    <span className={`whitespace-nowrap ${SUBTLE}`} title="How many Tally names already spell it this way">already in {plural(w.fixUses, 'name', 'names')}</span>
                   </div>
                   <div className="col-start-2 inline-flex w-fit rounded-lg border border-border bg-muted/60 p-0.5 md:col-start-auto" role="group" aria-label={`Decision for ${w.word}`}>
                     <button type="button" aria-pressed={!!d && !d.keep} disabled={!fixOf(w).trim() || fixOf(w).trim() === w.word}

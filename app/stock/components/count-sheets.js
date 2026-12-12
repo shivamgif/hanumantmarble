@@ -85,6 +85,9 @@ export function CountSheets({ t, onToast, allItems = [], onBack }) {
             <input type="checkbox" checked={form.tallyOnly} onChange={set('tallyOnly')} className="h-4 w-4" />
             Only what Tally shows in stock (anywhere). Products found on the shelf can still be added.
           </label>
+          {!form.locationId || (!form.brandId && !form.typeId) ? (
+            <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">To start, pick the godown and a brand or a type.</p>
+          ) : null}
         </form>
       ) : null}
 
