@@ -251,9 +251,12 @@ const docs = salesDocsCte('$2');
 assert.doesNotMatch(docs, /lines_loaded/, 'first and last purchase see history vouchers, lines loaded or not');
 assert.match(docs, /tally_voucher_id IS NULL/, 'a linked dispatch is its Tally invoice, never a second document');
 assert.match(docs, /deleted_in_tally_at IS NULL/);
-const quiet = quietCustomersSql(7);
+const quiet = quietCustomersSql(modern, 7);
+assert.doesNotMatch(quietCustomersSql(modern, 7).split('all_lines AS')[1].split('lifetime AS')[0], /\$1|\$2/, 'lifetime value needs no range parameters');
+assert.match(quiet, /ORDER BY lifetime_value DESC/, 'most valuable quiet customers first');
+assert.match(quiet, /l2\.customer_key = g\.name_key \|\| '\|'/, 'name-only history counts toward the phone customer');
 assert.match(quiet, new RegExp(`- ${QUIET_DAYS}`), 'quiet = nothing in the last QUIET_DAYS');
-assert.match(quiet, /invoices >= 2/, 'one-off buyers are not regulars');
+assert.match(quiet, /g.invoices >= 2/, 'one-off buyers are not regulars');
 assert.match(quiet, /LIMIT 7$/);
 assert.match(quiet, /Asia\/Kolkata/, 'today is the IST day');
 // PIN positions: Uttar Pradesh only, inside the state's box.
