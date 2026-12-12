@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { TabTrack } from './tab-track';
+import { finishOf } from '@/lib/product-twins.mjs';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
@@ -18,19 +19,38 @@ const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
 const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(n) === 1 ? one : many}`;
 const GROUPS = [
   ['ready', 'Ready', 'green', 'Same unit and pieces a box: the product made from Tally goes into the one staff use, which keeps its stock.'],
-  ['check', 'Check', 'amber', 'Each name has its own code letter (J / KV2, M/C / M/S): merge only if they are the same tile.'],
+  ['check', 'Check', 'amber', 'Matt and polished, another size, or a code letter on each name (J / KV2, M/C / M/S): merge only if they are the same tile. If a detail is just saved wrong, correct it on the Stock page first: the kept product keeps its own details.'],
   ['unit', 'Fix unit first', 'red', 'The unit or pieces a box differ. Correct the wrong product on the Stock page first; the pair is then Ready.'],
 ];
 const COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_4.5rem]';
 const keyOf = (t) => `${t.keepId}-${t.dropId}`;
 
-function Side({ item, note }) {
+// Details staff tell tiles apart by; one that differs from the other side shows in amber.
+const DETAILS = [
+  ['size', (i) => i.size],
+  ['finish', (i) => i.finish || finishOf(i).replace(/^./, (c) => c.toUpperCase())],
+  ['grade', (i) => i.grade],
+  ['thickness', (i) => (i.thickness_mm ? `${Number(i.thickness_mm)} mm` : '')],
+  ['pieces', (i) => (i.pieces_per_box ? `${i.pieces_per_box} a box` : '')],
+  ['brand', (i) => i.brand],
+];
+const same = (x, y) => String(x ?? '').toLowerCase().replace(/\s|mm/g, '') === String(y ?? '').toLowerCase().replace(/\s|mm/g, '');
+
+function Side({ item, other }) {
+  const details = DETAILS.map(([key, get]) => [key, get(item), get(other)]).filter(([, v]) => v);
   return (
     <span className="min-w-0">
       <span className="block truncate font-medium">{item.name} <span className="text-xs font-normal text-muted-foreground">#{item.id}</span></span>
-      <span className={SUBTLE}>
-        Stock {Number(item.stock).toLocaleString('en-IN')} {item.unit_of_measure}{item.pieces_per_box ? ` · ${item.pieces_per_box} a box` : ''}
-        {item.to_load ? ` · in ${plural(item.to_load, 'To load item', 'To load items')}` : ''}{note ? ` · ${note}` : ''}
+      <span className={`block ${SUBTLE}`}>
+        {details.map(([key, v, o], n) => (
+          <span key={key}>{n ? ' · ' : ''}
+            <span className={o && !same(v, o) ? 'font-medium text-amber-700 dark:text-amber-400' : ''} title={o && !same(v, o) ? `The other one: ${o}` : undefined}>{v}</span>
+          </span>
+        ))}
+      </span>
+      <span className={`block ${SUBTLE}`}>
+        Stock {Number(item.stock).toLocaleString('en-IN')} {item.unit_of_measure}
+        {item.to_load ? ` · in ${plural(item.to_load, 'To load item', 'To load items')}` : ''}
       </span>
     </span>
   );
@@ -87,7 +107,7 @@ export function TallyTwins({ ask, run }) {
       <h3 className={SECTION}>Twins ({data.twins.length})</h3>
       <p className={SUBTLE}>
         The same tile as two products: on bills dispatched in the app, staff loaded the other product for what Tally billed.
-        Merging keeps the one with stock; swap a row to keep the other.
+        Merging keeps the one with stock, with its size, finish and other details; swap a row to keep the other. Details in amber differ between the two.
       </p>
       {data.twins.length ? (
         <>
@@ -110,13 +130,13 @@ export function TallyTwins({ ask, run }) {
               return (
                 <div key={k} className={`${rowClass(sel.has(k))} ${COLS}`}>
                   <RowCheck label={`Merge ${t.drop.name} into ${t.keep.name}`} checked={sel.has(k)} disabled={!canTick(t)} onChange={(on) => toggle(t, on)} />
-                  <Side item={t.drop} />
+                  <Side item={t.drop} other={t.keep} />
                   <button type="button" title="Swap which one is kept" disabled={Boolean(t.asked)} aria-label={`Keep ${t.drop.name} instead`}
                     className="col-start-2 inline-flex h-10 w-10 items-center justify-center justify-self-start rounded-md text-slate-500 hover:bg-muted md:col-start-auto md:h-8 md:w-8 md:justify-self-center"
                     onClick={() => setSwapped((s) => { const next = new Set(s); if (next.has(k)) next.delete(k); else next.add(k); return next; })}>
                     <ArrowLeftRight className="h-4 w-4" />
                   </button>
-                  <span className="col-start-2 md:col-start-auto"><Side item={t.keep} /></span>
+                  <span className="col-start-2 md:col-start-auto"><Side item={t.keep} other={t.drop} /></span>
                   <span className="col-start-2 flex items-center gap-2 md:col-start-auto md:flex-col md:items-end md:gap-1">
                     <span className="tabular-nums" title={`${t.bills} of ${t.aBills} dispatched bills`}>{t.bills}/{t.aBills}</span>
                     {t.asked ? <Chip tone="blue" title={`Merge request ${t.asked}`}>Waiting for approval</Chip> : <Chip tone={tone}>{label}</Chip>}
