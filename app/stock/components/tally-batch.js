@@ -13,6 +13,9 @@ import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils
  * in batches with a progress bar.
  */
 
+/** A toast's button to the Count sheets screen on the Stock page. */
+export const OPEN_SHEETS = { label: 'Open count sheets', onClick: () => window.location.assign('/stock?view=items&mode=sheets') };
+
 const n = (x) => Number(x || 0).toLocaleString('en-IN');
 
 // ---- Grid list ----
@@ -113,7 +116,7 @@ export function BatchDialog({ job, onClose, onStop }) {
           className="fixed inset-x-0 top-[18vh] z-[9999] mx-auto w-[min(30rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in">
           <Dialog.Title className="flex items-center gap-2 text-base font-bold tracking-tight">
             {job.running ? <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              : job.error ? <XCircle className="h-4 w-4 text-rose-600" /> : <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+              : job.error ? <XCircle className="h-4 w-4 text-rose-700 dark:text-rose-400" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />}
             {job.title}
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-muted-foreground">

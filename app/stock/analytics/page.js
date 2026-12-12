@@ -3,9 +3,9 @@ import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { getTranslation } from '@/lib/translations';
-import { useAuthUser } from '@/lib/auth-client';
+import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -292,6 +292,21 @@ function AnalyticsDashboardInner() {
     });
   }, [selectTab]);
 
+  // The same counts as the sidebar badges: dispatches, correction requests and
+  // estimates. The Pending Queue below lists only dispatches, so the pill goes
+  // there only when one waits; otherwise to the page that has the rest.
+  const { waiting } = useContext(StockSessionContext) || {};
+  const approvalsWaiting = waiting
+    ? (waiting.shipments || 0) + (waiting.requests || 0) + (waiting.invoices || 0)
+    : Number(adminAnalytics?.approvalOps?.pendingCount || 0);
+  const goToCallout = useCallback((tab, target) => {
+    if (target === 'widget-pending' && waiting && !waiting.shipments && (waiting.invoices || waiting.requests)) {
+      router.push(waiting.invoices ? '/stock/invoices' : '/stock/admin');
+      return;
+    }
+    jumpTo(tab, target);
+  }, [waiting, router, jumpTo]);
+
   const salespersonGoalsAll = adminAnalytics?.salespersonGoals || [];
   const salespeopleBehindPace = useMemo(() => {
     return salespersonGoalsAll.filter((r) => {
@@ -434,13 +449,15 @@ function AnalyticsDashboardInner() {
 
       <HeroCallouts
         stockedOut={Number(stockRisk?.zeroStock || 0)}
-        approvalsWaiting={Number(approvalOps?.pendingCount || 0)}
+        approvalsWaiting={approvalsWaiting}
         oldestPendingHours={Number(approvalOps?.oldestPendingHours || 0)}
         salespeopleBehindPace={salespeopleBehindPace}
-        onNavigate={jumpTo}
+        onNavigate={goToCallout}
       />
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+      {/* Tabs and the range controls share a row only on wide screens: beside
+          them on a laptop, the last tab was cut off. */}
+      <div className="flex flex-col gap-2 2xl:flex-row 2xl:items-center 2xl:justify-between">
         {/* Same strip as every other page (see TabTrack). */}
         <TabTrack>
           {visibleTabs.map((tab) => {
@@ -464,7 +481,7 @@ function AnalyticsDashboardInner() {
           })}
         </TabTrack>
 
-        <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 2xl:justify-end">
           <RangePicker key={query} value={range} onChange={setRange} t={t} />
           <a
             href={`/api/stock/admin/analytics/export?type=trends&${query}`}

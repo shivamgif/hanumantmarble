@@ -106,7 +106,7 @@ const TABS = [
   { key: 'products', label: 'Products', icon: Package },
   { key: 'customers', label: 'Customers', icon: Users },
   { key: 'suppliers', label: 'Suppliers', icon: Truck },
-  { key: 'links', label: 'Dispatch links', icon: Link2 },
+  { key: 'links', label: 'Links', icon: Link2 },
   { key: 'godowns', label: 'Godowns', icon: Warehouse },
 ];
 
@@ -122,6 +122,13 @@ export function TallyPanel() {
   const [dialog, setDialog] = useState(null);
   const [feedback, setFeedback] = useState({ kind: '', message: '' });
   const [gone, setGone] = useState(new Set()); // vouchers gone from Tally, ticked
+  // The review cards that load their own lists report how many rows they hold
+  // (null until they have loaded), so the count and "Nothing to review" agree.
+  const [extra, setExtra] = useState({ changed: null, held: null, later: null });
+  const onChanged = useCallback((n) => setExtra((e) => ({ ...e, changed: n })), []);
+  const onHeld = useCallback((n) => setExtra((e) => ({ ...e, held: n })), []);
+  const onLater = useCallback((n) => setExtra((e) => ({ ...e, later: n })), []);
+  const [toLoad, setToLoad] = useState(null); // { loadFrom, loading } from the To load settings
   const batch = useBatchRun();
 
   const load = useCallback(() => {
@@ -134,6 +141,14 @@ export function TallyPanel() {
       .catch((err) => { setFeedback({ kind: 'error', message: err.message }); toast.error(err.message); });
   }, []);
   useEffect(load, [load]);
+
+  const loadToLoad = useCallback(() => {
+    fetch('/api/stock/to-load?view=settings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : false))
+      .then(setToLoad)
+      .catch(() => setToLoad(false)); // false: not shown
+  }, []);
+  useEffect(loadToLoad, [loadToLoad]);
 
   const loadLinks = useCallback(() => {
     setBusy(true);
@@ -190,37 +205,50 @@ export function TallyPanel() {
   const newTypes = data.types.filter((t) => !t.confirmed_at);
   const kindOf = (t) => kinds[t.id] || t.proposed_kind;
   const totals = Object.fromEntries(data.totals.map((t) => [t.state, t]));
-  const toReview = newCompanies.length + newTypes.length + data.held.length + data.missing.length;
+  const extraRows = Object.values(extra).reduce((n, v) => n + (v || 0), 0);
+  const toReview = newCompanies.length + newTypes.length + data.held.length + data.missing.length + extraRows;
+  const extrasLoaded = Object.values(extra).every((v) => v != null);
   const namesToLink = (data.notLinked.godowns || 0) + (data.notLinked.salesmen || 0);
-  // Opens where the work is.
-  const current = tab || (toReview ? 'review' : 'connection');
+  // Opens on To review: some of its lists load only there, and it says when
+  // there is nothing to do.
+  const current = tab || 'review';
   const badge = { review: toReview, names: namesToLink, products: data.notLinked.items, links: data.notLinked.dispatches };
   const status = health(data.sources);
 
-  // The strip at the top: each number is a way into its tab.
+  // The strip at the top: three things a person acts on, large; the backlog
+  // counters small beneath. Each is a way into its tab.
   const stats = [
     { label: data.sources.filter((s) => s.enabled).length > 1 ? 'Tally PCs' : 'Tally PC last seen', value: <span className="inline-flex items-center gap-2 whitespace-nowrap"><span className={`h-2 w-2 shrink-0 rounded-full ${status.tone}`} />{status.text}</span>, tab: 'connection' },
-    { label: 'Needs a decision', value: count(data.held.length), warn: data.held.length, tab: 'review' },
-    { label: 'Gone from Tally', value: count(data.missing.length), warn: data.missing.length, tab: 'review' },
-    { label: 'New series', value: count(newTypes.length + newCompanies.length), warn: newTypes.length + newCompanies.length, tab: 'review' },
-    { label: 'Names to link', value: count(namesToLink), tab: 'names' },
-    { label: 'Items to link', value: count(data.notLinked.items), tab: 'products' },
-    { label: 'Dispatches to link', value: count(data.notLinked.dispatches), tab: 'links' },
-    { label: 'Vouchers stored', value: count(Object.values(totals).reduce((n, t) => n + t.n, 0)), tab: 'connection' },
+    { label: 'To review', value: !toReview && !extrasLoaded ? '…' : count(toReview), warn: toReview, tab: 'review' },
+    toLoad === false ? null : { label: 'To load', value: !toLoad ? '…' : toLoad.loadFrom ? `On from ${day(toLoad.loadFrom)}` : 'Off', tab: 'godowns' },
+  ].filter(Boolean);
+  const counters = [
+    { label: 'Names to link', n: namesToLink, tab: 'names' },
+    { label: 'Items to link', n: data.notLinked.items, tab: 'products' },
+    { label: 'Dispatches to link', n: data.notLinked.dispatches, tab: 'links' },
+    { label: 'Vouchers stored', n: Object.values(totals).reduce((n, t) => n + t.n, 0), tab: 'connection' },
   ];
 
   return (
     <div className="space-y-4">
-      <div className={CLASSES.cardCompact}>
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+      <div className={`${CLASSES.cardCompact} space-y-2`}>
+        <dl className="grid gap-2 sm:grid-cols-3">
           {stats.map(({ label, value, warn, tab: target }) => (
             <button key={label} type="button" onClick={() => setTab(target)}
-              className="rounded-lg px-2 py-1 text-left transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+              className="min-w-0 rounded-lg px-2 py-1 text-left transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
               <dt className={SUBTLE}>{label}</dt>
-              <dd className={`text-lg font-semibold leading-tight tabular-nums ${warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`}>{value}</dd>
+              <dd className={`truncate text-xl font-semibold leading-tight tabular-nums ${warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`}>{value}</dd>
             </button>
           ))}
         </dl>
+        <div className="flex flex-wrap gap-x-1 gap-y-1 border-t border-border pt-2">
+          {counters.map(({ label, n, tab: target }) => (
+            <button key={label} type="button" onClick={() => setTab(target)}
+              className={`rounded-md px-2 py-1 ${SUBTLE} transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30`}>
+              {label} <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{count(n)}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <TabTrack role="tablist">
@@ -236,7 +264,7 @@ export function TallyPanel() {
       {current === 'connection' ? (
         <Card icon={Plug} title="Tally connection"
           lead="The Tally PC sends new sales, credit notes and transfers every two minutes. It only reads from Tally."
-          how="A small script on the PC running Tally reads new vouchers every two minutes and sends them here. It never writes to Tally. The app stores and checks each voucher; for now stock does not change. Each PC gets its own key, made below; switching a PC off makes the app refuse what it sends, and nothing stored is removed.">
+          how="A small script on the PC running Tally reads new vouchers every two minutes and sends them here. It never writes to Tally. The app stores and checks each voucher. Stock moves only at godowns set to follow Tally (the Godowns tab); elsewhere it moves when a truck is loaded in the app. Each PC gets its own key, made below; switching a PC off makes the app refuse what it sends, and nothing stored is removed.">
           <div className="space-y-2">
             {data.sources.length ? (
               <p className="text-sm font-medium">
@@ -252,23 +280,23 @@ export function TallyPanel() {
                   <span className="font-medium">{s.label}</span> <span className="text-slate-500">· {s.business_name}</span>
                   {s.pc_name ? (
                     <div className={SUBTLE}>
-                      On PC {s.pc_name} · {s.tally_url ? `Tally answering at ${s.tally_url}` : <span className="text-rose-600">no Tally answering</span>}
+                      On PC {s.pc_name} · {s.tally_url ? `Tally answering at ${s.tally_url}` : <span className="text-rose-700 dark:text-rose-400">no Tally answering</span>}
                     </div>
                   ) : null}
                   <div className={SUBTLE}>
                     Last seen {when(s.last_seen_at)} · last sent {when(s.last_push_at)}
                     {s.last_seen_at ? ` · script ${s.script_version || 'from before 2026-12-10'}` : ''}
-                    {s.company_open === false ? <span className="text-amber-600"> · Tally company not open on that PC</span> : null}
+                    {s.company_open === false ? <span className="text-amber-700 dark:text-amber-400"> · Tally company not open on that PC</span> : null}
                     {!s.enabled ? ' · switched off' : ''}
                   </div>
                   {s.last_seen_at && !s.script_version ? (
-                    <div className="text-xs text-amber-600">
+                    <div className="text-xs text-amber-700 dark:text-amber-400">
                       That PC runs an old copy of the sync script that cannot update itself; the current one is {TALLY_SCRIPT_VERSION}. Ask whoever installed it to install the new one.
                     </div>
                   ) : s.script_version && data.scriptRelease && data.scriptRelease > s.script_version ? (
-                    <div className="text-xs text-amber-600">Version {data.scriptRelease} is ready: that PC installs it at its next check-in.</div>
+                    <div className="text-xs text-amber-700 dark:text-amber-400">Version {data.scriptRelease} is ready: that PC installs it at its next check-in.</div>
                   ) : null}
-                  {s.last_error ? <div className="text-xs text-rose-600">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
+                  {s.last_error ? <div className="text-xs text-rose-700 dark:text-rose-400">Last problem ({when(s.last_error_at)}): {s.last_error}</div> : null}
                 </div>
                 <button
                   type="button" disabled={busy} className={PILL_BUTTON_CLASS}
@@ -316,7 +344,9 @@ export function TallyPanel() {
           {token ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
               <code className="break-all text-xs">{token}</code>
-              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => navigator.clipboard?.writeText(token)}>
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => (navigator.clipboard
+                ? navigator.clipboard.writeText(token).then(() => toast.success('Key copied.'), () => toast.error('Could not copy: select the key and copy it by hand.'))
+                : toast.error('Could not copy: select the key and copy it by hand.'))}>
                 <Copy className="h-3.5 w-3.5" /> Copy
               </button>
               <p className={`w-full ${SUBTLE}`}>Shown once. Anyone with this key can send vouchers for this business: keep it only on the Tally PC.</p>
@@ -335,17 +365,16 @@ export function TallyPanel() {
           </dl>
         </Card>
       ) : null}
-      {current === 'connection' ? <ToLoadCard ask={ask} /> : null}
 
       {current === 'review' ? (
         <>
-          {/* ponytail: its count is not in the tab badge; fetched here only when the tab opens. */}
-          <ChangedAfterLoading ask={ask} />
-          <HeldSales run={run} />
-          <CountLaterCard ask={ask} />
-          {!toReview ? (
+          {/* ponytail: these three load when the tab opens, so their rows join the counts from then on. */}
+          <ChangedAfterLoading ask={ask} onCount={onChanged} />
+          <HeldSales run={run} onCount={onHeld} />
+          <CountLaterCard ask={ask} onCount={onLater} />
+          {!toReview && extrasLoaded ? (
             <div className={CLASSES.card}>
-              <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><ListChecks className="h-4 w-4 text-emerald-600" /> Nothing to review. Everything Tally sent checks out.</p>
+              <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><ListChecks className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> Nothing to review. Everything Tally sent checks out.</p>
             </div>
           ) : null}
 
@@ -476,7 +505,7 @@ export function TallyPanel() {
 
       {current === 'suppliers' ? <TallySuppliers ask={ask} run={run} /> : null}
 
-      {current === 'godowns' ? <TallyGodowns ask={ask} run={run} /> : null}
+      {current === 'godowns' ? <><ToLoadCard ask={ask} onChange={loadToLoad} /><TallyGodowns ask={ask} run={run} /></> : null}
 
       {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 

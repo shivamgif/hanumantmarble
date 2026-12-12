@@ -149,8 +149,8 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
             Tally stock {r.closing.toLocaleString('en-IN')}
             {r.link ? ` · linked${r.link.by ? ` by ${r.link.by}` : ''} ${day(r.link.at)}` : ''}
           </div>
-          {r.proposal?.check ? <div className="text-[11px] font-bold text-amber-600">Matches only after a spelling fix</div> : null}
-          {r.others.length ? <div className="text-[11px] font-bold text-amber-600" title={r.others.join('\n')}>Also {r.link ? 'linked' : 'proposed'} for: {r.others.slice(0, 2).map(spaces).join(' · ')}{r.others.length > 2 ? ` +${r.others.length - 2}` : ''}</div> : null}
+          {r.proposal?.check ? <div className="text-xs font-medium text-amber-700 dark:text-amber-400">Matches only after a spelling fix</div> : null}
+          {r.others.length ? <div className="text-xs font-medium text-amber-700 dark:text-amber-400" title={r.others.join('\n')}>Also {r.link ? 'linked' : 'proposed'} for: {r.others.slice(0, 2).map(spaces).join(' · ')}{r.others.length > 2 ? ` +${r.others.length - 2}` : ''}</div> : null}
         </div>
         <div className="col-start-2 min-w-0 space-y-2 md:col-start-auto">
           <SelectField aria-label={`App product for ${spaces(r.name)}`} value={value} className={FORM_INPUT_CLASS}
@@ -210,7 +210,7 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
         New products take the group&apos;s brand, type and division; rates and stock stay empty.
       </p>
       {wordsLeft ? (
-        <p className="text-[11px] font-bold text-amber-600">
+        <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
           {plural(wordsLeft, 'spelling word is', 'spelling words are')} still to look at (above). Products made before then keep Tally&apos;s spelling.
         </p>
       ) : null}
@@ -239,13 +239,13 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
               </span>
               <span className={`mt-1 flex justify-between ${SUBTLE}`}>
                 <span>{done.toLocaleString('en-IN')} of {g.items.toLocaleString('en-IN')} linked</span>
-                <span className={todo ? 'text-amber-600' : 'text-emerald-600'}>{todo ? `${todo.toLocaleString('en-IN')} to do` : 'Done'}</span>
+                <span className={todo ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}>{todo ? `${todo.toLocaleString('en-IN')} to do` : 'Done'}</span>
               </span>
             </button>
           );
         })}
       </div>
-      {error ? <p className="text-[11px] font-bold text-red-600">{error}</p> : null}
+      {error ? <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p> : null}
       {open && view ? (
         <div className={`${CLASSES.card} space-y-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">

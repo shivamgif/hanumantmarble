@@ -1240,6 +1240,11 @@ export default function StockDashboard() {
     if (view === 'items' || view === 'arrivals' || view === 'purchases' || view === 'dispatches') {
       setActiveTableView(view === 'arrivals' ? 'purchases' : view);
     }
+    // ?view=items&mode=sheets (links from Settings → Tally): open Count sheets, once.
+    if (view === 'items' && searchParams.get('mode') === 'sheets' && processedDeepLink !== 'mode:sheets') {
+      setStockMode('sheets');
+      setProcessedDeepLink('mode:sheets');
+    }
 
     if (!entityType || !entityId || Number.isNaN(entityId)) return;
 

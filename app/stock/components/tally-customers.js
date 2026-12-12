@@ -77,7 +77,7 @@ export function TallyCustomers({ ask, send, run }) {
   const people = useMemo(() => new Map((data?.customers || []).map((c) => [c.id, c])), [data]);
   const byLabel = useMemo(() => new Map((data?.customers || []).map((c) => [label(c), c.id])), [data]);
 
-  if (!data) return <p className={`mt-6 ${error ? 'text-[11px] font-bold text-red-600' : SUBTLE}`}>{error || 'Loading…'}</p>;
+  if (!data) return <div className={CLASSES.card}><p className={error ? 'text-xs font-medium text-rose-700 dark:text-rose-400' : SUBTLE}>{error || 'Loading Tally customers…'}</p></div>;
 
   const rows = data.rows;
   const set = (ledger, patch) => setChoice((c) => ({ ...c, [ledger]: { ...c[ledger], ...patch } }));
@@ -147,7 +147,7 @@ export function TallyCustomers({ ask, send, run }) {
             {r.link ? ` · linked${r.link.by ? ` by ${r.link.by}` : ''} ${day(r.link.at)}` : ''}
           </div>
           {p?.why === 'dispatch' ? <div className={SUBTLE}>From the dispatches linked to its invoices</div> : null}
-          {p?.samePhone?.length ? <div className="text-[11px] font-bold text-amber-600">Same phone as {p.samePhone.slice(0, 2).join(' · ')}{p.samePhone.length > 2 ? ` +${p.samePhone.length - 2}` : ''}: a different name, so a different customer</div> : null}
+          {p?.samePhone?.length ? <div className="text-xs font-medium text-amber-700 dark:text-amber-400">Same phone as {p.samePhone.slice(0, 2).join(' · ')}{p.samePhone.length > 2 ? ` +${p.samePhone.length - 2}` : ''}: a different name, so a different customer</div> : null}
         </div>
         <div className="col-start-2 min-w-0 space-y-2 md:col-start-auto">
           {r.link ? (
@@ -268,7 +268,7 @@ export function TallyCustomerExtras({ ask, send, run }) {
       .catch((err) => setError(err.message));
   }, []);
   useEffect(() => { load(); }, [load]);
-  if (!numbers || !dups) return error ? <p className="mt-4 text-[11px] font-bold text-red-600">{error}</p> : null;
+  if (!numbers || !dups) return error ? <p className="mt-4 text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p> : null;
 
   const { toAdd, shared } = numbers;
   const addNumbers = () => ask(`Add ${plural(toAdd.numbers, 'number', 'numbers')} to ${plural(toAdd.customers, 'customer', 'customers')}?`,

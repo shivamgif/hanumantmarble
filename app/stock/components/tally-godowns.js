@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/app/stock/components/stock-toast';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
-import { Chip, HEAD_CLASS, LIST_CLASS, rowClass } from './tally-batch';
+import { Chip, HEAD_CLASS, LIST_CLASS, OPEN_SHEETS, rowClass } from './tally-batch';
 
 /**
  * Settings → Tally → Godowns (Phase 4B): each app godown linked to a Tally
@@ -44,7 +44,7 @@ export function TallyGodowns({ ask, run }) {
       + `${g.tally.negatives ? `${n(g.tally.negatives)} below zero in Tally start at 0 (they are on Count later). ` : ''}`
       + `${g.tally.unlinked ? `${n(g.tally.unlinked)} Tally items with stock have no product yet and are left out: link them under Products first if they matter.` : ''}`,
     () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'opening', locationId: g.id }) })
-      .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: check it under Stock → Count sheets.`); load(); })
+      .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: check it, then submit.`, { action: OPEN_SHEETS }); load(); })
       .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' });
 
   // Follow Tally from a day: preview, confirm, then the sales and purchases since are taken in batches.
@@ -130,9 +130,11 @@ export function TallyGodowns({ ask, run }) {
  * didn't leave stock yet: short of app stock (nothing moved), or waiting for a
  * product link. Each push tries 20 again; Try again does it now.
  */
-export function HeldSales({ run }) {
+export function HeldSales({ run, onCount }) {
   const [rows, setRows] = useState(null);
-  const load = useCallback(() => { call(`${API}?view=held`).then((json) => setRows(json.rows)).catch((err) => toast.error(err.message)); }, []);
+  const load = useCallback(() => {
+    call(`${API}?view=held`).then((json) => { setRows(json.rows); onCount?.(json.rows.filter((r) => r.action !== 'enter').length); }).catch((err) => toast.error(err.message));
+  }, [onCount]);
   useEffect(load, [load]);
   if (!rows?.some((r) => r.action !== 'enter')) return null;
   const short = rows.filter((r) => r.action === 'issue');
