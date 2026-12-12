@@ -369,6 +369,41 @@ export default function AdminDashboard() {
     }
   }
 
+  // Product merges come in batches of up to 8 twins: approve every waiting one in a row, one request at a time.
+  const waitingMerges = (changeRequests || []).filter((r) => ['pending', 'reviewed'].includes(String(r.status || '').toLowerCase()) && r.requested_changes?.merge);
+  function promptApproveMerges() {
+    const twins = waitingMerges.reduce((n, r) => n + (r.requested_changes.merges?.length || 1), 0);
+    setConfirmModal({
+      open: true, title: 'Approve all product merges',
+      message: `Approve ${waitingMerges.length} merge request${waitingMerges.length === 1 ? '' : 's'} (${twins} twins)? Each product made from Tally gives its stock, Tally link and To load items to the one kept, and becomes inactive. Requests you sent yourself are left for someone else.`,
+      confirmText: 'Approve all', confirmVariant: 'emerald', onConfirm: approveMerges,
+    });
+  }
+  async function approveMerges() {
+    setActionLoading('merges');
+    let merged = 0;
+    let mine = 0;
+    const skipped = [];
+    const failed = [];
+    for (const row of waitingMerges) {
+      const response = await fetch(`/api/stock/change-requests/${row.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve' }) }).catch(() => null);
+      const json = await response?.json().catch(() => ({}));
+      if (response?.status === 403) { mine += 1; continue; }
+      if (!response?.ok) { failed.push(`${row.request_number}: ${json?.error || 'failed'}`); continue; }
+      for (const m of json.request?.requested_changes?.merges || [json.request?.requested_changes || {}]) {
+        if (m.merged === false) skipped.push(`${m.dropName} (${m.skipped})`); else merged += 1;
+      }
+    }
+    toast({
+      type: failed.length || skipped.length ? 'warning' : 'success',
+      message: [`${merged} twin${merged === 1 ? '' : 's'} merged.`, mine ? `${mine} request${mine === 1 ? '' : 's'} you sent are left for someone else.` : '',
+        skipped.length ? `Skipped: ${skipped.join('; ')}.` : '', failed.length ? `Not approved: ${failed.join('; ')}.` : ''].filter(Boolean).join(' '),
+    });
+    setActionLoading(null);
+    refreshWaiting?.();
+    await refreshDashboard();
+  }
+
   async function refreshDashboard() {
     const [refreshResponse, changeRequestResponse, reviewResponse] = await Promise.all([
       fetch('/api/stock/admin/dashboard'),
@@ -1303,6 +1338,13 @@ export default function AdminDashboard() {
             insight={t('changeRequestsInsight')}
             showInsight={showInsights}
           >
+            {waitingMerges.length > 1 ? (
+              <div className="mb-3 flex justify-end">
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={promptApproveMerges}>
+                  {actionLoading === 'merges' ? 'Approving…' : `Approve all product merges (${waitingMerges.length})`}
+                </button>
+              </div>
+            ) : null}
             <div id="change-requests-panel" className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="sticky top-0 z-20 bg-muted">
