@@ -1411,22 +1411,24 @@ export default function StockDashboard() {
     const onHand = (item) => item.unit_of_measure === 'sqft'
       ? Number(item.current_sqft || 0)
       : Number(item.current_whole_qty || 0) + Number(item.current_broken_qty || 0);
-    // Per-division on-hand split (e.g. Ceramic, Vitrified, Eternity, Adhesive, Stone)
+    // Per-division on-hand split, one entry per division and unit: boxes, bags
+    // and sqft never add up, and a division can hold more than one of them.
+    const unitOf = (item) => (item.unit_of_measure === 'bag' ? 'bags' : item.unit_of_measure === 'sqft' ? 'sqft' : 'boxes');
     const byDivision = new Map();
+    const unitsPerDivision = new Map();
     for (const item of items) {
-      const name = item.division_name || '—';
-      const entry = byDivision.get(name) || {
-        label: name,
-        value: 0,
-        isBag: item.unit_of_measure === 'bag',
-        isSqft: item.unit_of_measure === 'sqft',
-      };
+      const division = item.division_name || '—';
+      const unit = unitOf(item);
+      const key = `${division}|${unit}`;
+      const entry = byDivision.get(key) || { division, unit, value: 0 };
       entry.value += onHand(item);
-      if (item.unit_of_measure === 'bag') entry.isBag = true;
-      if (item.unit_of_measure === 'sqft') entry.isSqft = true;
-      byDivision.set(name, entry);
+      byDivision.set(key, entry);
+      unitsPerDivision.set(division, (unitsPerDivision.get(division) || new Set()).add(unit));
     }
-    const breakdown = Array.from(byDivision.values()).sort((a, b) => b.value - a.value);
+    const breakdown = Array.from(byDivision.values())
+      .filter((e) => e.value > 0)
+      .map((e) => ({ ...e, label: unitsPerDivision.get(e.division).size > 1 ? `${e.division} (${e.unit})` : e.division }))
+      .sort((a, b) => b.value - a.value);
     return { outOfStock: items.filter((item) => onHand(item) <= 0).length, pendingArrivals: pending, pendingDispatches: dispatchPending, divisionBreakdown: breakdown };
   }, [data?.activeItems, data?.pendingArrivalCount, data?.pendingDispatchCount]);
 
