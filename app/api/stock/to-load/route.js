@@ -16,7 +16,7 @@ import { shipmentLines } from '@/lib/delivery.mjs';
 const OPEN = "o.approval_status = 'draft' AND o.status = 'draft'";
 const LIVE = "o.approval_status NOT IN ('draft', 'rejected') AND o.status <> 'cancelled'";
 // A sale that could load at a godown switched on in the app (the waiting and preview counts).
-const LOADABLE = `v.kind = 'sale' AND v.state IN ('ok', 'accepted') AND NOT v.is_cancelled AND v.deleted_in_tally_at IS NULL
+const LOADABLE = `v.kind = 'sale' AND v.state IN ('ok', 'accepted', 'history') AND NOT v.is_cancelled AND v.deleted_in_tally_at IS NULL
   AND v.lines_loaded AND v.voucher_date >= $1::date
   AND NOT EXISTS (SELECT 1 FROM stock_outbound_shipments o WHERE o.tally_voucher_id = v.id AND ${LIVE} AND o.created_by IS DISTINCT FROM 'tally-issue')`;
 const AT_LOADING = `JOIN tally_voucher_lines l ON l.voucher_id = v.id
