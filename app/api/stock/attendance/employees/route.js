@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { IST_NOW } from '@/lib/attendance-db';
+import { normalizeCardUid } from '@/lib/attendance.mjs';
 
 /**
  * The employee picker for the attendance screens. Separate from
@@ -27,6 +28,7 @@ export const GET = stockRoute(async function GET(request) {
       `SELECT u.id, u.name, u.role, u.department, u.status, u.has_login,
               u.tracks_attendance, u.salary, u.default_location_id, loc.name AS default_location_name,
               (u.attendance_pin_hash IS NOT NULL) AS has_pin,
+              u.attendance_card_uid, u.attendance_finger_slot,
               (e.id IS NOT NULL) AS is_clocked_in,
               e.clock_in_at
          FROM stock_app_users u
@@ -47,6 +49,11 @@ export const GET = stockRoute(async function GET(request) {
         hasLogin: r.has_login !== false,
         tracksAttendance: r.tracks_attendance !== false,
         hasPin: Boolean(r.has_pin),
+        // The attendance device: finger then card. The UID is only shown to
+        // managers, who type it in to link a card.
+        hasFinger: r.attendance_finger_slot !== null,
+        hasCard: r.attendance_card_uid !== null,
+        cardUid: flags.canManageAttendance ? r.attendance_card_uid : null,
         isClockedIn: Boolean(r.is_clocked_in),
         defaultLocationId: r.default_location_id === null ? null : Number(r.default_location_id),
         defaultLocationName: r.default_location_name,
@@ -60,7 +67,10 @@ export const GET = stockRoute(async function GET(request) {
   }
 });
 
-/** Toggle whether someone is tracked, and set their monthly salary. */
+/**
+ * Toggle whether someone is tracked, set their monthly salary and home branch,
+ * link a card by UID, unlink the device, or start an enrollment at a device.
+ */
 export const PATCH = stockRoute(async function PATCH(request) {
   const { session, appUser } = await getStockContext(request);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -103,13 +113,47 @@ export const PATCH = stockRoute(async function PATCH(request) {
       updates.push(`default_location_id = $${values.length}`);
     }
 
+    if (body.cardUid !== undefined) {
+      // Typed from the device's screen ("Unknown card A1B2C3D4"); how the first
+      // manager card gets linked. Empty clears it.
+      const uid = body.cardUid === null || body.cardUid === '' ? null : normalizeCardUid(body.cardUid);
+      if (body.cardUid && !uid) return NextResponse.json({ error: 'Card UID should be 8, 14 or 20 hex characters' }, { status: 400 });
+      values.push(uid);
+      updates.push(`attendance_card_uid = $${values.length}`);
+    }
+    if (body.unlinkDevice) {
+      // The template stays on the sensor until the slot is reused, which
+      // overwrites it; with no slot here it can never match anyone.
+      updates.push('attendance_card_uid = NULL', 'attendance_finger_slot = NULL');
+    }
+
+    if (body.enroll !== undefined) {
+      // Run at the device after a manager taps their card; expires so a
+      // forgotten request cannot be picked up days later.
+      const kind = body.enroll?.kind;
+      const deviceId = Number(body.enroll?.deviceId);
+      if (!['both', 'card'].includes(kind) || !Number.isInteger(deviceId) || deviceId <= 0) {
+        return NextResponse.json({ error: 'Pick a device' }, { status: 400 });
+      }
+      const set = await sql(
+        `UPDATE stock_kiosk_devices
+            SET enroll_user_id = $1, enroll_kind = $2, enroll_expires_at = ${IST_NOW} + INTERVAL '10 minutes'
+          WHERE id = $3 AND is_active
+            AND EXISTS (SELECT 1 FROM stock_app_users WHERE id = $1 AND status = 'active')
+          RETURNING id`,
+        [userId, kind, deviceId]
+      );
+      if (!set[0]) return NextResponse.json({ error: 'Device or employee not found' }, { status: 404 });
+      if (!updates.length) return NextResponse.json({ ok: true });
+    }
+
     if (!updates.length) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
 
     values.push(userId);
     const rows = await sql(
       `UPDATE stock_app_users SET ${updates.join(', ')}, updated_at = ${IST_NOW}
         WHERE id = $${values.length}
-        RETURNING id, name, tracks_attendance, salary, default_location_id`,
+        RETURNING id, name, tracks_attendance, salary, default_location_id, attendance_card_uid, attendance_finger_slot`,
       values
     );
     if (!rows[0]) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
@@ -121,9 +165,15 @@ export const PATCH = stockRoute(async function PATCH(request) {
         tracksAttendance: rows[0].tracks_attendance !== false,
         salary: rows[0].salary === null ? null : Number(rows[0].salary),
         defaultLocationId: rows[0].default_location_id === null ? null : Number(rows[0].default_location_id),
+        hasFinger: rows[0].attendance_finger_slot !== null,
+        hasCard: rows[0].attendance_card_uid !== null,
+        cardUid: rows[0].attendance_card_uid,
       },
     });
   } catch (error) {
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: 'That card is already linked to someone else' }, { status: 409 });
+    }
     return NextResponse.json({ error: 'Failed to update employee', detail: error.message }, { status: 500 });
   }
 });
