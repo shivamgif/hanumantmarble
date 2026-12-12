@@ -1,0 +1,141 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
+import { PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
+import { TabTrack } from './tab-track';
+import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
+
+/**
+ * Settings → Tally → Tally products → Twins: one tile entered twice, found from
+ * the bills (staff dispatched the other product for Tally's). Ticked pairs go as
+ * merge requests, a batch at a time; another approver approves each in the Admin hub.
+ */
+
+const API = '/api/stock/product-merge';
+const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
+const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
+const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(n) === 1 ? one : many}`;
+const GROUPS = [
+  ['ready', 'Ready', 'green', 'Same unit and pieces a box: the product made from Tally goes into the one staff use, which keeps its stock.'],
+  ['check', 'Check', 'amber', 'Each name has its own code letter (J / KV2, M/C / M/S): merge only if they are the same tile.'],
+  ['unit', 'Fix unit first', 'red', 'The unit or pieces a box differ. Correct the wrong product on the Stock page first; the pair is then Ready.'],
+];
+const COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_4.5rem]';
+const keyOf = (t) => `${t.keepId}-${t.dropId}`;
+
+function Side({ item, note }) {
+  return (
+    <span className="min-w-0">
+      <span className="block truncate font-medium">{item.name} <span className="text-xs font-normal text-muted-foreground">#{item.id}</span></span>
+      <span className={SUBTLE}>
+        Stock {Number(item.stock).toLocaleString('en-IN')} {item.unit_of_measure}{item.pieces_per_box ? ` · ${item.pieces_per_box} a box` : ''}
+        {item.to_load ? ` · in ${plural(item.to_load, 'To load item', 'To load items')}` : ''}{note ? ` · ${note}` : ''}
+      </span>
+    </span>
+  );
+}
+
+export function TallyTwins({ ask, run }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('ready');
+  const [sel, setSel] = useState(new Set());
+  const [swapped, setSwapped] = useState(new Set()); // keys whose kept and merged-away sides the person swapped
+
+  const load = useCallback(() => {
+    fetch(`${API}?view=twins`, { cache: 'no-store' })
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'Could not load the twins');
+        setData(json);
+        setSel(new Set());
+        setSwapped(new Set());
+      })
+      .catch((err) => setError(err.message));
+  }, []);
+  useEffect(load, [load]);
+
+  if (!data) return <div className="mt-6"><p className={SUBTLE}>{error || 'Looking for twin products…'}</p></div>;
+
+  const pairs = data.twins.map((t) => (swapped.has(keyOf(t))
+    ? { ...t, keepId: t.dropId, dropId: t.keepId, keep: t.drop, drop: t.keep } : t));
+  const counts = Object.fromEntries(GROUPS.map(([g]) => [g, pairs.filter((t) => t.group === g).length]));
+  const shown = pairs.filter((t) => t.group === tab);
+  const canTick = (t) => t.group !== 'unit' && !t.asked;
+  const tickable = shown.filter(canTick);
+  const ticked = pairs.filter((t) => sel.has(keyOf(t)) && canTick(t));
+  const toggle = (t, on) => setSel((s) => { const next = new Set(s); if (on) next.add(keyOf(t)); else next.delete(keyOf(t)); return next; });
+
+  const send = () => {
+    const rows = ticked.map((t) => ({ keepId: t.keepId, dropId: t.dropId }));
+    const requests = Math.ceil(rows.length / data.batch);
+    ask(`Ask to merge ${plural(rows.length, 'twin', 'twins')}?`,
+      `${ticked.slice(0, 8).map((t) => `${t.drop.name} → ${t.keep.name}`).join('; ')}${ticked.length > 8 ? `; and ${ticked.length - 8} more` : ''}. `
+        + `This sends ${plural(requests, 'merge request', 'merge requests')} of up to ${data.batch}. Nothing changes until another approver approves them in the Admin hub; `
+        + 'then each product made from Tally gives its stock, Tally link and To load items to the one kept, and becomes inactive.',
+      () => run({
+        title: `Asking to merge ${plural(rows.length, 'twin', 'twins')}`,
+        finish: (n) => `${plural(n, 'twin', 'twins')} sent for approval.`,
+        after: load,
+        steps: [{ label: 'Sending', rows, size: data.batch, url: API, body: (pairs) => ({ pairs }) }],
+      }));
+  };
+
+  return (
+    <div className="mt-6 space-y-2">
+      <h3 className={SECTION}>Twins ({data.twins.length})</h3>
+      <p className={SUBTLE}>
+        The same tile as two products: on bills dispatched in the app, staff loaded the other product for what Tally billed.
+        Merging keeps the one with stock; swap a row to keep the other.
+      </p>
+      {data.twins.length ? (
+        <>
+          <TabTrack role="tablist" aria-label="Twin groups">
+            {GROUPS.map(([g, label]) => (
+              <button key={g} type="button" role="tab" aria-selected={tab === g} disabled={!counts[g]}
+                className={`${tabButtonClass(tab === g)} disabled:opacity-40`} onClick={() => setTab(g)}>
+                {label} ({counts[g]})
+              </button>
+            ))}
+          </TabTrack>
+          <p className={SUBTLE}>{GROUPS.find(([g]) => g === tab)[3]}</p>
+          <div className={LIST_CLASS}>
+            <div className={`${HEAD_CLASS} ${COLS}`}>
+              <span className="w-4" /><span>Merged away, then inactive</span><span /><span>Kept</span><span className="text-right">Bills</span>
+            </div>
+            {shown.map((t) => {
+              const k = keyOf(t);
+              const [tone, label] = { ready: ['green', 'Ready'], check: ['amber', 'Check'], unit: ['red', 'Fix unit'] }[t.group];
+              return (
+                <div key={k} className={`${rowClass(sel.has(k))} ${COLS}`}>
+                  <RowCheck label={`Merge ${t.drop.name} into ${t.keep.name}`} checked={sel.has(k)} disabled={!canTick(t)} onChange={(on) => toggle(t, on)} />
+                  <Side item={t.drop} />
+                  <button type="button" title="Swap which one is kept" disabled={Boolean(t.asked)} aria-label={`Keep ${t.drop.name} instead`}
+                    className="col-start-2 inline-flex h-10 w-10 items-center justify-center justify-self-start rounded-md text-slate-500 hover:bg-muted md:col-start-auto md:h-8 md:w-8 md:justify-self-center"
+                    onClick={() => setSwapped((s) => { const next = new Set(s); if (next.has(k)) next.delete(k); else next.add(k); return next; })}>
+                    <ArrowLeftRight className="h-4 w-4" />
+                  </button>
+                  <span className="col-start-2 md:col-start-auto"><Side item={t.keep} /></span>
+                  <span className="col-start-2 flex items-center gap-2 md:col-start-auto md:flex-col md:items-end md:gap-1">
+                    <span className="tabular-nums" title={`${t.bills} of ${t.aBills} dispatched bills`}>{t.bills}/{t.aBills}</span>
+                    {t.asked ? <Chip tone="blue" title={`Merge request ${t.asked}`}>Waiting for approval</Chip> : <Chip tone={tone}>{label}</Chip>}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {tickable.length ? (
+            <SelectBar total={tickable.length} selected={tickable.filter((t) => sel.has(keyOf(t))).length} label="Select all"
+              onAll={(on) => setSel((s) => { const next = new Set(s); for (const t of tickable) { if (on) next.add(keyOf(t)); else next.delete(keyOf(t)); } return next; })}
+              note={ticked.length > tickable.filter((t) => sel.has(keyOf(t))).length ? `${ticked.length} ticked in all groups` : null}>
+              {ticked.length ? (
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={send}>Ask to merge {ticked.length}</button>
+              ) : null}
+            </SelectBar>
+          ) : null}
+        </>
+      ) : <p className={SUBTLE}>No twins found.</p>}
+    </div>
+  );
+}
