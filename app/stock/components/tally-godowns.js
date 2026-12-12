@@ -27,7 +27,7 @@ async function call(url, options) {
 
 function mode(g) {
   if (g.loadsInApp) return <Chip tone="green">Trucks load in the app</Chip>;
-  if (g.startDate) return <Chip tone="blue">Follows Tally from {day(g.startDate)}</Chip>;
+  if (g.startDate) return <Chip tone="blue">Follows Tally from {g.openingAt ? 'the read of ' : ''}{day(g.startDate)}</Chip>;
   return <Chip>Stored only</Chip>;
 }
 
@@ -49,14 +49,15 @@ export function TallyGodowns({ ask, run }) {
 
   // Follow Tally from a day: preview, confirm, then the sales and purchases since are taken in batches.
   const followFrom = async (g) => {
-    const day0 = from[g.id] || '';
-    if (!day0) { toast.error('Pick the day to follow Tally from.'); return; }
+    const day0 = g.openingAt ? null : from[g.id] || '';
+    if (day0 === '') { toast.error('Pick the day to follow Tally from.'); return; }
     let preview;
     try { preview = await call(API, { method: 'PATCH', body: JSON.stringify({ action: 'follow', locationId: g.id, from: day0, preview: true }) }); }
     catch (err) { toast.error(err.message); return; }
-    ask(`${g.name} follows Tally from ${day(day0)}?`,
+    const since = preview.fromRead ? `the Tally read of ${day(preview.from)}` : day(preview.from);
+    ask(`${g.name} follows Tally from ${since}?`,
       `From then on, each Tally sale at ${g.name} leaves its stock as soon as it syncs, with no loading step, and each Tally purchase there enters it. `
-        + `Since ${day(day0)}: ${n(preview.sales)} sale${preview.sales === 1 ? '' : 's'} go out and ${n(preview.purchases)} purchase${preview.purchases === 1 ? '' : 's'} come in now. `
+        + `${preview.fromRead ? 'Entered in Tally since that read (late bills too)' : `Since ${day(preview.from)}`}: ${n(preview.sales)} sale${preview.sales === 1 ? '' : 's'} go out and ${n(preview.purchases)} purchase${preview.purchases === 1 ? '' : 's'} come in now. `
         + 'A sale bigger than the app\'s stock there moves nothing and waits under To review → Not enough stock. '
         + `${preview.stocked ? '' : `${g.name} holds no stock in the app yet, so every sale would wait: make its opening first. `}Logged.`,
       () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'follow', locationId: g.id, from: day0 }) })
@@ -107,7 +108,10 @@ export function TallyGodowns({ ask, run }) {
               </span>
               <span className="flex flex-wrap items-center gap-2">
                 {can ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => opening(g)}>Opening from Tally…</button> : null}
-                {!g.loadsInApp && !g.startDate && !can ? (
+                {!g.loadsInApp && !g.startDate && !can && !g.openingSheet && g.openingAt ? (
+                  <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={() => followFrom(g)}>Follow Tally from the read…</button>
+                ) : null}
+                {!g.loadsInApp && !g.startDate && !can && !g.openingSheet && !g.openingAt ? (
                   <>
                     <input type="date" aria-label={`Follow Tally from, ${g.name}`} className={`${FORM_INPUT_CLASS} w-36`} max={today()}
                       value={from[g.id] || ''} onChange={(e) => setFrom((f) => ({ ...f, [g.id]: e.target.value }))} />
