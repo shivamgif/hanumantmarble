@@ -121,6 +121,7 @@ const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
 const requestSource = (row) => {
   const changes = row?.requested_changes || {};
   const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
+  if (changes.merges) return `Product merge · ${changes.merges.length} twin${changes.merges.length === 1 ? '' : 's'}`;
   if (changes.merge) return `Product merge · ${changes.dropName} → ${changes.keepName}`;
   if (row?.request_type === 'transfer') return `Stock move · ${changes.fromName} → ${changes.toName} · ${items(changes.lines?.length || 0)}`;
   if (changes.lines) return `${changes.sheetNumber ? `Count sheet ${changes.sheetNumber}` : 'Stock count'} · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
@@ -346,7 +347,14 @@ export default function AdminDashboard() {
         if (json?.idempotent) {
           toast({ type: 'success', message: 'Already approved; no duplicate stock movement applied' });
         } else {
-          toast({ type: 'success', message: type === 'change-requests' ? 'Request closed.' : 'Approved. Stock is updated.' });
+          const merges = json?.request?.requested_changes?.merges;
+          const skipped = (merges || []).filter((m) => !m.merged);
+          toast({
+            type: skipped.length ? 'warning' : 'success',
+            message: merges
+              ? `${merges.length - skipped.length} of ${merges.length} merged.${skipped.length ? ` Skipped: ${skipped.map((m) => `${m.dropName} (${m.skipped})`).join('; ')}` : ''}`
+              : type === 'change-requests' ? 'Request closed.' : 'Approved. Stock is updated.',
+          });
         }
       } else if (action === 'delete') {
         toast({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
@@ -570,7 +578,7 @@ export default function AdminDashboard() {
       loading: false,
       kind: 'change-request',
       title: row.request_number || `Change Request #${row.id}`,
-      description: row.requested_changes?.merge ? 'Two products to merge into one' : row.request_type === 'transfer' ? 'Stock to move between godowns' : row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
+      description: row.requested_changes?.merges ? 'Twin products to merge' : row.requested_changes?.merge ? 'Two products to merge into one' : row.request_type === 'transfer' ? 'Stock to move between godowns' : row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
       record: row,
       items: [],
       documents: [],
@@ -1822,7 +1830,26 @@ export default function AdminDashboard() {
                   />
                 ),
               },
-              previewState.record?.requested_changes?.merge ? {
+              previewState.record?.requested_changes?.merges ? {
+                title: `Merging ${previewState.record.requested_changes.merges.length} twins (approving re-checks each)`,
+                children: (
+                  <ul className="divide-y divide-border rounded-lg border border-border">
+                    {previewState.record.requested_changes.merges.map((m) => {
+                      const stock = (id) => (previewState.record.requested_changes.products || []).find((p) => p.id === id)?.stock || [];
+                      return (
+                        <li key={m.dropId} className="grid gap-1 px-4 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-3">
+                          <span className="min-w-0"><span className="block truncate font-medium">{m.dropName} <span className="text-xs text-muted-foreground">#{m.dropId}</span></span>
+                            <span className="text-xs text-muted-foreground">{stock(m.dropId).map((x) => `${x.location}: ${x.qty}`).join(' · ') || 'No stock'} · then inactive</span></span>
+                          <span className="text-xs text-muted-foreground">into</span>
+                          <span className="min-w-0"><span className="block truncate font-medium">{m.keepName} <span className="text-xs text-muted-foreground">#{m.keepId}</span></span>
+                            <span className="text-xs text-muted-foreground">{stock(m.keepId).map((x) => `${x.location}: ${x.qty}`).join(' · ') || 'No stock'}</span>
+                            {m.skipped ? <span className="block text-xs text-rose-700 dark:text-rose-400">Skipped: {m.skipped}</span> : null}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ),
+              } : previewState.record?.requested_changes?.merge ? {
                 title: 'Merging (as asked; approving re-checks it)',
                 children: (
                   <div className="grid gap-3 sm:grid-cols-2">

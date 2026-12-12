@@ -3,7 +3,7 @@ import { getRoleFlags, getStockContext, notifyUsers, recordTimelineEvent, resolv
 import { sql } from '@/lib/db';
 import { lockItems, moveStock, stockLocation } from '@/lib/location-stock.js';
 import { applyCount } from '@/lib/count-sheet.js';
-import { applyMerge } from '@/lib/product-merge.js';
+import { applyMerge, applyMerges } from '@/lib/product-merge.js';
 import { logAudit } from '@/lib/audit-logger';
 
 /** Apply an approved move between godowns: out of one, into the other, both logged. */
@@ -54,7 +54,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
   let changes = row.requested_changes;
   if (action === 'approve' && movesStock) {
     try {
-      changes = await (isMerge ? applyMerge : isTransfer ? applyTransfer : applyCount)(row, session.user.email);
+      changes = await (isMerge ? (row.requested_changes.merges ? applyMerges : applyMerge) : isTransfer ? applyTransfer : applyCount)(row, session.user.email);
     } catch (error) {
       return NextResponse.json({ error: error.message }, { status: 409 }); // rolls back every line
     }
@@ -80,7 +80,14 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
       WHERE id = $5 RETURNING *`,
     [status, JSON.stringify(changes), appUser.id, String(notes || '').trim().slice(0, 500) || null, id]
   );
-  if (isMerge && action === 'approve') {
+  for (const m of isMerge && action === 'approve' ? (changes.merges || []).filter((x) => x.merged) : []) {
+    await logAudit({
+      action: 'merge_items', entityType: 'stock_items', entityId: m.dropId, userId: appUser.id, userEmail: session.user.email,
+      details: `${m.dropName} (#${m.dropId}) merged into ${m.keepName} (#${m.keepId}) by ${row.request_number}`,
+      changes: { keepId: m.keepId, dropId: m.dropId, requestedBy: row.requested_by_user_id, isActive: false }, request,
+    });
+  }
+  if (isMerge && action === 'approve' && !changes.merges) {
     await logAudit({
       action: 'merge_items', entityType: 'stock_items', entityId: changes.dropId, userId: appUser.id, userEmail: session.user.email,
       details: `${changes.dropName} (#${changes.dropId}) merged into ${changes.keepName} (#${changes.keepId}) by ${row.request_number}`,

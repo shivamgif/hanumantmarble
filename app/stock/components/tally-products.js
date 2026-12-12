@@ -7,6 +7,7 @@ import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS
 import { SelectField } from '@/components/ui/select';
 import { parseWordList, unitKind } from '@/lib/tally-products.mjs';
 import { TallyItems } from './tally-items';
+import { TallyTwins } from './tally-twins';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
@@ -296,6 +297,7 @@ export function TallyProducts({ ask, send, run }) {
       </div>
 
       <TallyItems groups={data.groups} gaps={data.gaps} wordsLeft={data.words.length} ask={ask} send={send} run={run} reload={load} />
+      <TallyTwins ask={ask} run={run} />
     </div>
   );
 }
