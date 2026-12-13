@@ -411,6 +411,10 @@ export const FLAT_RATE_VARIANTS = {
 
 const ArrivalItemRow = memo(function ArrivalItemRow({ index, fieldRow, control, item, activeItems, itemNames, onItemNameChange, onGradeChange, t, tc, language, totalItems, onRemoveItem }) {
   const isCatalogItem = Boolean(item?.itemId);
+  // A catalogue product's details are locked, but only those it has: one made
+  // from Tally may have no finish or HSN yet, and a required field must stay typeable.
+  const saved = isCatalogItem ? (activeItems || []).find((it) => String(it.id) === String(item.itemId)) : null;
+  const locked = (key) => isCatalogItem && (!saved || String(saved[key] ?? '').trim() !== '');
   const _sizeSqm = parseSizeLabelSqm(item?.sizeLabel);
   const _piecesPerBox = toNumber(item?.piecesPerBox);
   const _sqmPerBox = _sizeSqm && _piecesPerBox > 0 ? _sizeSqm * _piecesPerBox : null;
@@ -488,14 +492,14 @@ const ArrivalItemRow = memo(function ArrivalItemRow({ index, fieldRow, control, 
         <div>
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{isCatalogItem ? tc.catalogIntelligence : tc.technicalEntry}</div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <StockFormField control={control} name={`items.${index}.brandName`} label={tc.brand} placeholder={tc.brand} disabled={isCatalogItem} list="sg-brandName" />
+            <StockFormField control={control} name={`items.${index}.brandName`} label={tc.brand} placeholder={tc.brand} disabled={locked('brand_name')} list="sg-brandName" />
             <FormField
               control={control}
               name={`items.${index}.divisionName`}
               render={({ field }) => (
                 <FormItem>
                   <FormLabel className={FORM_LABEL_CLASS}>{tc.division}</FormLabel>
-                  {isCatalogItem ? (
+                  {locked('division_name') ? (
                     <Input disabled value={field.value ?? ''} className={FORM_INPUT_CLASS} />
                   ) : (
                     <Select value={field.value || ''} onValueChange={field.onChange}>
@@ -521,7 +525,7 @@ const ArrivalItemRow = memo(function ArrivalItemRow({ index, fieldRow, control, 
               render={({ field }) => (
                 <FormItem>
                   <FormLabel className={FORM_LABEL_CLASS}>{tc.finish}</FormLabel>
-                  {isCatalogItem ? (
+                  {locked('finish') ? (
                     <Input disabled value={field.value ?? ''} className={FORM_INPUT_CLASS} />
                   ) : (
                     <Select value={field.value || ''} onValueChange={field.onChange}>
@@ -566,16 +570,16 @@ const ArrivalItemRow = memo(function ArrivalItemRow({ index, fieldRow, control, 
                 </FormItem>
               )}
             />
-            <StockFormField control={control} name={`items.${index}.sizeWidthMm`} label={`${tc.width} (${tc.mm})`} type="number" placeholder="800" min="0" step="0.01" disabled={isCatalogItem} />
-            <StockFormField control={control} name={`items.${index}.sizeLengthMm`} label={`${tc.length} (${tc.mm})`} type="number" placeholder="800" min="0" step="0.01" disabled={isCatalogItem} />
-            <StockFormField control={control} name={`items.${index}.piecesPerBox`} label={tc.piecesPerBox} type="number" placeholder="2" min="0" disabled={isCatalogItem} />
-            <StockFormField control={control} name={`items.${index}.hsnCode`} label={tc.hsn} placeholder={tc.hsn} list="sg-hsnCode" disabled={isCatalogItem} digitsOnly />
-            <StockFormField control={control} name={`items.${index}.thicknessMm`} label={`${tc.thickness} (${tc.mm})`} type="number" min="0" step="0.01" disabled={isCatalogItem} />
+            <StockFormField control={control} name={`items.${index}.sizeWidthMm`} label={`${tc.width} (${tc.mm})`} type="number" placeholder="800" min="0" step="0.01" disabled={locked('width_mm')} />
+            <StockFormField control={control} name={`items.${index}.sizeLengthMm`} label={`${tc.length} (${tc.mm})`} type="number" placeholder="800" min="0" step="0.01" disabled={locked('length_mm')} />
+            <StockFormField control={control} name={`items.${index}.piecesPerBox`} label={tc.piecesPerBox} type="number" placeholder="2" min="0" disabled={locked('pieces_per_box')} />
+            <StockFormField control={control} name={`items.${index}.hsnCode`} label={tc.hsn} placeholder={tc.hsn} list="sg-hsnCode" disabled={locked('hsn_code')} digitsOnly />
+            <StockFormField control={control} name={`items.${index}.thicknessMm`} label={`${tc.thickness} (${tc.mm})`} type="number" min="0" step="0.01" disabled={locked('thickness_mm')} />
           </div>
         </div>
         {/* className on StockFormField styles the input, not the cell, so the old
             col-span here replaced the input's own styling. Full width on its own. */}
-        <StockFormField control={control} name={`items.${index}.description`} label={tc.description} placeholder="Notes..." disabled={isCatalogItem} />
+        <StockFormField control={control} name={`items.${index}.description`} label={tc.description} placeholder="Notes..." disabled={locked('description')} />
       </div>
     </div>
   );
