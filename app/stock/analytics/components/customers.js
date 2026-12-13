@@ -42,6 +42,7 @@ function loadMaps() {
 // Bubble size in screen pixels, kept as the map zooms: area follows the value,
 // within a narrow band so the biggest PIN does not swamp the map and the
 // smallest stays easy to see and hover.
+const MAP_GREEN = '#15803d';
 const MAX_PX = 24;
 const MIN_PX = 9;
 const metresPerPx = (lat, zoom) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
@@ -170,8 +171,12 @@ export function CustomerMapWidget({ data: fresh, branches, branch, onBranch, onD
   const invoicesLabel = t('dispatchesUnit');
   const mostlyLabel = t('mostlyAt');
   const labels = useMemo(() => ({ customers: customersLabel, invoices: invoicesLabel, mostly: mostlyLabel }), [customersLabel, invoicesLabel, mostlyLabel]);
-  // Same colours as the branch chart: place in the full branch list.
-  const colorFor = useMemo(() => colorOf(branches), [branches]);
+  // Same colours as the branch chart: place in the full branch list, except the
+  // light teal, which washes out on the map: a deep green there instead.
+  const colorFor = useMemo(() => {
+    const of = colorOf(branches);
+    return (name) => (of(name) === SERIES[2] ? MAP_GREEN : of(name));
+  }, [branches]);
   // Branch buttons double as the legend: the colour key, and a click shows
   // only that branch's customers (the page's Branch filter).
   const chip = (value, label, color) => (

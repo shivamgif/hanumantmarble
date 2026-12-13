@@ -359,6 +359,9 @@ export function showroomActionOf(movement) {
 
 // Stone quantity rides on quantity_sqft; everything else on quantity. NUMERIC
 // arrives from pg as a string, so coerce before formatting.
+/** The unit a counted-goods item is counted in: its type's own (pc, pcs, pac…), else bags. */
+export const countedUnit = (item) => item?.unit_label || 'bags';
+
 export function formatShowroomQty(movement) {
   if (movement?.unit_of_measure === 'sqft') {
     return `${Number(movement.quantity_sqft || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} sqft`;

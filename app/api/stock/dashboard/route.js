@@ -114,6 +114,7 @@ export const GET = stockRoute(async function GET(request) {
            ${showroomSelect},
            b.name AS brand_name,
            t.name AS type_name,
+           t.unit_label,
            d.name AS division_name,
            s.label AS size_label,
            s.unit AS size_unit,
