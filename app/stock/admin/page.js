@@ -1178,7 +1178,7 @@ export default function AdminDashboard() {
                         className="group cursor-pointer transition-colors duration-100 hover:bg-muted/60"
                         onClick={() => openShipmentPreview('dispatch', item)}
                       >
-                        <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDateTime(item.dispatch_date).split(',')[0]}</td>
+                        <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDateTime(item.invoice_date || item.dispatch_date)}</td>
                         <td className="px-4 py-2">
                           <div className="flex flex-col gap-1">
                             <span className="w-fit bg-brand-secondary/5 px-2 py-1 rounded-lg border border-brand-secondary/20 font-semibold text-brand-secondary dark:text-indigo-400 text-[11px]">{item.shipment_number}</span>
@@ -1255,7 +1255,7 @@ export default function AdminDashboard() {
                     <div className="flex justify-between items-start">
                       <div>
                         <p className="text-xs font-medium text-slate-400 mb-1">{t('date')}</p>
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDateTime(item.dispatch_date).split(',')[0]}</p>
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDateTime(item.invoice_date || item.dispatch_date)}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-xs font-medium text-slate-400 mb-1">Customer</p>
@@ -2191,7 +2191,7 @@ export default function AdminDashboard() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {[
                         { label: td('shipmentNo'), value: previewState.record?.shipment_number, isBold: true },
-                        { label: td('date'), value: formatDateTime(previewState.record?.arrival_date || previewState.record?.dispatch_date || previewState.record?.created_at) },
+                        { label: td('date'), value: formatDateTime(previewState.record?.arrival_date || previewState.record?.invoice_date || previewState.record?.dispatch_date || previewState.record?.created_at) },
                         { label: td('truck'), value: previewState.record?.truck_license_plate },
                         { label: td('driver'), value: previewState.record?.driver_name },
                         { label: td('status'), value: previewState.record?.status || previewState.record?.approval_status },
