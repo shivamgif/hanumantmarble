@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -104,6 +104,13 @@ export function useBatchRun() {
 }
 
 export function BatchDialog({ job, onClose, onStop }) {
+  // A clean finish closes itself after a second; errors and stops stay to be read.
+  const done = job && !job.running && !job.error && !job.stopped;
+  useEffect(() => {
+    if (!done) return undefined;
+    const t = setTimeout(onClose, 1000);
+    return () => clearTimeout(t);
+  }, [done, onClose]);
   if (!job) return null;
   const pct = job.total ? Math.round((job.sent / job.total) * 100) : 100;
   const left = job.total - job.sent;
