@@ -2,10 +2,13 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
-import { netRevenueExpr } from '@/lib/stock-analytics-sql.mjs';
+import { invoiceDayExpr, netRevenueExpr } from '@/lib/stock-analytics-sql.mjs';
+
+// Lists date a dispatch by its bill: it is often logged days later.
+const INVOICE_DAY = invoiceDayExpr('sos');
 
 const SORT_COLS = {
-  datetime: 'dispatch_date',
+  datetime: 'invoice_date',
   shipment: 'shipment_number',
   customer: 'customer_name',
   quantities: 'total_tile_qty',
@@ -15,7 +18,7 @@ const SORT_COLS = {
 
 // Sorts that need no line items: the page's ids are picked first, so only those
 // 25 dispatches are joined and summed instead of every dispatch ever made.
-const PAGE_FIRST = { datetime: 'sos.created_at', shipment: 'sos.shipment_number', customer: 'c.name', status: 'sos.status' };
+const PAGE_FIRST = { datetime: INVOICE_DAY, shipment: 'sos.shipment_number', customer: 'c.name', status: 'sos.status' };
 
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
@@ -40,7 +43,7 @@ export const GET = stockRoute(async function GET(request) {
     ? (appUser?.division_ids?.length ? appUser.division_ids : [-1])
     : null;
 
-  const sortCol = SORT_COLS[sortKey] || 'dispatch_date';
+  const sortCol = SORT_COLS[sortKey] || 'invoice_date';
 
   try {
     const params = [];
@@ -88,7 +91,7 @@ export const GET = stockRoute(async function GET(request) {
     const days = searchParams.get('days');
     if (/^\d{1,4}$/.test(days ?? '')) {
       params.push(Number(days));
-      searchFilter += ` AND sos.created_at >= (((NOW() AT TIME ZONE 'Asia/Kolkata')::date - $${pIdx++}::int)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+      searchFilter += ` AND ${INVOICE_DAY} >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date - $${pIdx++}::int`;
     }
     // ?invoiceNumber=13421: exactly that bill, for the form's "already used" note.
     const invoiceNumber = searchParams.get('invoiceNumber')?.trim();
@@ -112,7 +115,7 @@ export const GET = stockRoute(async function GET(request) {
            LEFT JOIN stock_customers c ON c.id = sos.customer_id
            LEFT JOIN stock_sales_invoices si ON si.id = sos.sales_invoice_id
            ${where}
-           ORDER BY ${pageSort} ${sortDir} NULLS LAST, sos.id DESC
+           ORDER BY ${pageSort} ${sortDir} NULLS LAST, sos.created_at ${sortDir}, sos.id DESC
            LIMIT ${limitParam} OFFSET ${offsetParam})`
       : '';
 
@@ -126,6 +129,7 @@ export const GET = stockRoute(async function GET(request) {
          sos.truck_license_plate_snapshot AS truck_license_plate,
          sos.driver_name_snapshot AS driver_name,
          sos.created_at AS dispatch_date,
+         (${INVOICE_DAY})::text AS invoice_date,
          sos.status,
          sos.approval_status,
          sos.payment_status,
@@ -162,7 +166,7 @@ export const GET = stockRoute(async function GET(request) {
        ${pageSort ? 'WHERE sos.id IN (SELECT id FROM page)' : where}
        GROUP BY sos.id, sos.shipment_number, sos.truck_license_plate_snapshot, sos.driver_name_snapshot,
                 sos.created_at, sos.status, sos.approval_status, sos.payment_status, sos.sales_invoice_id, sos.tally_voucher_id, c.name, c.phone
-       ORDER BY ${sortCol} ${sortDir} NULLS LAST, sos.id DESC
+       ORDER BY ${sortCol} ${sortDir} NULLS LAST, sos.created_at ${sortDir}, sos.id DESC
        ${pageSort ? '' : `LIMIT ${limitParam} OFFSET ${offsetParam}`}`,
       params
     );

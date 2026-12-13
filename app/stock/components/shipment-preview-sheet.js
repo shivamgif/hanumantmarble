@@ -201,7 +201,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
   );
 
   // Header: who it's with, then the paperwork identity and state on one line.
-  const shipmentDate = isInboundPreview ? r.arrival_date : (r.dispatch_date || r.created_at);
+  const shipmentDate = isInboundPreview ? r.arrival_date : (r.invoice_date || r.dispatch_date || r.created_at);
   const sheetTitle = isStock
     ? (r.name || previewState.title)
     : ((isInboundPreview ? r.supplier_name : r.customer_name) || previewState.title);

@@ -14,7 +14,7 @@ import { ToLoadList } from './to-load';
 import { TabTrack } from './tab-track';
 import { useInvoiceText } from './invoice-form';
 import { DraftNotice } from './stock-form-fields';
-import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
+import { groupRowsByDay } from '../lib/group-by-day.mjs';
 import { ProductSalesReport } from './product-sales-report';
 import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { EmptyList, ExportButton, PeriodSelect } from './list-tools';
@@ -45,7 +45,7 @@ function InvoicePicker({ invoices = [], value, onPick, onClear, disabled }) {
 }
 
 const dispatchColumns = (withPrices) => [
-  { id: 'date', label: 'Date', value: (row) => formatDateTime(row.dispatch_date || row.created_at) },
+  { id: 'date', label: 'Date', value: (row) => formatDateTime(row.invoice_date || row.dispatch_date || row.created_at) },
   { id: 'invoice', label: 'Invoice No', value: (row) => row.invoice_number || '' },
   { id: 'shipment', label: 'Dispatch No', value: (row) => row.shipment_number || '' },
   { id: 'customer', label: 'Customer Name', value: (row) => row.customer_name || '' },
@@ -135,11 +135,13 @@ export function DispatchesPanel({
   // Sorted by date, rows are bunched per day so the date prints once; any other
   // sort keeps a date on every row, where a heading per row would only add noise.
   const dispatchGrouped = dispatchSort.key === 'datetime';
-  const dispatchDateOf = (d) => d.dispatch_date || d.created_at;
+  // The bill's day: dispatches are often logged days after the invoice.
+  const dispatchDateOf = (d) => d.invoice_date || d.dispatch_date || d.created_at;
   const dispatchGroups = dispatchGrouped
     ? groupRowsByDay(dispatchPagination.rows, dispatchDateOf, { today: tc.today, yesterday: tc.yesterday, locale: tc.dateLocale })
     : dispatchPagination.rows.map((d) => ({ key: d.id, label: formatDateTime(dispatchDateOf(d)), rows: [d] }));
-  const dispatchWhen = (d) => (dispatchGrouped ? formatTime(dispatchDateOf(d), tc.dateLocale) : formatDateTime(dispatchDateOf(d)));
+  // A bill has a day, not a time: grouped rows already sit under their day.
+  const dispatchWhen = (d) => (dispatchGrouped ? null : formatDateTime(dispatchDateOf(d)));
   // The number sends the dispatch's invoice on WhatsApp (the icon calls); neither opens the preview.
   const phoneLink = (d) => (
     <PhoneLinks phone={d.customer_phone_number} api={whatsappApi(d, userRole)} label={d.invoice_number || ''} className="text-slate-600 dark:text-slate-300" />
@@ -299,8 +301,7 @@ export function DispatchesPanel({
                       {phoneLink(d)}
                       {d.customer_phone_number ? <span aria-hidden="true">·</span> : null}
                       {invoiceLink(d)}
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{dispatchWhen(d)}</span>
+                      {dispatchWhen(d) && <><span aria-hidden="true">·</span><span className="tabular-nums">{dispatchWhen(d)}</span></>}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
                       {Number(d.total_sqft_qty || 0) > 0 && (
@@ -416,7 +417,7 @@ export function DispatchesPanel({
                       {phoneLink(d)}
                       {d.customer_phone_number ? <span aria-hidden="true">·</span> : null}
                       {invoiceLink(d)}
-                      <span aria-hidden="true">·</span><span className="tabular-nums">{dispatchWhen(d)}</span>
+                      {dispatchWhen(d) && <><span aria-hidden="true">·</span><span className="tabular-nums">{dispatchWhen(d)}</span></>}
                     </div>
                   </td>
                   <td className="px-4 py-2">

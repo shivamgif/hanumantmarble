@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getRoleFlags, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
-import { netRevenueExpr } from '@/lib/stock-analytics-sql.mjs';
+import { invoiceDayExpr, netRevenueExpr } from '@/lib/stock-analytics-sql.mjs';
 
 function fetchDashboardUsers() {
   return sql(
@@ -87,7 +87,7 @@ export const GET = stockRoute(async function GET(request) {
       sql(
         `SELECT sos.id, sos.shipment_number, sos.truck_license_plate_snapshot AS truck_license_plate, sos.driver_name_snapshot AS driver_name,
                 COALESCE(c_direct.name, c_so.name) AS customer_name,
-                sos.created_at AS dispatch_date, sos.status,
+                sos.created_at AS dispatch_date, (${invoiceDayExpr('sos')})::text AS invoice_date, sos.status,
                 COALESCE(SUM(soi.loaded_whole_qty), 0) as total_whole_qty, COALESCE(SUM(soi.loaded_broken_qty), 0) as total_broken_qty,
                 COALESCE(SUM(soi.qty_sqft), 0) as total_sqft_qty,
                 COALESCE(SUM(${netRevenue}), 0) as total_selling_price_excl
@@ -99,7 +99,7 @@ export const GET = stockRoute(async function GET(request) {
          LEFT JOIN stock_customers c_so ON c_so.id = sso.customer_id
          WHERE sos.approval_status = 'pending'
          GROUP BY sos.id, c_direct.name, c_so.name
-         ORDER BY sos.created_at DESC`,
+         ORDER BY invoice_date DESC, sos.created_at DESC`,
         []
       ),
       sql(
