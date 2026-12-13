@@ -13,6 +13,7 @@ import { pickGodown } from '@/lib/location-stock.mjs';
 import {
   FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime,
   SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, invalidateShipmentCache,
+  countedUnit,
 } from '../lib/stock-utils';
 
 export const WRITE_ROLES = ['admin', 'manager', 'stock_maintainer'];
@@ -176,7 +177,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
   }, [state, openAction, submit]);
 
   const fmt = (n) => (isStone ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : n);
-  const fmtHave = (n) => `${fmt(n)} ${isStone ? 'sqft' : item?.unit_of_measure === 'bag' ? 'bags' : 'boxes'}`;
+  const fmtHave = (n) => `${fmt(n)} ${isStone ? 'sqft' : item?.unit_of_measure === 'bag' ? countedUnit(item) : 'boxes'}`;
 
   return (
     <div className="space-y-6">

@@ -21,7 +21,7 @@ import { useWatch } from 'react-hook-form';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
-import { FORM_LABEL_CLASS, FORM_INPUT_CLASS } from '../lib/stock-utils';
+import { FORM_LABEL_CLASS, FORM_INPUT_CLASS, countedUnit } from '../lib/stock-utils';
 
 const MAX_RESULTS = 200;
 
@@ -364,7 +364,7 @@ export function itemStockSummary(item) {
   }
   const whole = Number(item.current_whole_qty ?? 0);
   const broken = Number(item.current_broken_qty ?? 0);
-  const unit = item.unit_of_measure === 'bag' ? 'bags' : 'whole';
+  const unit = item.unit_of_measure === 'bag' ? countedUnit(item) : 'whole';
   const parts = [`${whole} ${unit}`];
   if (broken > 0) parts.push(`${broken} broken`);
   return parts.join(' · ') + promised(item);

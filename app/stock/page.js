@@ -44,6 +44,7 @@ import {
   invalidateShipmentCache,
   shipmentCache,
   tabButtonClass,
+  countedUnit,
 } from './lib/stock-utils';
 import { ErrorBox } from './components/error-box';
 import { PageHeader } from './components/page-header';
@@ -1413,7 +1414,7 @@ export default function StockDashboard() {
       : Number(item.current_whole_qty || 0) + Number(item.current_broken_qty || 0);
     // Per-division on-hand split, one entry per division and unit: boxes, bags
     // and sqft never add up, and a division can hold more than one of them.
-    const unitOf = (item) => (item.unit_of_measure === 'bag' ? 'bags' : item.unit_of_measure === 'sqft' ? 'sqft' : 'boxes');
+    const unitOf = (item) => (item.unit_of_measure === 'bag' ? countedUnit(item) : item.unit_of_measure === 'sqft' ? 'sqft' : 'boxes');
     const byDivision = new Map();
     const unitsPerDivision = new Map();
     for (const item of items) {

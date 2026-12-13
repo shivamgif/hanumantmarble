@@ -6,7 +6,7 @@ import { ItemEditBar, ItemInputs } from './item-edit';
 import { CountSheets } from './count-sheets';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS, countedUnit } from '../lib/stock-utils';
 import { showroomSplit } from '@/lib/stock-showroom';
 
 const fmtQty = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -25,7 +25,7 @@ function stockQty(item, t) {
   const reorder = Number(item.reorder_level || 0);
   if (item.unit_of_measure === 'bag') {
     const n = Number(item.current_whole_qty || 0);
-    return { value: fmtQty(n), unit: 'bags', low: reorder > 0 && n <= reorder };
+    return { value: fmtQty(n), unit: countedUnit(item), low: reorder > 0 && n <= reorder };
   }
   if (item.unit_of_measure === 'sqft') {
     const n = Number(item.current_sqft || 0);

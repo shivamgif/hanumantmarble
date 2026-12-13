@@ -108,7 +108,7 @@ export function LoadBanner({ load, tc }) {
 }
 
 const QTY_FIELD = (row) => (row.itemCategory === 'stone' ? 'qtySqft' : row.itemCategory === 'bag' ? 'qtyBags' : row.fromBroken ? 'loadedBrokenQty' : 'loadedWholeQty');
-const unitOf = (row, tc) => (row.fromBroken ? tc.brokenShort : row.itemCategory === 'bag' ? tc.bagsTab : row.itemCategory === 'stone' ? 'sqft' : row.sellUnit === 'piece' ? tc.pieces : tc.boxes);
+const unitOf = (row, tc, item) => (row.fromBroken ? tc.brokenShort : row.itemCategory === 'bag' ? (item?.unit_label || tc.bagsTab) : row.itemCategory === 'stone' ? 'sqft' : row.sellUnit === 'piece' ? tc.pieces : tc.boxes);
 
 /** One line of the Load sheet: what Tally billed, what is left, and how much goes on this truck. */
 export function LoadLineRow({ index, info, allItems, godown, tc }) {
@@ -118,7 +118,7 @@ export function LoadLineRow({ index, info, allItems, godown, tc }) {
   const listed = (allItems || []).find((item) => String(item.id) === String(row.itemId));
   const here = godown ? atGodown(listed, godown.id) : listed;
   const over = here && !row.skip && isOverStock(row, here);
-  const unit = unitOf(row, tc);
+  const unit = unitOf(row, tc, listed);
   const set = (qty, skip) => {
     setValue(`items.${index}.${field}`, String(qty), { shouldDirty: true, shouldValidate: true });
     setValue(`items.${index}.skip`, skip, { shouldDirty: true, shouldValidate: true });
