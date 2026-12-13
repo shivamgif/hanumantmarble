@@ -8,7 +8,7 @@ import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { syncTallyDraftsSince } from '@/lib/tally-drafts';
 import {
-  cleanName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
+  cleanName, finishFromName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
 // Settings → Tally → Products (Phase 2B): spelling fixes for Tally's words, what
@@ -392,6 +392,7 @@ async function createItems(body, user, request) {
       thicknessMm: sizeRow?.thickness_mm ?? null,
       piecesPerBox: pieces,
       grade,
+      finish: tile ? finishFromName(t.name) : null,
     });
     await sql(
       `INSERT INTO tally_links (kind, tally_name, target_id, confirmed_by_user_id) VALUES ('item', $1, $2, $3)`,

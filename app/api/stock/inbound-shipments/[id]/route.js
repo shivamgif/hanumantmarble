@@ -9,6 +9,7 @@ import { assignShipmentToTrip, deleteTripIfEmpty, findTrip, parseFreight } from 
 import { syncPurchaseVoucher, withBooks } from '@/lib/accounts-db';
 import { updateRatesFromPurchase } from '@/lib/price-update';
 import { godownOrDefault, lockItems, moveStock } from '@/lib/location-stock.js';
+import { fillBlankDetails } from '@/lib/item-master';
 
 function computeSqmValues(item, size) {
   const widthMm = size?.width_mm;
@@ -942,6 +943,7 @@ async function patchInboundShipment(request, context) {
               : (ordered_qty_sqm > 0 ? Number((priced.effectiveLineCost / ordered_qty_sqm).toFixed(2)) : Number(item.landedCost || item.unitPrice || 0));
 
             let resolvedItemId = Number(item.itemId);
+            if (!isBag) await fillBlankDetails(resolvedItemId, item);
             if (isBag) {
               const masterRow = await resolveBagItemMaster(item, schemaCaps);
               if (masterRow?.id) resolvedItemId = Number(masterRow.id);
