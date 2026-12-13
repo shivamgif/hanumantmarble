@@ -39,9 +39,11 @@ function loadMaps() {
   return mapsLoading;
 }
 
-// Bubble size in screen pixels, kept as the map zooms: area follows the value.
-const MAX_PX = 34;
-const MIN_PX = 6;
+// Bubble size in screen pixels, kept as the map zooms: area follows the value,
+// within a narrow band so the biggest PIN does not swamp the map and the
+// smallest stays easy to see and hover.
+const MAX_PX = 24;
+const MIN_PX = 9;
 const metresPerPx = (lat, zoom) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
 
 // Google draws with real colours, not CSS variables.
@@ -109,10 +111,10 @@ function PinMap({ pins, metric, onPick, labels, colorFor }) {
           center: { lat: p.lat, lng: p.lng },
           radius: px * metresPerPx(p.lat, zoom),
           fillColor: color,
-          fillOpacity: 0.8,
-          strokeColor: '#ffffff', // a ring keeps overlapping bubbles apart
+          fillOpacity: 0.55, // see-through, so overlaps and the streets under them show
+          strokeColor: color, // a solid ring in the same colour gives light fills an edge
           strokeOpacity: 1,
-          strokeWeight: 1.5,
+          strokeWeight: 2,
           zIndex: i, // the smaller drawn last, on top
         });
         circle.px = px;
