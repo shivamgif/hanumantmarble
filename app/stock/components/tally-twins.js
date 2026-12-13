@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
-import { PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
+import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { TabTrack } from './tab-track';
 import { finishOf } from '@/lib/product-twins.mjs';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
@@ -20,7 +20,7 @@ const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(
 const GROUPS = [
   ['ready', 'Ready', 'green', 'Same unit and pieces a box: the product made from Tally goes into the one staff use, which keeps its stock.'],
   ['check', 'Check', 'amber', 'Matt and polished, another size, or a code letter on each name (J / KV2, M/C / M/S): merge only if they are the same tile. If a detail is just saved wrong, correct it on the Stock page first: the kept product keeps its own details.'],
-  ['unit', 'Fix unit first', 'red', 'The unit or pieces a box differ. Correct the wrong product on the Stock page first; the pair is then Ready.'],
+  ['unit', 'Fix unit first', 'red', 'The unit or pieces a box differ. Pieces a box: tap the right count under the pair to save it on both, and the pair moves on. A different unit (box, sqft, bag) is still corrected on the Stock page.'],
 ];
 const COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_4.5rem]';
 const keyOf = (t) => `${t.keepId}-${t.dropId}`;
@@ -87,6 +87,23 @@ export function TallyTwins({ ask, run }) {
   const ticked = pairs.filter((t) => sel.has(keyOf(t)) && canTick(t));
   const toggle = (t, on) => setSel((s) => { const next = new Set(s); if (on) next.add(keyOf(t)); else next.delete(keyOf(t)); return next; });
 
+  // A pair that differs only in pieces a box: the right count is one of the two
+  // (same tile), so each side's count is one tap that sets the other to it.
+  const piecesFix = (t) => {
+    const [a, b] = [t.keep, t.drop];
+    if (a.unit_of_measure !== 'box' || b.unit_of_measure !== 'box') return [];
+    return [[a, b], [b, a]].filter(([from, to]) => from.pieces_per_box && Number(from.pieces_per_box) !== Number(to.pieces_per_box));
+  };
+  const setPieces = (from, to) => ask(`${to.name}: ${from.pieces_per_box} a box?`,
+    `${to.name} #${to.id} is saved as ${to.pieces_per_box || 'no'} pieces a box; ${from.name} #${from.id} as ${from.pieces_per_box}. `
+      + `This saves ${from.pieces_per_box} a box on #${to.id}. Its box count stays as it is.`,
+    () => run({
+      title: `Saving ${from.pieces_per_box} a box`,
+      finish: () => 'Saved: the pair moves to Ready or Check.',
+      after: load,
+      steps: [{ label: 'Saving', rows: [{ id: to.id, piecesPerBox: Number(from.pieces_per_box) }], size: 1, url: '/api/stock/items', body: (items) => ({ items }) }],
+    }));
+
   const send = () => {
     const rows = ticked.map((t) => ({ keepId: t.keepId, dropId: t.dropId }));
     const requests = Math.ceil(rows.length / data.batch);
@@ -141,6 +158,16 @@ export function TallyTwins({ ask, run }) {
                     <span className="tabular-nums" title={`${t.bills} of ${t.aBills} dispatched bills`}>{t.bills}/{t.aBills}</span>
                     {t.asked ? <Chip tone="blue" title={`Merge request ${t.asked}`}>Waiting for approval</Chip> : <Chip tone={tone}>{label}</Chip>}
                   </span>
+                  {t.group === 'unit' && piecesFix(t).length ? (
+                    <span className="col-start-2 flex flex-wrap items-center gap-2 md:col-span-3 md:col-start-2">
+                      <span className={SUBTLE}>Pieces a box for both:</span>
+                      {piecesFix(t).map(([from, to]) => (
+                        <button key={from.id} type="button" className={PILL_BUTTON_CLASS} onClick={() => setPieces(from, to)}>
+                          {from.pieces_per_box} a box
+                        </button>
+                      ))}
+                    </span>
+                  ) : null}
                 </div>
               );
             })}
