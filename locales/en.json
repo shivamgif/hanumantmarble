@@ -830,6 +830,8 @@
       "duplicateItems": "Duplicate Products",
       "duplicateItemsSubtitle": "The same tile entered twice under slightly different names, so its stock sits split across two products",
       "duplicatePairs": "Pairs",
+      "searchDuplicates": "Search by product name or number",
+      "noDuplicateMatch": "No pair matches “{query}”.",
       "confidentPairs": "Confident",
       "productsInvolved": "Products",
       "strandedStock": "Stock on the older row",
