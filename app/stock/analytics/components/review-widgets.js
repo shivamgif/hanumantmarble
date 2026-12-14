@@ -6,7 +6,7 @@ import { Fragment, useState } from 'react';
 import { ChevronDown, Copy, Merge, Truck } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
-import { PILL_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
+import { FORM_INPUT_CLASS, PILL_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
 import {
   AnalyticsCard,
   EmptyState,
@@ -331,6 +331,7 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
   const { language } = useLanguage();
   const t = (key) => getTranslation(`stock.analytics.${key}`, language);
   const [openPair, setOpenPair] = useState(null);
+  const [query, setQuery] = useState('');
 
   if (!pairs || pairs.length === 0) {
     return (
@@ -341,6 +342,13 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
   }
 
   const strandedValue = Number(summary?.strandedValue || 0);
+  // Every word typed must be in one of the two names, punctuation ignored:
+  // "k 12695 pol" finds "K-12695- Pol-Dark".
+  const plain = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const words = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const shown = words.length
+    ? pairs.filter((pair) => pair.items.some((item) => words.every((w) => plain(item.name).includes(w))))
+    : pairs;
 
   return (
     <AnalyticsCard
@@ -371,7 +379,19 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
         </div>
       </div>
 
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-border/60">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t('searchDuplicates')}
+        aria-label={t('searchDuplicates')}
+        className={`${FORM_INPUT_CLASS} mb-4 sm:max-w-sm`}
+      />
+      {words.length && !shown.length ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">{t('noDuplicateMatch').replace('{query}', query.trim())}</p>
+      ) : null}
+
+      <div className={`hidden overflow-x-auto rounded-lg border border-border/60 ${shown.length ? 'md:block' : ''}`}>
         <table className="w-full text-left text-sm min-w-[720px]">
           <thead>
             <tr className="border-b border-border/60">
@@ -383,7 +403,7 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40">
-            {pairs.map((pair) => {
+            {shown.map((pair) => {
               const isOpen = openPair === pair.key;
               const [a, b] = pair.items;
               return (
@@ -440,7 +460,7 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
       </div>
 
       <div className="md:hidden space-y-4">
-        {pairs.map((pair) => {
+        {shown.map((pair) => {
           const isOpen = openPair === pair.key;
           const [a, b] = pair.items;
           return (

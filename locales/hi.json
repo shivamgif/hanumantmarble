@@ -829,6 +829,8 @@
       "duplicateItems": "डुप्लिकेट प्रोडक्ट",
       "duplicateItemsSubtitle": "एक ही टाइल थोड़े अलग नाम से दो बार दर्ज, जिससे उसका स्टॉक दो प्रोडक्ट में बँट गया",
       "duplicatePairs": "जोड़े",
+      "searchDuplicates": "उत्पाद का नाम या नंबर खोजें",
+      "noDuplicateMatch": "“{query}” से कोई जोड़ा नहीं मिला।",
       "confidentPairs": "पक्के",
       "productsInvolved": "प्रोडक्ट",
       "strandedStock": "पुरानी पंक्ति का स्टॉक",
