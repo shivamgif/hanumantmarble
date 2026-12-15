@@ -74,18 +74,30 @@ const softer = `
   totalDiffuse = mix(vec3(dot(totalDiffuse,vec3(.2126,.7152,.0722))),totalDiffuse,.8);
 `
 
-function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', final='', extras={} }={}) {
+// Tiles drop in, settle with one small bounce and lie flat. worldP stays at the final place.
+const falling = `
+  float k = clamp((lay*1.24-tile.w)/.24,0.,1.);
+  float land = min(1.,k/.72);
+  float high = 1.-land*land + .05*sin(3.14159*clamp((k-.72)/.28,0.,1.));
+  float turn = loose*(1.-land)*(.35+.5*fract(tile.w*47.3));
+  vec3 rel = (transformed-tile.xyz)*smoothstep(0.,.2,k);
+  vec3 axis = normalize(cross(normal,vec3(.31,.17,.93)));
+  rel = rel*cos(turn)+cross(axis,rel)*sin(turn)+axis*dot(axis,rel)*(1.-cos(turn));
+  transformed = tile.xyz+rel+drop*high*loose;
+`
+
+function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', final='', move='', extras={} }={}) {
   mat.customProgramCacheKey = () => key + Number(baked)
   mat.dithering = true // Hides 8-bit steps in soft shadows.
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms, extras)
     const vars = 'varying vec3 worldP; varying vec3 worldN; varying vec2 atlasUV;\n'
-    shader.vertexShader = vars + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.vertexShader = vars + (move && 'attribute vec4 tile; attribute float loose; uniform float lay; uniform vec3 drop;\n') + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       worldP = (modelMatrix * vec4(position,1.)).xyz;
       worldN = inverseTransformDirection(transformedNormal,viewMatrix);
       atlasUV = uv;
-    `)
+    `+move)
     shader.fragmentShader = vars + view + `
       uniform sampler2D irradianceMap;
       uniform sampler2D grain;
@@ -107,7 +119,7 @@ function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', 
       .replace('#include <color_fragment>', '#include <color_fragment>\n'+tint)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n'+gloss)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+normal)
-      .replace('#include <transmission_fragment>', (baked ? lighting : '')+(key === 'wall' || key === 'floor' ? '' : softer)+'\n#include <transmission_fragment>')
+      .replace('#include <transmission_fragment>', (baked ? lighting : '')+(/^(wall|floor)/.test(key) ? '' : softer)+'\n#include <transmission_fragment>')
       .replace('#include <opaque_fragment>', final+'\n#include <opaque_fragment>')
   }
   return mat
@@ -232,10 +244,12 @@ export function finishModel(scene, uniforms) {
 }
 
 // Keep the original Kajaria face and physical module size independent of baked UVs.
-export function tileMaterial(map, choice, wall, uniforms) {
+export function tileMaterial(map, choice, wall, uniforms, fall) {
   const mat = new THREE.MeshStandardMaterial({map,roughness:wall ? .33 : .4,side:THREE.DoubleSide})
-  return finish(mat,uniforms,wall?'wall':'floor',{
+  return finish(mat,uniforms,(wall?'wall':'floor')+(fall ? '-lay' : ''),{
+    move:fall ? falling : '',
     extras:{
+      ...fall,
       joint:{value:new THREE.Color(choice.color)}, halfGap:{value:choice.width/2000},
       hires:{value:Number(choice.hires)}, polish:{value:choice.outdoor ? .3 : 1},
       vertical:{value:Number(choice.pattern==='Vertical')}, stagger:{value:Number(choice.pattern==='Staggered')},
@@ -251,7 +265,7 @@ export function tileMaterial(map, choice, wall, uniforms) {
       vec2 aa = max(fwidth(metres),vec2(.0001));
       vec2 cover = smoothstep(halfGap-aa*.5,halfGap+aa*.5,abs(dist));
       float face = cover.x*cover.y;
-      vec2 id = floor(cell+.5);
+      vec2 id = floor(cell);
       vec2 rnd = fract(sin(vec2(dot(id,vec2(12.99,78.23)),dot(id,vec2(39.35,11.14))))*vec2(4375.5,2373.1));
       ${wall ? 'vec3 tileColor = textureGrad(map,cell,dx,dy).rgb;' : `
       // The catalogue face covers 855 x 600 mm; the small swatch covers a whole tile.

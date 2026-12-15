@@ -8,8 +8,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { mirror } from './mirror'
 import { floors, walls, options, grout, product, rooms } from './catalog.mjs'
-import { markers, panels } from './surfaces.mjs'
+import { covered, markers, panels } from './surfaces.mjs'
 import { finishModel, glass, tileMaterial } from './materials'
+import { frame, layTiles, lightMap } from './lay.mjs'
 import { facadeProbe, lampGlow } from './lighting'
 import { Garden } from './Garden'
 import { pose, detailPose } from './path.mjs'
@@ -26,13 +27,56 @@ class PackedModel extends THREE.Loader {
   }
 }
 
-function Panel({ mesh, finish, textures, faces, outdoor, surface, uniforms, onPick }) {
+function useTile({ finish, textures, faces, outdoor, surface, uniforms, fall }) {
   const face = faces.get(finish.id)
   const material = useMemo(() => tileMaterial(face || textures[finish.id],
-    { ...finish, color:grout[finish.joint], hires:!!face, outdoor }, surface === 'wall', uniforms), [finish, face, textures, outdoor, surface, uniforms])
+    { ...finish, color:grout[finish.joint], hires:!!face, outdoor }, surface === 'wall', uniforms, fall), [finish, face, textures, outdoor, surface, uniforms, fall])
   useEffect(() => () => material.dispose(), [material])
-  return <mesh matrix={mesh.matrixWorld} matrixAutoUpdate={false} userData={{floor:surface==='floor'}}
-    geometry={mesh.geometry} material={material} onClick={onPick} />
+  return material
+}
+
+// The new tiles fall onto the old surface, which stays underneath until the last one lands.
+function Falling({ rect, blocked, mesh, busy, done, ...tile }) {
+  const { camera, invalidate } = useThree()
+  const fall = useMemo(() => {
+    // Walls: mostly outwards, so tiles clear cabinets and shelves. Floors: a low drop, under table height.
+    const [x,y,z] = frame(rect).normal, low = rect[2]<1
+    return { lay:{value:0}, drop:{value:y ? new THREE.Vector3(0,.38,0) : new THREE.Vector3(x*.16,low ? .05 : .5,z*.16)} }
+  }, [rect])
+  const geometry = useMemo(() => {
+    const { position, uv } = mesh.geometry.attributes, points = [], uvs = []
+    for (let i=0;i<position.count;i++) {
+      points.push(new THREE.Vector3().fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld).toArray())
+      uvs.push([uv.getX(i),uv.getY(i)])
+    }
+    return layTiles(rect,tile.finish,camera.position,lightMap(rect,points,uvs),blocked)
+  }, [rect, blocked, mesh, tile.finish, camera])
+  const material = useTile({ ...tile, fall })
+  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => {
+    busy.current++
+    invalidate()
+    return () => { busy.current-- }
+  }, [busy, invalidate])
+  useFrame((_, delta) => {
+    fall.lay.value = Math.min(1,fall.lay.value+Math.min(delta,.05)/2.5)
+    invalidate()
+    if (fall.lay.value === 1) done()
+  })
+  // Hidden from the mirror pass like the floors: it reads the texture that pass writes.
+  return <mesh geometry={geometry} material={material} frustumCulled={false} userData={{floor:tile.surface==='floor'}} />
+}
+
+function Panel({ mesh, rect, blocked, finish, cascade, busy, onPick, ...tile }) {
+  const [laid, setLaid] = useState(finish)
+  const laying = cascade && laid !== finish
+  useEffect(() => { if (!laying) setLaid(finish) }, [laying, finish])
+  const material = useTile({ ...tile, finish:laying ? laid : finish })
+  return <>
+    <mesh matrix={mesh.matrixWorld} matrixAutoUpdate={false} userData={{floor:tile.surface==='floor'}}
+      geometry={mesh.geometry} material={material} onClick={onPick} />
+    {laying && <Falling key={finish.id+finish.pattern} {...tile} rect={rect} blocked={blocked} mesh={mesh} finish={finish} busy={busy} done={() => setLaid(finish)} />}
+  </>
 }
 
 // Full-resolution faces load for the current and next room only, after the first frame.
@@ -42,6 +86,7 @@ function useFaces(design, room, started, invalidate) {
   useEffect(() => {
     if (!started) return
     const at = rooms.findIndex(r => r.id===room.id)
+    const needed = new Set([room,rooms[at+1]].flatMap(entry => Object.values(design[entry?.id] || {}).map(choice => choice.id)))
     for (const entry of [room,rooms[at+1]]) for (const key of ['floor','wall']) {
       const id = design[entry?.id]?.[key]?.id
       const face = id && product(key,{id}).face
@@ -56,6 +101,13 @@ function useFaces(design, room, started, invalidate) {
         map.anisotropy = 8
         map.needsUpdate = true
         cache.set(id,map)
+        // The tour walks through many tiles. Let go of the oldest ones from other rooms.
+        for (const [old,texture] of cache) {
+          if (cache.size<=10) break
+          if (!texture || needed.has(old)) continue
+          cache.delete(old)
+          setTimeout(() => texture.dispose(),1000)
+        }
         loaded(n => n+1)
         invalidate()
       }).catch(() => cache.delete(id))
@@ -141,7 +193,7 @@ function Resources(props) {
   return irradiance && <House {...props} irradiance={irradiance} />
 }
 
-function House({ irradiance, design, dark, reduced, progress, room, focus, pins, edit, ready }) {
+function House({ irradiance, design, look, cascade, dark, reduced, progress, room, focus, pins, edit, ready }) {
   const { camera, gl, scene, invalidate, size, setFrameloop } = useThree()
   const gltf = useLoader(PackedModel, '/showroom/villa.glb.bin')
   const images = useLoader(THREE.TextureLoader, maps)
@@ -168,8 +220,9 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     const receivers = finishModel(model, uniforms)
     return { model, receivers, doorGlass:glass(uniforms) }
   }, [gltf,uniforms])
+  const busy = useRef(0)
   const hemi = useRef(), sun = useRef(), lamp = useRef(), doors = useRef()
-  const budget = useRef({ last:0, time:0, slow:0, sharp:false, moving:1.25 })
+  const budget = useRef({ last:0, time:0, frames:0, spent:0, sharp:false, moving:1.25, light:false })
   const day = useMemo(() => new THREE.Color('#ffebcc'), [])
   const moon = useMemo(() => new THREE.Color('#a4c6ff'), [])
   const point = useMemo(() => new THREE.Vector3(), [])
@@ -228,7 +281,16 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
   }, [camera, size, invalidate])
 
   const [started,setStarted] = useState(false)
-  const faces = useFaces(design, room, started, invalidate)
+  const faces = useFaces(look || design, room, started, invalidate)
+  // Build the falling-tile shaders while the visitor looks around, so the first cascade does not hitch.
+  useEffect(() => {
+    if (!started || reduced) return
+    const fall = { lay:{value:0}, drop:{value:new THREE.Vector3()} }
+    const group = new THREE.Group(), shape = layTiles(panels.kitchen.wall,{ width:2 },camera.position,() => [0,0])
+    for (const wall of [true,false]) group.add(new THREE.Mesh(shape,tileMaterial(textures[floors[0].id],{ color:'#fff', width:2 },wall,uniforms,fall)))
+    const timer = setTimeout(() => gl.compileAsync(group,camera,scene).catch(() => {}),1200)
+    return () => { clearTimeout(timer); shape.dispose(); for (const mesh of group.children) mesh.material.dispose() }
+  }, [started, reduced, gl, scene, camera, textures, uniforms])
   const first = useRef(true)
   useFrame((state, delta) => {
     const t = progress.value
@@ -252,18 +314,25 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     // Advance water and leaves only while a frame is already needed.
     if (!reduced) uniforms.clockTime.value += Math.min(delta,.064)
     const perf = budget.current
-    if (perf.last !== t && !reduced) {
+    const moving = !reduced && (perf.last !== t || busy.current>0)
+    if (moving) {
       invalidate()
       perf.last = t
-      if (perf.sharp) { perf.sharp = false; perf.slow = 0; state.setDpr(perf.moving) }
-      else perf.slow = delta>.024 ? perf.slow+1 : 0
-      // Weak GPUs lose the mirror first, then resolution. Neither comes back this visit.
-      if (perf.slow>=6) {
-        perf.slow = 0
-        if (floorMirror.on.value) floorMirror.on.value = 0
-        else if (perf.moving>1) { perf.moving = 1; state.setDpr(1) }
+      if (perf.sharp) { perf.sharp = false; perf.frames = perf.spent = 0; state.setDpr(perf.moving) }
+      else { perf.frames++; perf.spent += delta }
+      // Only a device that stays under 24 fps is slow. Battery savers hold a steady 30.
+      // It loses resolution first, then the mirror, and that only while moving.
+      if (perf.frames>=45) {
+        if (perf.spent/perf.frames>.042) {
+          if (perf.moving>1) { perf.moving = 1; state.setDpr(1) }
+          else perf.light = true
+        }
+        perf.frames = perf.spent = 0
       }
     }
+    const reflect = Number(!(perf.light && moving)), eased = Math.min(.1,delta)/.3
+    floorMirror.on.value = THREE.MathUtils.clamp(reflect,floorMirror.on.value-eased,floorMirror.on.value+eased)
+    if (floorMirror.on.value !== reflect) invalidate()
     if (!perf.sharp) {
       clearTimeout(perf.time)
       perf.time = setTimeout(() => {
@@ -298,7 +367,8 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     <pointLight ref={lamp} position={[5.15,5.81,3.59]} color="#ffcd91" distance={3} />
     {Object.entries(panels).flatMap(([id, entries]) =>
       Object.keys(entries).map(key => (
-        <Panel key={id+key} finish={design[id][key]} mesh={receivers[id+'-'+key]} uniforms={uniforms}
+        <Panel key={id+key} finish={design[id][key]} mesh={receivers[id+'-'+key]} rect={entries[key]} blocked={key === 'floor' ? covered[id] : undefined} uniforms={uniforms}
+          cascade={cascade && id === room.id} busy={busy}
           surface={key} textures={textures} faces={faces} outdoor={id==='approach' || id==='terrace'}
           onPick={id === room.id ? event => { event.stopPropagation(); edit(key) } : undefined} />
       )))}
