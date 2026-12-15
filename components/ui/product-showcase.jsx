@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { BookOpen, Clock, Users, Package, Store, Award } from "lucide-react";
+import { BookOpen, Clock, Users, Package, Store } from "lucide-react";
 import { Button } from "./button";
 
 import { SectionHeading } from "./section-heading";
@@ -102,8 +102,6 @@ export function ProductShowcase() {
         <SectionHeading
           align="left"
           className="mb-12"
-          eyebrow="Trusted Partners"
-          icon={<Award className="w-4 h-4" />}
           title={language === "hi" ? "ब्रांड कैटलॉग" : "Brand catalogues"}
           subtitle={language === "hi" ? "टाइल्स और बाथरूम फिटिंग्स के पूरे कलेक्शन देखें।" : "Explore the full collections of tiles and bathroom fittings."}
         />

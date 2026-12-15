@@ -13,7 +13,6 @@ import {
   Share2, 
   Check, 
   ChevronRight, 
-  Star, 
   Truck, 
   Shield, 
   RotateCcw,
@@ -189,29 +188,12 @@ export default function ProductPage() {
 
           {/* Product Info */}
           <div className="space-y-6">
-            {/* Title & Rating */}
+            {/* Title */}
             <div>
               <Badge variant="outline" className="mb-3 bg-primary/10 text-primary border-primary/20">
                 {productCategory}
               </Badge>
               <h1 className="font-semibold tracking-tight text-3xl sm:text-4xl mb-3">{productName}</h1>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1">
-                  {[...Array(5)].map((_, i) => (
-                    <Star
-                      key={i}
-                      className={cn(
-                        "h-5 w-5",
-                        i < Math.floor(product.rating)
-                          ? "text-yellow-500 fill-yellow-500"
-                          : "text-muted-foreground"
-                      )}
-                    />
-                  ))}
-                  <span className="ml-2 font-medium">{product.rating}</span>
-                </div>
-                <span className="text-muted-foreground">({product.reviews} reviews)</span>
-              </div>
             </div>
 
             {/* Price */}

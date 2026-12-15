@@ -28,6 +28,8 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
     {
       name: "Ceramics Wall North East",
       path: "/Kajaria Ceramics wall_north_east.pdf",
+      // 50 MB here: "download" opens Kajaria's own online copy instead.
+      download: "https://www.kajariaceramics.com/catalogo/ceramic/wall_north_east/",
       brand: "Kajaria"
     },
     {
@@ -158,7 +160,7 @@ export function CatalogueViewer({ brand, defaultOpen = false }) {
 
     const handleZoomIn = () => setScale(prev => Math.min(prev + 0.25, 2))
     const handleZoomOut = () => setScale(prev => Math.max(prev - 0.25, 0.5))
-    const handleDownload = () => window.open(selectedCatalogue.path, '_blank')
+    const handleDownload = () => window.open(selectedCatalogue.download || selectedCatalogue.path, '_blank', 'noopener')
 
     return (
       <div className="flex flex-col flex-1 min-h-0">

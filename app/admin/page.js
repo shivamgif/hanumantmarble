@@ -179,8 +179,6 @@ export default function AdminPage() {
       description: 'Product description goes here.',
       descriptionHi: 'उत्पाद विवरण यहाँ जाएगा।',
       price: 0,
-      rating: 5,
-      reviews: 0,
       inStock: true,
       features: ['Feature 1'],
       featuresHi: ['विशेषता 1'],

@@ -1,5 +1,5 @@
 import '@/styles/globals.css'
-import { DM_Sans, DM_Serif_Display, Inter, Noto_Sans_Devanagari } from 'next/font/google'
+import { Eczar, Inter, Mukta, Noto_Sans_Devanagari } from 'next/font/google'
 import { ThemeProvider } from '@/components/ThemeProvider'
 import { LanguageProvider } from '@/contexts/LanguageContext'
 import { ClientProviders } from '@/contexts/ClientProviders'
@@ -9,24 +9,16 @@ import PWAInstall from '@/components/PWAInstall'
 const BASE_URL = "https://hanumantmarble.com";
 
 // Self-hosted at build time rather than a render-blocking @import from Google.
-// Weights mirror the old import exactly: DM Sans stops at 700, which is what
-// every font-bold in the app has always rendered as. Only DM Sans is preloaded;
-// the rest are fallbacks or Hindi-only.
-const dmSans = DM_Sans({
-  subsets: ['latin', 'latin-ext'],
-  weight: ['300', '400', '500', '600', '700'],
-  // No italic: nothing sets DM Sans in italic (hero italics are DM Serif).
-  variable: '--font-dm-sans',
-  display: 'swap',
-});
-const dmSerif = DM_Serif_Display({
+// The storefront's two faces, both drawn by Indian designers with Latin and
+// Devanagari together, so English and Hindi share one look. `subsets` only
+// sets what is preloaded; Devanagari still downloads when a page needs it.
+const mukta = Mukta({
   subsets: ['latin'],
-  weight: '400',
-  style: ['normal', 'italic'],
-  variable: '--font-dm-serif',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-mukta',
   display: 'swap',
-  preload: false,
 });
+const eczar = Eczar({ subsets: ['latin'], variable: '--font-eczar', display: 'swap' });
 // The stock app's only face (styles/globals.css): built for 12-14px UI text,
 // with tabular figures for SKUs, amounts and invoice numbers.
 const inter = Inter({ subsets: ['latin', 'latin-ext'], variable: '--font-inter', display: 'swap', preload: false });
@@ -150,7 +142,7 @@ export default function RootLayout({ children }) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${dmSans.variable} ${dmSerif.variable} ${inter.variable} ${notoDevanagari.variable}`}
+      className={`${mukta.variable} ${eczar.variable} ${inter.variable} ${notoDevanagari.variable}`}
     >
       <body>
         <script

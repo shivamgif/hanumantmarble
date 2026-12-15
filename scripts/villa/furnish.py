@@ -1,4 +1,5 @@
 # Uses the metre-based modelling primitives from model.py.
+shell = set(bpy.context.scene.objects)
 def stem(m,a,b,r):
     u,v = (Vector((x,-z,y)) for x,y,z in (a,b))
     line=v-u
@@ -13,8 +14,8 @@ def leaves(x,y,z,s,n=14):
         angle=2.4*i
         length=s*random.uniform(.5,1)
         spread=s*random.uniform(.28,.7)
-        for j in range(5):
-            t=j/4
+        for j in range(7):
+            t=j/6
             u=spread*t
             for k in [-1,0,1]:
                 v=k*math.sin(t*pi)*s*.082
@@ -25,6 +26,7 @@ def leaves(x,y,z,s,n=14):
                 for q in (p,p+1): faces.append([q,q+1,q+4,q+3])
     mesh=bpy.data.meshes.new('leaves')
     mesh.from_pydata(vs,[],faces)
+    for p in mesh.polygons: p.use_smooth=True
     obj=bpy.data.objects.new('Leaves',mesh)
     bpy.context.collection.objects.link(obj)
     mesh.materials.append(materials[random.choice(['olive','moss'])])
@@ -69,9 +71,8 @@ for j in range(5):
     box('walnut',x,.135,z,.98,.21,1.03,.08,yaw=-theta)
     box('linen',x,.385,z,1.06,.39,1.24,.17,yaw=-theta)
     box('cream',x+.44*math.sin(theta),.702,z-.44*math.cos(theta),1.185,.92,.38,.184,yaw=-theta,tilt=-.09)
-    box('cream',x,.487,z,1.064,.014,1.244,.006,yaw=-theta)
     if j!=2:
-        box(['rust','chalk','sand','peach','rust'][j],x,.8,z-.14,.65,.58,.26,.122,yaw=-theta+.13,tilt=-.24)
+        box(['rust','linen','sand','peach','rust'][j],x,.8,z-.14,.65,.58,.26,.122,yaw=-theta+.13,tilt=-.24)
 box('sand',-6,.024,-.22,5.02,.02,3.42,.008)
 box('cream',-6,.034,-.22,4.91,.008,3.31)
 for x,z,r,y in [(-6.59,.15,.75,.36),(-5.36,-.03,.54,.48)]:
@@ -145,11 +146,19 @@ for i in range(2): pendant(3.94+i*.24,5.42+i*.38,4.09,6.9,.13)
 # Elliptical, hollow freestanding bath.
 def tub():
     v=[]; f=[]
-    for y,w,d in [(0,.81,.41),(.11,1,.52),(.52,1.18,.664),(.65,1.2,.68),(.67,1.16,.644),(.54,1.105,.59),(.18,.85,.414),(.16,.001,.001)]:
+    rings=[(0,.81,.41),(.11,1,.52),(.52,1.18,.664),(.65,1.2,.68),(.67,1.16,.644),(.54,1.105,.59),(.18,.85,.414),(.16,.001,.001)]
+    profile=[]
+    for i,ring in enumerate(rings[:-1]): # One smooth curve through the rings.
+        p=[Vector(rings[max(0,min(len(rings)-1,i+k))]) for k in (-1,0,1,2)]
+        for k in range(3):
+            t=k/3
+            profile.append(((2*p[1]+(p[2]-p[0])*t+(2*p[0]-5*p[1]+4*p[2]-p[3])*t*t+(3*p[1]-p[0]-3*p[2]+p[3])*t**3)/2)[:])
+    profile.append(rings[-1])
+    for y,w,d in profile:
         for i in range(64):
             a=i*pi/32
             v.append((8.2+w*math.cos(a),-1.63+d*math.sin(a),3.61+y))
-    for j in range(7):
+    for j in range(len(profile)-1):
         for i in range(64):
             p=j*64+i
             q=j*64+(i+1)%64
@@ -178,8 +187,6 @@ for x in (1.3,3.9,6.5,8.9): box('glow',x,3.67,-8.25,1.52,.034,.04)
 
 # Thin trim, upholstery piping and kitchen details.
 for sign in (-1,1):
-    box('linen',-6+sign*1.49,4.33,1.93,.023,.036,2.75,.011)
-    box('peach',-6+sign*1.45,4.485,1.32,.035,.014,1.1)
     for n in range(6):
         cyl('linen',sign*9.72,1.636,-5.35+n*.152,.17,3.2,.228)
 for i in range(4):
@@ -206,3 +213,9 @@ for obj in list(bpy.context.scene.objects):
         vertex.co.y += math.copysign(.046*bulge,y)
         vertex.co.x *= 1+.075*(1-(2*z/h)**2)
         vertex.co.z *= 1+.075*(1-(2*x/w)**2)
+
+# Furniture gets finer baked light than the walls (see export.py).
+for obj in bpy.context.scene.objects:
+    if obj not in shell and max(obj.dimensions)<3.6 and 'fine' not in obj.data.attributes:
+        marks = obj.data.attributes.new('fine','INT','FACE')
+        marks.data.foreach_set('value',[1]*len(obj.data.polygons))

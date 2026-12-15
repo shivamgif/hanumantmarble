@@ -29,15 +29,50 @@ def place(obj, m, x, y, z, yaw=0, tilt=0):
 
 # Shared datablocks keep repeated mullions, steps and slats cheap to build.
 forms = {}
+def cushion(w,d,h,r):
+    """Rounded box with vertices spread over every side, so it shades like upholstery."""
+    import bmesh
+    bm = bmesh.new()
+    def steps(size):
+        flat = size/2-r
+        edge = [flat+r*math.tan(k*pi/16) for k in range(4,-1,-1)][::2]
+        return [-v for v in edge]+[flat*k/3 for k in (-1,1)]+edge[::-1]
+    half = (w/2,d/2,h/2)
+    for axis in range(3):
+        u,v = [i for i in range(3) if i!=axis]
+        us,vs = steps(2*half[u]),steps(2*half[v])
+        for sign in (-1,1):
+            rows = []
+            for a in us:
+                row = []
+                for b in vs:
+                    p = Vector((0,0,0))
+                    p[axis],p[u],p[v] = sign*half[axis],a,b
+                    q = Vector([max(r-half[i],min(half[i]-r,p[i])) for i in range(3)])
+                    row.append(bm.verts.new(q+(p-q).normalized()*r))
+                rows.append(row)
+            for i in range(len(us)-1):
+                for j in range(len(vs)-1):
+                    bm.faces.new((rows[i][j],rows[i+1][j],rows[i+1][j+1],rows[i][j+1]))
+    bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
+    mesh = bpy.data.meshes.new('Cushion')
+    bm.to_mesh(mesh)
+    bm.free()
+    for p in mesh.polygons: p.use_smooth = True
+    return mesh
+
 def shape(kind,m,w,h,d,r=0):
     key = kind,m,w,h,d,r
+    if key not in forms and kind=='box' and r>=.1 and m!='walnut':
+        forms[key] = cushion(w,d,h,min(r,.49*min(w,d,h)))
     if key not in forms:
         if kind=='box':
             bpy.ops.mesh.primitive_cube_add(size=1)
         elif kind=='round':
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=12,ring_count=8,radius=.5)
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=12,radius=.5)
         else:
-            bpy.ops.mesh.primitive_cylinder_add(vertices=80 if m in {"glow","bronze","slate"} and w>1.5 else 20 if w>.15 else 10,radius=.5,depth=1)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=80 if w>.9 else 40 if w>.3 else 20 if w>.15 else 10,radius=.5,depth=1)
         o=bpy.context.object
         o.scale=(w,d,h)
         bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)

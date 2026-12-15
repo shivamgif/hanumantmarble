@@ -1,4 +1,4 @@
-.track { height: 950svh; }
+.track { height: 760svh; }
 .stage {
   --edge: clamp(22px,4vw,80px);
   position: sticky;
@@ -16,14 +16,18 @@
 .stage::after {
   content:'';
   pointer-events:none;
-  background: radial-gradient(ellipse 57% 54% at 0% 0%,#171611ad,transparent),
-              linear-gradient(transparent 69%,#100f0b80);
+  background: radial-gradient(ellipse 46% 44% at 0% 0%,#17161180,transparent);
 }
 .title,.bar,.pin,.fallback { z-index:1; position:absolute; }
 .title { left:var(--edge); top:8%; text-shadow:0 1px 12px #0005; pointer-events:none; }
-.title p { font-size:11px; font-weight:600; letter-spacing:.18em; }
-.title h1 { font-size:clamp(44px,5.45vw,100px); line-height:1.15; margin-block:9px 14px; }
+.title p { font-size:15px; font-weight:500; }
+.title :is(h1,h2) { font-size:clamp(44px,5.45vw,100px); line-height:1.15; margin-block:9px 14px; }
 .title a { pointer-events:auto; font-size:14px; display:inline-flex; gap:8px; align-items:center; padding:4px 0; border-bottom:1px solid #ffffff9c; }
+.title h1 { font-size:clamp(34px,4.2vw,76px); max-width:13em; }
+.finishes { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; max-width:min(440px,80vw); }
+.finishes :is(button,label) { pointer-events:auto; display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 12px; border-radius:99px; background:#131b2299; font-size:13px; text-shadow:none; }
+.finishes select { background:transparent; font-weight:600; }
+.finishes option { color:#172639; }
 .pin { top:0; left:0; transform:translate(-50%,-50%); width:43px; height:43px; border:1px solid #fffc; border-radius:50%; background:#fdfaf44d; }
 .pin svg { color:#172639; background:#fffdf7; margin:auto; width:30px; height:30px; padding:5px; border-radius:50%; box-shadow:0 2px 8px #0002; }
 .pin:hover svg,.pin:focus-visible svg { background:#e58c25; color:white; }
@@ -35,11 +39,10 @@
   gap:10px;
 }
 .edit,.shop { pointer-events:auto; padding:15px 23px; border-radius:12px; font-size:16px; font-weight:600; }
-.edit { justify-self:start; color:#152336; background:#fffaf0; }
+.edit { box-shadow:0 2px 16px #0005; justify-self:start; color:#152336; background:#fffaf0; }
 .shop { grid-column:3; justify-self:end; border:1px solid #fff9; background:#131b22ab; backdrop-filter:blur(12px); }
-.hint { grid-column:2; text-transform:uppercase; font-size:11px; font-weight:600; letter-spacing:.13em; }
+.hint { grid-column:2; background:#131b2299; padding:8px 14px; border-radius:99px; font-size:13px; font-weight:500; }
 .fallback { bottom:120px; left:var(--edge); padding:6px 12px; font-size:12px; background:#121d2ccc; border-radius:8px; }
-.line { position:absolute; bottom:0; height:3px; background:#ef9f40; z-index:1; }
 .tabs,.colors { display:flex; gap:6px; margin-block:12px; }
 .tabs button { flex:1; min-height:44px; border-bottom:2px solid transparent; font-weight:600; font-size:14px; }
 .tabs button[aria-pressed=true] { border-color:#e97919; }
@@ -60,23 +63,28 @@
 .primary { color:rgb(var(--background)); background:rgb(var(--foreground)); }
 .secondary { border:1px solid rgb(var(--border)); }
 @media(max-width:700px) {
-  .track { height:780svh; }
+  .track { height:640svh; }
   .title { top:6%; }
-  .title p { font-size:10px; letter-spacing:.13em; }
+  .finishes button { display:none; }
+  .title p { font-size:14px; }
   .bar { grid-template-columns:1fr 1fr; }
   .shop,.edit { padding:13px 12px; width:100%; font-size:14px; gap:7px; }
   .shop { grid-column:2; }
-  .hint { grid-column:1/-1; grid-row:1; margin-bottom:7px; font-size:10px; }
-  .stage::after { background:linear-gradient(#1415159c,transparent 39%,transparent 60%,#1118); }
+  .hint { justify-self:center; grid-column:1/-1; grid-row:1; margin-bottom:7px; font-size:10px; }
+  .stage::after { background:linear-gradient(#14151580,transparent 30%); }
 }
 @media(max-height:520px) {
-  .title h1 { font-size:34px; }
+  .title :is(h1,h2) { font-size:34px; }
   .title { top:16px; }
   .bar { bottom:12px; }
 }
 .scene div,.scene canvas { touch-action:pan-y pinch-zoom !important; }
 .poster { position:absolute; inset:0; background:var(--day) center/cover; z-index:1; }
 :global(.dark) .poster { background-image:var(--night); }
+@media(max-aspect-ratio:3/4) {
+  .poster { background-image:var(--day-tall); }
+  :global(.dark) .poster { background-image:var(--night-tall); }
+}
 .preview .scene { right:min(415px,42vw); }
 .preview :is(.title,.bar,.pin) { visibility:hidden; }
 .preview::after { display:none; }

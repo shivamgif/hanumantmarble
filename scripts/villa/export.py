@@ -50,6 +50,49 @@ bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.uv.smart_project(angle_limit=math.radians(65), margin_method='ADD',
                          island_margin=.0023, area_weight=.4, correct_aspect=False)
 bpy.ops.object.mode_set(mode='OBJECT')
+
+# Share the atlas by what visitors can see: furniture gets finer light than walls, and
+# surfaces hidden from the whole camera route (slab tops, undersides) get almost none.
+from bpy_extras.mesh_utils import mesh_linked_uv_islands
+from mathutils.bvhtree import BVHTree
+stops = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', '''
+    import {PerspectiveCamera} from 'three'
+    import {pose,detailPose} from './components/showroom/path.mjs'
+    import {rooms} from './components/showroom/catalog.mjs'
+    const eye=new PerspectiveCamera(), all=[]
+    for (let i=0;i<120;i++) { pose(eye,i/119); all.push(eye.position.toArray()) }
+    for (const {id} of rooms) for (const key of ['floor','wall','basin','mixer'])
+      if (detailPose(eye,id,key)) all.push(eye.position.toArray())
+    console.log(JSON.stringify(all))''']))
+stops = [Vector((x,-z,y)) for x,y,z in stops]
+data = house.data
+tree = BVHTree.FromPolygons([v.co for v in data.vertices],[list(p.vertices) for p in data.polygons])
+def seen(poly):
+    n, c = poly.normal, poly.center
+    points = [c]+[c.lerp(data.vertices[i].co,t) for i in poly.vertices for t in (.5,.93)]
+    for p in points:
+        p = p+n*.004
+        for eye in stops:
+            ray = eye-p
+            if ray.dot(n)>0 and tree.ray_cast(p,ray.normalized(),ray.length)[0] is None:
+                return True
+    return False
+fine = data.attributes['fine'].data if 'fine' in data.attributes else None
+layer = data.uv_layers.active.data
+count = [0,0]
+for island in mesh_linked_uv_islands(data):
+    polys = [data.polygons[i] for i in island]
+    visible = any(seen(p) for p in polys)
+    count[visible] += 1
+    scale = .22 if not visible else 2 if fine and fine[island[0]].value else 1
+    for p in polys:
+        for i in p.loop_indices: layer[i].uv *= scale
+print('Islands hidden, seen:',count,flush=True)
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.uv.select_all(action='SELECT')
+bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='ADD', margin=.0023)
+bpy.ops.object.mode_set(mode='OBJECT')
 bpy.ops.export_scene.gltf(filepath=str(output), export_format='GLB', export_yup=True)
 if '--shell' in sys.argv or '--geometry-only' in sys.argv:
     sys.exit(0)

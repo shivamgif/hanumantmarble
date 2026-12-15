@@ -5,9 +5,9 @@ import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { floors, walls, options, grout } from './catalog.mjs'
+import { mirror } from './mirror'
+import { floors, walls, options, grout, product, rooms } from './catalog.mjs'
 import { markers, panels } from './surfaces.mjs'
 import { finishModel, glass, tileMaterial } from './materials'
 import { facadeProbe, lampGlow } from './lighting'
@@ -16,14 +16,53 @@ import { pose, detailPose } from './path.mjs'
 
 const swatches = [...floors, ...walls]
 const maps = [...swatches.map(item => item.image), '/showroom/surfaces.webp', '/showroom/lake.webp']
-const decode = loader => loader.setMeshoptDecoder(MeshoptDecoder)
+const parser = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+class PackedModel extends THREE.Loader {
+  load(url, done, progress, fail) {
+    fetch(url).then(r => {
+      if (!r.ok) throw new Error('Villa model '+r.status)
+      return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    }).then(bytes => parser.parseAsync(bytes,'')).then(done,fail)
+  }
+}
 
-function Panel({ mesh, finish, textures, surface, uniforms, onPick }) {
-  const material = useMemo(() => tileMaterial(textures[finish.id],
-    { ...finish, color: grout[finish.joint] }, surface === 'wall', uniforms), [finish, textures, surface, uniforms])
+function Panel({ mesh, finish, textures, faces, outdoor, surface, uniforms, onPick }) {
+  const face = faces.get(finish.id)
+  const material = useMemo(() => tileMaterial(face || textures[finish.id],
+    { ...finish, color:grout[finish.joint], hires:!!face, outdoor }, surface === 'wall', uniforms), [finish, face, textures, outdoor, surface, uniforms])
   useEffect(() => () => material.dispose(), [material])
-  return <mesh matrix={mesh.matrixWorld} matrixAutoUpdate={false}
+  return <mesh matrix={mesh.matrixWorld} matrixAutoUpdate={false} userData={{floor:surface==='floor'}}
     geometry={mesh.geometry} material={material} onClick={onPick} />
+}
+
+// Full-resolution faces load for the current and next room only, after the first frame.
+function useFaces(design, room, started, invalidate) {
+  const cache = useRef(new Map()).current
+  const [,loaded] = useState(0)
+  useEffect(() => {
+    if (!started) return
+    const at = rooms.findIndex(r => r.id===room.id)
+    for (const entry of [room,rooms[at+1]]) for (const key of ['floor','wall']) {
+      const id = design[entry?.id]?.[key]?.id
+      const face = id && product(key,{id}).face
+      if (!face || cache.has(id)) continue
+      cache.set(id,null)
+      // Decode off the main thread, so scrolling does not hitch.
+      new THREE.ImageBitmapLoader().setOptions({ imageOrientation:'flipY' }).loadAsync(face).then(bitmap => {
+        const map = new THREE.Texture(bitmap)
+        map.flipY = false
+        map.colorSpace = THREE.SRGBColorSpace
+        map.wrapS = map.wrapT = key === 'floor' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping
+        map.anisotropy = 8
+        map.needsUpdate = true
+        cache.set(id,map)
+        loaded(n => n+1)
+        invalidate()
+      }).catch(() => cache.delete(id))
+    }
+  }, [design, room, started, cache, invalidate])
+  useEffect(() => () => { for (const map of cache.values()) map?.dispose(); cache.clear() }, [cache])
+  return cache
 }
 
 function Fixtures({ bath, pick }) {
@@ -80,19 +119,17 @@ function useIrradiance(gl, failed) {
   const [atlas,setAtlas] = useState(null)
   useEffect(() => {
     let dead = false, texture
-    useLoader.preload(GLTFLoader, '/showroom/villa.glb', decode)
+    useLoader.preload(PackedModel, '/showroom/villa.glb.bin')
     useLoader.preload(THREE.TextureLoader, maps)
     useLoader.preload(THREE.TextureLoader, ['/showroom/canopy.webp','/showroom/tuft.webp'])
-    const loader = new KTX2Loader().setTranscoderPath('/showroom/basis/').detectSupport(gl)
-    loader.loadAsync('/showroom/light.ktx2').catch(() =>
-      new THREE.TextureLoader().loadAsync('/showroom/light.webp')
-    ).then(map => {
+    new THREE.TextureLoader().loadAsync('/showroom/light.webp').then(map => {
       if (dead) return map.dispose()
       texture = map
+      texture.format = THREE.RedFormat
       texture.colorSpace = THREE.NoColorSpace
       texture.flipY = false
       setAtlas(texture)
-    }).catch(() => { if (!dead) failed() }).finally(() => loader.dispose())
+    }).catch(() => { if (!dead) failed() })
     return () => { dead = true; texture?.dispose() }
   }, [gl,failed])
   return atlas
@@ -105,33 +142,34 @@ function Resources(props) {
 }
 
 function House({ irradiance, design, dark, reduced, progress, room, focus, pins, edit, ready }) {
-  const { camera, gl, scene, invalidate, size } = useThree()
-  const gltf = useLoader(GLTFLoader, '/showroom/villa.glb', decode)
+  const { camera, gl, scene, invalidate, size, setFrameloop } = useThree()
+  const gltf = useLoader(PackedModel, '/showroom/villa.glb.bin')
   const images = useLoader(THREE.TextureLoader, maps)
   const textures = useMemo(() => Object.fromEntries(swatches.map((item, i) => {
     const map = images[i]
     map.colorSpace = THREE.SRGBColorSpace
     map.wrapS = map.wrapT = THREE.RepeatWrapping
-    map.anisotropy = Math.min(4,gl.capabilities.getMaxAnisotropy())
+    map.anisotropy = Math.min(8,gl.capabilities.getMaxAnisotropy())
     return [item.id,map]
   })), [images, gl])
   const night = useRef({ value: Number(dark) }).current
   const probe = useMemo(facadeProbe, [])
+  const floorMirror = useMemo(mirror, [])
   const bloom = useMemo(() => lampGlow(night), [night])
   const uniforms = useMemo(() => {
     const grain = images[swatches.length]
     const lake = images[swatches.length+1]
     grain.wrapS = grain.wrapT = THREE.RepeatWrapping
     lake.colorSpace = THREE.SRGBColorSpace
-    return { night, facade:{value:probe.texture}, lake:{ value:lake }, grain:{ value:grain }, irradianceMap:{ value:irradiance }, clockTime:{value:0} }
-  },[images,irradiance,night,probe])
+    return { night, mirrorMap:{value:floorMirror.target.texture}, mirrorOn:floorMirror.on, mirrorRes:floorMirror.res, facade:{value:probe.texture}, lake:{ value:lake }, grain:{ value:grain }, irradianceMap:{ value:irradiance }, clockTime:{value:0} }
+  },[images,irradiance,night,probe,floorMirror])
   const { model, receivers, doorGlass } = useMemo(() => {
     const model = gltf.scene.clone()
     const receivers = finishModel(model, uniforms)
     return { model, receivers, doorGlass:glass(uniforms) }
   }, [gltf,uniforms])
   const hemi = useRef(), sun = useRef(), lamp = useRef(), doors = useRef()
-  const budget = useRef({ last:0, time:0, slow:0, scaled:false })
+  const budget = useRef({ last:0, time:0, slow:0, sharp:false, moving:1.25 })
   const day = useMemo(() => new THREE.Color('#ffebcc'), [])
   const moon = useMemo(() => new THREE.Color('#a4c6ff'), [])
   const point = useMemo(() => new THREE.Vector3(), [])
@@ -153,8 +191,22 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
     progress.invalidate = invalidate
-    invalidate()
+    // Link every program, including the mirror variants, off the main thread before the first frame.
+    let dead = false
+    gl.debug.checkShaderErrors = false
+    const jobs = [gl.compileAsync(scene,camera)]
+    const previous = gl.getRenderTarget()
+    gl.setRenderTarget(floorMirror.target)
+    jobs.push(gl.compileAsync(scene,camera))
+    gl.setRenderTarget(previous)
+    Promise.all(jobs).then(() => {
+      if (dead) return
+      setFrameloop('demand')
+      invalidate()
+    })
     return () => {
+      dead = true
+      floorMirror.dispose()
       scene.environment = null
       scene.fog = null
       doorGlass.dispose()
@@ -166,7 +218,7 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
       progress.invalidate = null
       model.traverse(mesh => { if (mesh.isMesh) mesh.material.dispose() })
     }
-  }, [gl, scene, progress, invalidate, model, doorGlass, probe, bloom])
+  }, [gl, scene, camera, setFrameloop, floorMirror, progress, invalidate, model, doorGlass, probe, bloom])
 
   useEffect(() => {
     // Preserve vertical framing on tall phones and reduce edge stretch on ultrawide screens.
@@ -175,6 +227,8 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     invalidate()
   }, [camera, size, invalidate])
 
+  const [started,setStarted] = useState(false)
+  const faces = useFaces(design, room, started, invalidate)
   const first = useRef(true)
   useFrame((state, delta) => {
     const t = progress.value
@@ -199,36 +253,38 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     if (!reduced) uniforms.clockTime.value += Math.min(delta,.064)
     const perf = budget.current
     if (perf.last !== t && !reduced) {
-      // Keep the next frame scheduled while GSAP is scrubbing. One still frame ends the loop.
       invalidate()
       perf.last = t
-      perf.slow = delta>.022 ? perf.slow+1 : 0
-      if (!perf.scaled && perf.slow>=3) {
-        perf.scaled = true
-        state.setDpr(Math.min(.88,state.viewport.initialDpr*.78))
+      if (perf.sharp) { perf.sharp = false; perf.slow = 0; state.setDpr(perf.moving) }
+      else perf.slow = delta>.024 ? perf.slow+1 : 0
+      // Weak GPUs lose the mirror first, then resolution. Neither comes back this visit.
+      if (perf.slow>=6) {
+        perf.slow = 0
+        if (floorMirror.on.value) floorMirror.on.value = 0
+        else if (perf.moving>1) { perf.moving = 1; state.setDpr(1) }
       }
-      if (perf.scaled) {
-        clearTimeout(perf.time)
-        perf.time = setTimeout(() => {
-          perf.scaled = false
-          perf.slow = 0
-          state.setDpr(state.viewport.initialDpr)
-          invalidate()
-        },200)
-      }
+    }
+    if (!perf.sharp) {
+      clearTimeout(perf.time)
+      perf.time = setTimeout(() => {
+        perf.sharp = true
+        state.setDpr(Math.min(2,window.devicePixelRatio))
+        invalidate()
+      },160)
     }
     for (const [key, button] of Object.entries(pins.current)) {
       const location = markers[room.id]?.[key]
       if (!location || !button) continue
       point.set(...location).project(camera)
-      button.hidden = Math.abs(t-room.stop)>.052 || Math.abs(point.x)>.91 || Math.abs(point.y)>.87 || Math.abs(point.z)>1
+      button.hidden = Math.abs(t-room.stop)>.052 || Math.abs(point.x)>.91 || point.y>.87 || point.y<-.68 || Math.abs(point.z)>1
       if (!button.hidden) {
         const x = (point.x + 1)*size.width*.5, y = (1-point.y)*size.height*.5
         button.style.transform = 'translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%)'
       }
     }
+    floorMirror.update(gl,scene,camera)
     if (t < .12 && !focus) probe.update(gl,scene,n,design)
-    if (first.current) { first.current = false; ready() }
+    if (first.current) { first.current = false; ready(); setStarted(true) }
   })
 
   return <>
@@ -243,7 +299,7 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
     {Object.entries(panels).flatMap(([id, entries]) =>
       Object.keys(entries).map(key => (
         <Panel key={id+key} finish={design[id][key]} mesh={receivers[id+'-'+key]} uniforms={uniforms}
-          surface={key} textures={textures}
+          surface={key} textures={textures} faces={faces} outdoor={id==='approach' || id==='terrace'}
           onPick={id === room.id ? event => { event.stopPropagation(); edit(key) } : undefined} />
       )))}
     <Fixtures bath={design.bath} pick={key => { if (room.id === 'bath') edit(key) }} />
@@ -264,8 +320,8 @@ function House({ irradiance, design, dark, reduced, progress, room, focus, pins,
 }
 
 export default function Villa(props) {
-  return <Canvas frameloop="demand" dpr={[1,1.35]} shadows="percentage"
-    gl={{ antialias:true, powerPreference:'high-performance', toneMapping:THREE.ACESFilmicToneMapping }}
+  return <Canvas frameloop="never" dpr={1.25} shadows="percentage"
+    gl={{ antialias:true, powerPreference:'high-performance', toneMapping:THREE.NeutralToneMapping, toneMappingExposure:1.12 }}
     camera={{ near:.04, far:180, fov:57 }}
     onCreated={({ gl, scene }) => {
       scene.background = new THREE.Color('#192230')

@@ -1,11 +1,12 @@
 // Validate the actual triangles, including the stair climb and door clearances.
 import fs from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { PerspectiveCamera, Raycaster } from 'three'
 import { pose } from '../../components/showroom/path.mjs'
 
-const data = fs.readFileSync(process.argv[2] || 'public/showroom/villa.glb')
+const data = gunzipSync(fs.readFileSync(process.argv[2] || 'public/showroom/villa.glb.bin'))
 const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(
   data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')
 scene.updateMatrixWorld()

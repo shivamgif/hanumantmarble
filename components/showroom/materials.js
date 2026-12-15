@@ -69,8 +69,14 @@ const lighting = `
   totalSpecular *= clamp(.14 + dot(baked,vec3(.75)), .12, 1.35);
 `
 
+// Neutral tone mapping keeps catalogue tile colours true. Furnishings are muted so they don't compete.
+const softer = `
+  totalDiffuse = mix(vec3(dot(totalDiffuse,vec3(.2126,.7152,.0722))),totalDiffuse,.8);
+`
+
 function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', final='', extras={} }={}) {
   mat.customProgramCacheKey = () => key + Number(baked)
+  mat.dithering = true // Hides 8-bit steps in soft shadows.
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms, extras)
     const vars = 'varying vec3 worldP; varying vec3 worldN; varying vec2 atlasUV;\n'
@@ -84,6 +90,11 @@ function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', 
       uniform sampler2D irradianceMap;
       uniform sampler2D grain;
       uniform sampler2D facade;
+      uniform sampler2D mirrorMap;
+      uniform float mirrorOn;
+      uniform vec2 mirrorRes;
+      uniform float hires;
+      uniform float polish;
       uniform vec3 joint;
       uniform float halfGap;
       uniform float vertical;
@@ -96,7 +107,7 @@ function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', 
       .replace('#include <color_fragment>', '#include <color_fragment>\n'+tint)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n'+gloss)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+normal)
-      .replace('#include <transmission_fragment>', (baked ? lighting : '')+'\n#include <transmission_fragment>')
+      .replace('#include <transmission_fragment>', (baked ? lighting : '')+(key === 'wall' || key === 'floor' ? '' : softer)+'\n#include <transmission_fragment>')
       .replace('#include <opaque_fragment>', final+'\n#include <opaque_fragment>')
   }
   return mat
@@ -171,7 +182,7 @@ export function finishModel(scene, uniforms) {
     if (id === 'water') { mesh.material=water(uniforms); return }
     const mat = mesh.material = mesh.material.clone()
     mat.side = THREE.FrontSide
-    if (id === 'glow') mat.emissive.set('#ffbc71')
+    if (id === 'glow') mat.emissive.set('#ffeedd')
     if (['bronze','gold','slate','ink'].includes(id)) {
       mat.metalness = id === 'ink' ? .45 : .88
       mat.roughness = id === 'slate' ? .075 : .25
@@ -204,13 +215,12 @@ export function finishModel(scene, uniforms) {
         float fibre = texture2D(grain,planeUV*3.1).b-.5;
         ${wood ? `
           float board=floor(planeUV.x*5.);
-          float g=texture2D(grain,planeUV*vec2(.89,.34)+board*.418).r;
+          float g=texture2D(grain,planeUV*vec2(1.1,.5)+board*vec2(.37,.418)).r;
           float seam=smoothstep(.0,.012,abs(fract(planeUV.x*5.+.5)-.5));
-          diffuseColor.rgb *= (.63+g*.63+.074*sin(board*47.))*(.7+.3*seam);
+          diffuseColor.rgb *= vec3(1.06,.97,1.)*(.45+g*1.05+.07*sin(board*47.))*(.6+.4*seam);
         ` : fabric ? `
-          vec2 thread = sin(planeUV*750.);
-          float weave=thread.x*thread.y*(1.-smoothstep(.001,.005,length(fwidth(planeUV))));
-          diffuseColor.rgb *= .97+fibre*.28+weave*.13+(grainTex.g-.5)*.26;
+          float weave = texture2D(grain,planeUV*3.4).b-.5;
+          diffuseColor.rgb *= 1.12+weave*.75+(grainTex.g-.5)*.08;
         ` : 'diffuseColor.rgb *= 1.+(grainTex.g-.5)*.27+fibre*.12;'}
       ` : '',
       gloss:texture ? 'roughnessFactor=clamp(roughnessFactor+fibre*.25,.12,1.);' : '',
@@ -227,6 +237,7 @@ export function tileMaterial(map, choice, wall, uniforms) {
   return finish(mat,uniforms,wall?'wall':'floor',{
     extras:{
       joint:{value:new THREE.Color(choice.color)}, halfGap:{value:choice.width/2000},
+      hires:{value:Number(choice.hires)}, polish:{value:choice.outdoor ? .3 : 1},
       vertical:{value:Number(choice.pattern==='Vertical')}, stagger:{value:Number(choice.pattern==='Staggered')},
     },
     tint:`
@@ -240,11 +251,27 @@ export function tileMaterial(map, choice, wall, uniforms) {
       vec2 aa = max(fwidth(metres),vec2(.0001));
       vec2 cover = smoothstep(halfGap-aa*.5,halfGap+aa*.5,abs(dist));
       float face = cover.x*cover.y;
-      vec3 tileColor = textureGrad(map,cell,dx,dy).rgb;
+      vec2 id = floor(cell+.5);
+      vec2 rnd = fract(sin(vec2(dot(id,vec2(12.99,78.23)),dot(id,vec2(39.35,11.14))))*vec2(4375.5,2373.1));
+      ${wall ? 'vec3 tileColor = textureGrad(map,cell,dx,dy).rgb;' : `
+      // The catalogue face covers 855 x 600 mm; the small swatch covers a whole tile.
+      vec2 k = vec2(mix(1.,1.2/.855,hires),1.);
+      vec3 tileColor = textureGrad(map,fract(cell)*k+rnd*3.7*hires,dx*k,dy*k).rgb;
+      tileColor *= 1.+(rnd.x-.5)*.03;`}
       float micro = texture2D(grain,metres*.93).g-.5;
       diffuseColor.rgb = mix(joint*.76,tileColor*(1.+micro*.13),face);
     `,
     gloss:'roughnessFactor=mix(.92,roughnessFactor+micro*.34,face);',
+    final: wall ? '' : `
+      vec2 screen = gl_FragCoord.xy*mirrorRes;
+      vec3 toEye = normalize(cameraPosition-worldP);
+      float cosine = clamp(toEye.y,0.,1.);
+      float fres = .045+.955*pow(1.-cosine,5.);
+      vec2 wobble = (rnd-.5)*.006 + micro*.004;
+      vec2 muv = vec2(screen.x,1.-screen.y)+wobble;
+      vec3 mirrored = textureLod(mirrorMap,muv,1.6).rgb*.6+textureLod(mirrorMap,muv,3.2).rgb*.4;
+      outgoingLight = mix(outgoingLight,mirrored,mirrorOn*face*polish*min(.62,fres*1.5+.03));
+    `,
     normal:`
       vec2 lip = sign(dist)*smoothstep(vec2(0.),vec2(.001),abs(dist))
         *(1.-smoothstep(halfGap,halfGap+.002,abs(dist)))*(.001/max(aa,vec2(.001)));

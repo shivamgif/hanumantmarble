@@ -32,6 +32,14 @@ package = "@netlify/plugin-nextjs"
     Cache-Control = "public, max-age=0, must-revalidate"
     Service-Worker-Allowed = "/"
 
+# next.config.js headers do not reach public/ files on Netlify.
+# Content changes under /showroom need a new file name.
+[[headers]]
+  for = "/showroom/*"
+
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
 [[headers]]
   for = "/stock/*"
   

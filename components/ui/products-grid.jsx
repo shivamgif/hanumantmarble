@@ -22,7 +22,6 @@ export function ProductsGrid() {
     mainImage: product.mainImage,
     price: product.price,
     category: language === 'hi' ? product.categoryHi : product.category,
-    rating: product.rating,
     variants: product.variants,
   }));
 
@@ -34,7 +33,6 @@ export function ProductsGrid() {
         <SectionHeading
           align="center"
           className="mb-16"
-          eyebrow={language === 'hi' ? 'ऑनलाइन खरीदें' : 'Shop Online'}
           title={language === "hi" ? "टाइल लगाने की सामग्री" : "Installation supplies"}
           subtitle={
             language === 'hi'

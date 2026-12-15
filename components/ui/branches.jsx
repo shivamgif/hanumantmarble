@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import { MapPin, Phone, Navigation, MapPinned } from "lucide-react"
+import { MapPin, Phone, Navigation } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useInView } from "@/lib/hooks/useInView"
 import { useLanguage } from "@/contexts/LanguageContext"
@@ -27,8 +27,6 @@ export function Branches() {
         <SectionHeading
           align="left"
           className="mb-12"
-          eyebrow="Visit Us"
-          icon={<MapPinned className="w-4 h-4" />}
           title={getTranslation('branches.title', language)}
           subtitle={language === "hi" ? "अपना विला डिज़ाइन लाएँ और लखनऊ के चार शोरूम में असली टाइल्स देखें।" : "Bring your saved villa to one of our four Lucknow showrooms to compare samples in person."}
         />
