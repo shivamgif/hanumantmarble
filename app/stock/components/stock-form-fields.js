@@ -132,14 +132,15 @@ function MobilePickerSheet({ open, onOpenChange, title, placeholder, searchValue
 }
 
 /** Above a new-entry form that came back with what was typed before (useFormDraft). */
-export function DraftNotice({ draft }) {
+/** A half-typed form came back. `onFresh`: the form takes photos, which a draft can't keep; drops any added since. */
+export function DraftNotice({ draft, onFresh = null }) {
   const { language } = useLanguage();
   if (!draft?.restored) return null;
   const t = (key) => getTranslation(`stock.dashboard.${key}`, language);
   return (
     <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted px-4 py-2 text-sm text-foreground">
-      <span>{t('draftRestored')}</span>
-      <button type="button" onClick={draft.startFresh} className="rounded-lg font-semibold text-brand-primary underline-offset-4 hover:underline focus-ring">{t('startFresh')}</button>
+      <span>{t('draftRestored')}{onFresh ? ` ${t('draftPhotos')}` : ''}</span>
+      <button type="button" onClick={() => { onFresh?.(); draft.startFresh(); }} className="rounded-lg font-semibold text-brand-primary underline-offset-4 hover:underline focus-ring">{t('startFresh')}</button>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { backTo } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -46,7 +47,7 @@ export default function TallyInvoicePage() {
   const toolbar = (
     <div className="space-y-2 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href="/stock/invoices" className={PILL_BUTTON_CLASS}>
+        <Link href={backTo('/stock/invoices')} className={PILL_BUTTON_CLASS}>
           <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">

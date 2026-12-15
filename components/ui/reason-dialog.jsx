@@ -14,7 +14,8 @@ import * as Dialog from '@radix-ui/react-dialog';
  * `inputType: 'date'` asks for a date instead (with `initialValue` and `min`);
  * `inputType: 'tel'` asks for a phone number; `isValid(value)` keeps the
  * button off until it passes. `inputType: 'none'` only confirms. `dismissText` names the way out, so it
- * never reads like the action ("Cancel" next to "Cancel estimate").
+ * never reads like the action ("Cancel" next to "Cancel estimate"). `details` is shown
+ * in a scrolling box under the description, for a list to check before confirming.
  */
 export function ReasonDialog({ request, onClose }) {
   const [value, setValue] = useState('');
@@ -56,6 +57,8 @@ export function ReasonDialog({ request, onClose }) {
             </Dialog.Description>
           ) : null}
 
+          {request.details ? <div className="mt-4 max-h-[45vh] overflow-y-auto rounded-lg border border-border">{request.details}</div> : null}
+
           <form onSubmit={submit}>
             {request.inputType === 'none' ? null : request.inputType === 'date' || request.inputType === 'tel' ? (
               <input
@@ -90,8 +93,8 @@ export function ReasonDialog({ request, onClose }) {
               <button
                 type="submit"
                 disabled={blocked}
-                className={`h-9 rounded-lg px-4 text-[13px] font-semibold text-white transition-colors focus-ring disabled:cursor-not-allowed disabled:opacity-50 ${
-                  request.tone === 'rose' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-primary hover:bg-primary/90'
+                className={`h-9 rounded-lg px-4 text-[13px] font-semibold transition-colors focus-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+                  request.tone === 'rose' ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-primary text-primary-foreground hover:bg-primary/90'
                 }`}
               >
                 {request.confirmText || 'Confirm'}

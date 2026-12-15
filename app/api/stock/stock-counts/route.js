@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { approverUserIds, generateReference, getStockContext, hasAnyStockRole, normalizeText, notifyUsers, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { countDifference, COUNT_REASONS, readCount, systemCount } from '@/lib/stock-count.mjs';
+import { countDifference, COUNT_REASONS, readCount, systemCount, tooManyLines } from '@/lib/stock-count.mjs';
 import { asItem } from '@/lib/location-stock.mjs';
 import { stockLocation } from '@/lib/location-stock.js';
 
@@ -15,7 +15,9 @@ export const POST = stockRoute(async function POST(request) {
   if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const body = await request.json().catch(() => ({}));
-  const typed = new Map((Array.isArray(body.items) ? body.items : []).slice(0, 500).map((row) => [Number(row.itemId) || 0, row.counted]));
+  const tooMany = tooManyLines('count', body.items);
+  if (tooMany) return NextResponse.json({ error: tooMany }, { status: 400 });
+  const typed = new Map((Array.isArray(body.items) ? body.items : []).map((row) => [Number(row.itemId) || 0, row.counted]));
   if (!COUNT_REASONS.includes(body.reason)) return NextResponse.json({ error: 'Pick why the stock differs.' }, { status: 400 });
 
   // One godown per count: the one picked, else the person's own, else the default godown.

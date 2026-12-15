@@ -46,6 +46,7 @@ import {
   tabButtonClass, KBD_ON_PRIMARY_CLASS
 } from '../lib/stock-utils';
 import { ErrorBox } from '../components/error-box';
+import { markReturn, saveList, savedList } from '@/lib/list-return';
 import { TALLY_INVOICE_ROLES } from '@/lib/tally-invoice-roles.mjs';
 import { PageHeader } from '../components/page-header';
 
@@ -274,7 +275,10 @@ export default function InvoicesPage() {
   const canApproveInvoice = (invoice) => isApprover && invoice.status === 'pending'
     && ![invoice.created_by_user_id, invoice.salesperson_user_id].map(Number).includes(Number(accessUser?.id));
 
-  const [filter, setFilter] = useState('all');
+  // ?tab=pending from an approvals badge; ?back=1 from an invoice: the list as it was left.
+  const searchParams = useSearchParams();
+  const [back] = useState(() => savedList('/stock/invoices', searchParams));
+  const [filter, setFilter] = useState(() => [searchParams.get('tab'), back.filter].find((key) => FILTERS.includes(key)) || 'all');
   // Admins, managers and read-only admins see Tally's invoices in the list too.
   const seesTally = TALLY_INVOICE_ROLES.includes(accessRole);
   // accessRole reads 'stock_maintainer' until access loads, hence the accessUser check.
@@ -282,16 +286,18 @@ export default function InvoicesPage() {
   useEffect(() => { if (notesOnly) setFilter('creditNotes'); }, [notesOnly]);
   const [invoices, setInvoices] = useState([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(back.page || 1);
+  const [pageSize, setPageSize] = useState(back.pageSize || DEFAULT_PAGE_SIZE);
+  const [search, setSearch] = useState(back.query || '');
+  const [query, setQuery] = useState(back.query || '');
   // Typing settles for 300 ms before it searches; a new query starts at page 1.
   useEffect(() => {
+    if (search.trim() === query) return undefined;
     const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
-  const [filters, setFilters] = useState(NO_FILTERS);
+  }, [search, query]);
+  const [filters, setFilters] = useState({ ...NO_FILTERS, ...back.filters });
+  const keepList = () => saveList('/stock/invoices', { filter, page, pageSize, query, filters });
   const setFilterValue = (key) => (event) => { setFilters((current) => ({ ...current, [key]: event.target.value })); setPage(1); };
   const filterCount = Object.values(filters).filter(Boolean).length;
   const [exporting, setExporting] = useState(false);
@@ -354,6 +360,15 @@ export default function InvoicesPage() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [filter, refreshKey, page, pageSize, listUrl, seesTally]);
+
+  // Back where the list was scrolled to, once its rows are there.
+  const scrollTo = useRef(back.scroll || 0);
+  useEffect(() => {
+    if (loading || !scrollTo.current) return;
+    const top = scrollTo.current;
+    scrollTo.current = 0;
+    requestAnimationFrame(() => window.scrollTo(0, top));
+  }, [loading]);
 
   // ponytail: the app's own notes, first 100, above Tally's credit notes; page them too if there are ever more.
   useEffect(() => {
@@ -423,7 +438,6 @@ export default function InvoicesPage() {
   // ?new=estimate, from the topbar's "New estimate" command. Waits for the
   // access user so a viewer who cannot raise one just lands on the list.
   const router = useRouter();
-  const searchParams = useSearchParams();
   const wantsNewEstimate = searchParams.get('new') === 'estimate';
   const customerParam = searchParams.get('customer');
   // ?creditNote=<invoiceId>[&shipment=<id>], from a dispatch's "Raise credit note";
@@ -482,7 +496,7 @@ export default function InvoicesPage() {
   // that stops is listed; over a credit limit, approve that one on its own.
   const [selected, setSelected] = useState(() => new Set());
   const [bulk, setBulk] = useState(null); // { done, of } while running; { approved, failed } after
-  useEffect(() => { setSelected(new Set()); }, [filter, page, pageSize, query, refreshKey]);
+  useEffect(() => { setSelected(new Set()); }, [filter, filters, page, pageSize, query, refreshKey]);
   const toggleSelected = (id) => setSelected((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -629,6 +643,8 @@ export default function InvoicesPage() {
   }, [t]);
 
   const approvable = filter === 'creditNotes' ? [] : invoices.filter((invoice) => invoice.source !== 'tally' && canApproveInvoice(invoice));
+  // Ticked and on screen: what the button counts, the dialog lists and the approval sends.
+  const chosen = approvable.filter((invoice) => selected.has(invoice.id));
   const bulkRunning = bulk != null && bulk.of != null;
 
   // Salespeople see estimates and invoices only: no IRN queue, no credit notes.
@@ -698,7 +714,7 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
-      <section className="glass-panel overflow-hidden rounded-lg">
+      <section className="glass-panel overflow-hidden rounded-lg" onClickCapture={keepList}>
         {(
           <div className="flex items-center gap-2 border-b border-border px-4 py-2">
             <div className="relative min-w-0 flex-1">
@@ -802,12 +818,11 @@ export default function InvoicesPage() {
               </label>
               {bulkRunning ? (
                 <span className="text-xs text-slate-500 tabular-nums">{t('bulkApproving', { done: bulk.done + 1, of: bulk.of })}</span>
-              ) : selected.size ? (
+              ) : chosen.length ? (
                 <button
                   type="button"
                   className={PILL_PRIMARY_BUTTON_CLASS}
                   onClick={() => {
-                    const chosen = approvable.filter((invoice) => selected.has(invoice.id));
                     setReasonDialog({
                       title: t('approveSelected', { count: chosen.length }),
                       description: t('approveSelectedDesc', {
@@ -820,7 +835,7 @@ export default function InvoicesPage() {
                     });
                   }}
                 >
-                  <Check className="h-3.5 w-3.5" /> {t('approveSelected', { count: selected.size })}
+                  <Check className="h-3.5 w-3.5" /> {t('approveSelected', { count: chosen.length })}
                 </button>
               ) : null}
             </div>
@@ -845,7 +860,12 @@ export default function InvoicesPage() {
                   const number = rowNumber(invoice, t);
                   const busy = !tally && busyId === invoice.id;
                   // The whole row opens the invoice; ⌘/Ctrl-click in a new tab, like a link.
-                  const open = (event) => (event.metaKey || event.ctrlKey ? window.open(href, '_blank') : router.push(href));
+                  const open = (event) => {
+                    if (event.metaKey || event.ctrlKey) { window.open(href, '_blank'); return; }
+                    keepList();
+                    markReturn('/stock/invoices');
+                    router.push(href);
+                  };
                   return (
                     <li
                       key={`${invoice.source}-${invoice.id}`}

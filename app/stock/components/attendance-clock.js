@@ -141,6 +141,8 @@ export function AttendanceClock({ onPunched }) {
   const fileRef = useRef(null);
   const pendingRef = useRef(null);
   const [loading, setLoading] = useState(true);
+  const [unknown, setUnknown] = useState(false); // the status did not load: say nothing about clock or branch
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [flash, setFlash] = useState('');
@@ -184,6 +186,9 @@ export function AttendanceClock({ onPunched }) {
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setUnknown(false);
+    setError('');
     fetch('/api/stock/attendance/punch', { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
@@ -196,7 +201,7 @@ export function AttendanceClock({ onPunched }) {
         setRequireSelfie(Boolean(json.requireSelfie));
       })
       .catch((err) => {
-        if (!cancelled) setError(err.message);
+        if (!cancelled) { setUnknown(true); setError(err.message); }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -204,7 +209,7 @@ export function AttendanceClock({ onPunched }) {
     return () => {
       cancelled = true;
     };
-  }, [applyState]);
+  }, [applyState, retry]);
 
   // Warn BEFORE the tap when the browser has this site blocked. Waiting for a
   // failed punch to say so is a worse trade than it looks: getCurrentPosition
@@ -332,7 +337,7 @@ export function AttendanceClock({ onPunched }) {
   // The server rejects a punch with no home branch (403 branchRequired). Say so
   // up front and grey the button instead of letting someone tap it and read an
   // error — they cannot fix this themselves, only a manager can.
-  const needsBranch = !loading && !state.homeBranch;
+  const needsBranch = !loading && !unknown && !state.homeBranch;
   const advice = geoReason ? locationAdvice(geoReason) : null;
 
   return (
@@ -344,6 +349,8 @@ export function AttendanceClock({ onPunched }) {
               <Skeleton className="h-3.5 w-28 rounded-lg" />
               <Skeleton className="h-10 w-36 rounded-lg" />
             </div>
+          ) : unknown ? (
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">{t('statusUnavailable')}</p>
           ) : (
             <>
               <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
@@ -396,7 +403,9 @@ export function AttendanceClock({ onPunched }) {
         {/* Full-width on a phone: this is the one tap staff make every day, often
             one-handed at the showroom door. */}
         <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:gap-2">
-          {isIn ? (
+          {unknown ? (
+            <button type="button" onClick={() => setRetry((n) => n + 1)} className={PILL_BUTTON_CLASS}>{t('tryAgain')}</button>
+          ) : isIn ? (
             <>
               <button
                 type="button"

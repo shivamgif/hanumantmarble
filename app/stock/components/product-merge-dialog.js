@@ -94,7 +94,7 @@ export function ProductMergeDialog({ pair, onClose, onDone }) {
                   <button type="button" className="h-9 rounded-lg border border-border px-4 text-[13px] font-semibold transition-colors hover:bg-muted focus-ring">Go back</button>
                 </Dialog.Close>
                 <button type="submit" disabled={!keep || busy || Boolean(data.problem)}
-                  className="h-9 rounded-lg bg-primary px-4 text-[13px] font-semibold text-white transition-colors hover:bg-primary/90 focus-ring disabled:cursor-not-allowed disabled:opacity-50">
+                  className="h-9 rounded-lg bg-primary px-4 text-[13px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-ring disabled:cursor-not-allowed disabled:opacity-50">
                   {keep ? `Ask to merge into #${keep.id}` : 'Pick the one to keep'}
                 </button>
               </div>

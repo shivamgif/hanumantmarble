@@ -67,7 +67,7 @@ const AlertDialogAction = React.forwardRef(({ className, ...props }, ref) => (
   <button
     ref={ref}
     className={cn(
-      "h-9 rounded-lg bg-brand-primary px-4 text-[13px] font-semibold text-white transition-colors hover:bg-brand-primary/90",
+      "h-9 rounded-lg bg-brand-primary px-4 text-[13px] font-semibold text-primary-foreground transition-colors hover:bg-brand-primary/90",
       className
     )}
     {...props}

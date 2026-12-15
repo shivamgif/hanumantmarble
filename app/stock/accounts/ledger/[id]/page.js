@@ -5,6 +5,7 @@ import { PageSkeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { backTo } from '@/lib/list-return';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
 import { drCr, useAccountsText } from '../../../components/voucher-form';
@@ -38,7 +39,7 @@ export default function LedgerStatementPage() {
   return (
     <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
       <div className="flex flex-wrap items-end justify-between gap-2 print:hidden">
-        <Link href="/stock/accounts" className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('title')}</Link>
+        <Link href={backTo('/stock/accounts')} className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('title')}</Link>
         <div className="flex flex-wrap items-end gap-2">
           {['from', 'to'].map((key) => (
             <input key={key} type="date" aria-label={t(key)} value={range[key]} onChange={(e) => setRange((r) => ({ ...r, [key]: e.target.value }))} className={`${FORM_INPUT_CLASS} w-40`} />

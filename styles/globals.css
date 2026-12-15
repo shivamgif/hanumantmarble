@@ -439,6 +439,7 @@
 .stock-scope {
   /* The company's accent (lib/accent.mjs), set on <body> by stock-shell.js. */
   --primary: var(--accent-light, 224 122 0);
+  --primary-foreground: var(--accent-on-light, 15 23 42); /* ink on saffron 5.9:1; white was 3:1 */
   --ring: var(--accent-light, 224 122 0);
   /* Four distinct steps, measured: card on canvas 1.13:1, muted is a recess
      darker than the canvas (1.11:1) and the card (1.25:1), borders show on
@@ -460,6 +461,7 @@
 
 .dark .stock-scope {
   --primary: var(--accent-dark, 224 122 0);
+  --primary-foreground: var(--accent-on-dark, 15 23 42);
   --ring: var(--accent-dark, 224 122 0);
   --background: 20 29 46;    /* #141d2e deep slate canvas */
   --card: 30 41 59;          /* slate-800: cards and chrome clearly lift off it */
@@ -800,4 +802,9 @@ html[lang="hi"] h3 {
   .auth0-logo {
     width: 0px;
   }
+}
+/* Pages can be zoomed. iOS would also zoom in by itself on any field under
+   16px each time it is tapped, so fields are 16px there. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox']):not([type='radio']), select, textarea { font-size: 16px !important; }
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { Download } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '@/app/stock/components/invoice-document';
 import { PILL_PRIMARY_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
@@ -60,9 +60,10 @@ export default function SharedInvoicePage() {
               <p className="truncate text-base font-semibold text-slate-900 dark:text-slate-100">{data.company.name}</p>
             </div>
             <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
-              <Download className="h-3.5 w-3.5" /> {t('downloadPdf')}
+              <Printer className="h-3.5 w-3.5" /> {t('downloadPdf')}
             </button>
           </div>
+          <p className="text-xs text-slate-600">{t('savePdfHint')}</p>
           <p className="text-xs text-slate-500">
             {t('linkWorksUntil', { date: new Date(data.expiresAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) })}
           </p>

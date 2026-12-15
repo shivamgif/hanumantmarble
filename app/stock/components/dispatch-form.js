@@ -282,6 +282,7 @@ export function DispatchFormContent({
   editingId,
   load = null,
   onOpenToLoad,
+  tallyBills = false, // bills come from Tally: the number and date asked for are Tally's, not the app's HM/ ones
 }) {
   const resolvedItems = useMemo(() => allItems || activeItems || [], [allItems, activeItems]);
   // Blank = this person's own godown, the one the server picks too.
@@ -383,14 +384,14 @@ export function DispatchFormContent({
                 )}
               />
             </fieldset>
-            <StockFormField control={form.control} name="invoiceNumber" label={t('invoiceNo')} placeholder="INV-..." invoiceChars hint={invoiceUsed} disabled={Boolean(load)} />
+            <StockFormField control={form.control} name="invoiceNumber" label={t(tallyBills ? 'tallyInvoiceNo' : 'invoiceNo')} placeholder="INV-..." invoiceChars hint={invoiceUsed} disabled={Boolean(load)} />
             {load ? (
               <div>
                 <span className={FORM_LABEL_CLASS}>{tc.invoiceDate}</span>
                 <p className={`${FORM_INPUT_CLASS} opacity-70`}>{load.tally?.date ? new Date(`${load.tally.date}T00:00:00`).toLocaleDateString(tc.dateLocale, { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</p>
               </div>
             ) : (
-              <StockDateField control={form.control} name="dispatchDate" label={tc.invoiceDate} placeholder={tc.invoiceDate} />
+              <StockDateField control={form.control} name="dispatchDate" label={tallyBills ? tc.tallyInvoiceDate : tc.invoiceDate} placeholder={tallyBills ? tc.tallyInvoiceDate : tc.invoiceDate} />
             )}
             <AttachmentField label={tc.salesInvoicePhoto} file={attachments.salesInvoice} onChange={(file) => setAttachment('salesInvoice', file)} hint={tc.salesInvoiceHint} tc={tc} />
             <GodownSelect

@@ -13,8 +13,9 @@ import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils
  * in batches with a progress bar.
  */
 
-/** A toast's button to the Count sheets screen on the Stock page. */
-export const OPEN_SHEETS = { label: 'Open count sheets', onClick: () => window.location.assign('/stock?view=items&mode=sheets') };
+/** Where a count sheet opens on the Stock page, and a toast's button to it. */
+export const sheetHref = (id) => `/stock?view=items&mode=sheets&sheet=${id}`;
+export const openSheet = (id) => ({ label: 'Open the sheet', onClick: () => window.location.assign(sheetHref(id)) });
 
 const n = (x) => Number(x || 0).toLocaleString('en-IN');
 
@@ -41,7 +42,19 @@ export function Chip({ tone = 'grey', dot = true, title, children }) {
 
 /** The row's own tick box. */
 export function RowCheck({ checked, disabled, onChange, label }) {
-  return <Checkbox aria-label={label} checked={Boolean(checked)} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 cursor-pointer" />;
+  // A 44px target round a 16px box. Not a <label>: some rows are one already, and
+  // two would tick it twice (preventDefault keeps the row's out of it).
+  const around = (e) => {
+    if (e.target !== e.currentTarget) return;
+    e.preventDefault();
+    if (!disabled) onChange(!checked);
+  };
+  return (
+    <span onClick={around} className="relative inline-flex h-4 w-4 before:absolute before:-inset-3.5 before:content-['']">
+      <Checkbox aria-label={label} checked={Boolean(checked)} disabled={disabled} onChange={(e) => onChange(e.target.checked)}
+        className="relative h-4 w-4 cursor-pointer" />
+    </span>
+  );
 }
 
 /**

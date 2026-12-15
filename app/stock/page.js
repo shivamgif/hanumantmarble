@@ -142,7 +142,8 @@ export default function StockDashboard() {
   // Typing into the inventory list: 'rates' or 'count', and what was typed so far.
   const [stockMode, setStockModeState] = useState(null);
   const [stockEdits, setStockEdits] = useState({});
-  const setStockMode = useCallback((mode) => { setStockEdits({}); setStockModeState(mode); }, []);
+  const [stockEntry, setStockEntry] = useState({}); // the godowns, reason and notes those quantities are for: { from, to, reason, notes }
+  const setStockMode = useCallback((mode) => { setStockEdits({}); setStockEntry({}); setStockModeState(mode); }, []);
   const [ordersOpen, setOrdersOpen] = useState(null); // 'list' | 'new'
   const [receivingOrder, setReceivingOrder] = useState(null); // the purchase form is for this order
   const [arrivalSort, setArrivalSort] = useState({ key: 'datetime', direction: 'desc' });
@@ -179,7 +180,8 @@ export default function StockDashboard() {
   // The To load item open in the Load sheet: { id, tally, rows, lines, rejectedNote }.
   const [loadState, setLoadState] = useState(null);
   // Tally invoices waiting to load: { on, items, waiting, changed }.
-  const [toLoad, setToLoad] = useState({ on: false, items: [], waiting: 0, changed: 0 });
+  const [toLoad, setToLoad] = useState({ on: false, items: [], waiting: 0, changed: 0, state: 'ready' }); // state: 'loading' (first time) | 'failed' | 'ready'
+  const [toLoadRetry, setToLoadRetry] = useState(0);
   const [dispatchTab, setDispatchTab] = useState('manual');
   // ponytail: once Tally feeds To load, app-made invoices leave the strip and the form's picker (one source of work);
   // their own page and QR still open a prefilled dispatch.
@@ -236,6 +238,9 @@ export default function StockDashboard() {
   const arrivalDraft = useFormDraft(arrivalForm, 'purchase-tile', {
     userId: accessUser?.id, active: arrivalSheetOpen && !editingArrivalId && !editingBagArrivalId && !receivingOrder,
   });
+  // Photos belong to the entry they were added to: closing the form drops them.
+  useEffect(() => { if (!arrivalSheetOpen) resetArrivalAttachments(); }, [arrivalSheetOpen, resetArrivalAttachments]);
+  useEffect(() => { if (!dispatchSheetOpen) resetDispatchAttachments(); }, [dispatchSheetOpen, resetDispatchAttachments]);
   const dispatchDraft = useFormDraft(dispatchForm, 'dispatch', {
     userId: accessUser?.id, active: dispatchSheetOpen && !editingDispatchId && !fromInvoice,
   });
@@ -399,12 +404,13 @@ export default function StockDashboard() {
   useEffect(() => {
     if (!user || !['admin', 'manager', 'stock_maintainer'].includes(accessRole)) return undefined;
     let mounted = true;
+    setToLoad((c) => (c.on || c.items.length ? c : { ...c, state: 'loading' }));
     fetch('/api/stock/to-load', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => { if (mounted && json) setToLoad(json); })
-      .catch(() => {}); // offline: the list stays as it was
+      .then((res) => { if (!res.ok) throw new Error('to-load'); return res.json(); })
+      .then((json) => { if (mounted) setToLoad({ ...json, state: 'ready' }); })
+      .catch(() => { if (mounted) setToLoad((c) => ({ ...c, state: 'failed' })); }); // the list stays as it was, and says so
     return () => { mounted = false; };
-  }, [user?.id, accessRole, dispatchRefreshKey]);
+  }, [user?.id, accessRole, dispatchRefreshKey, toLoadRetry]);
 
   const addPhoto = useCallback(async (kind, record, file) => {
     const ok = await attachPhotos({
@@ -760,7 +766,6 @@ export default function StockDashboard() {
         ? `${language === 'hi' ? 'खरीद' : 'Purchase'} ${json.shipment?.shipment_number || ''} ${language === 'hi' ? 'अपडेट किया गया।' : 'updated.'}`
         : `${language === 'hi' ? 'खरीद' : 'Purchase'} ${json.shipment?.shipment_number || ''} ${t('sentForReview')}`;
       setArrivalNotice({ type: 'success', message: arrivalSuccessMsg });
-      setToast({ type: 'success', message: arrivalSuccessMsg });
       setEditingArrivalId(null);
 
       await attachPhotos({
@@ -777,7 +782,6 @@ export default function StockDashboard() {
       }
     } catch (submitError) {
       setArrivalNotice({ type: 'error', message: submitError.message });
-      setToast({ type: 'error', message: submitError.message });
     } finally {
       setArrivalSubmitting(false);
     }
@@ -899,12 +903,13 @@ export default function StockDashboard() {
     setEditingDispatchId(null);
     setSalesInvoiceId(null);
     setFromInvoice(false);
+    resetDispatchAttachments();
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice(null);
     // Tally invoices waiting: the sheet opens on To load; Enter manually is the other tab.
-    setDispatchTab(toLoad.items.length ? 'toLoad' : 'manual');
+    setDispatchTab(toLoad.items.length || toLoad.state !== 'ready' ? 'toLoad' : 'manual');
     setDispatchSheetOpen(true);
-  }, [dispatchForm, setDispatchSheetOpen, toLoad.items.length]);
+  }, [dispatchForm, setDispatchSheetOpen, toLoad.items.length, toLoad.state, resetDispatchAttachments]);
 
   const handleEditDispatch = useCallback(async (row) => {
     prefillRef.current = null;
@@ -957,6 +962,7 @@ export default function StockDashboard() {
     setActiveTableView('dispatches');
     setSalesInvoiceId(null);
     setFromInvoice(true); // no unsaved-form draft belongs in it
+    if (!keep) resetDispatchAttachments(); // `keep` is the same truck, so its photos stay
     dispatchForm.reset(createInitialDispatchDraft());
     setDispatchNotice({ type: 'loading', message: t('loadingDispatchDetails') });
     setDispatchSheetOpen(true);
@@ -1000,7 +1006,7 @@ export default function StockDashboard() {
       setToast({ type: 'error', message: err.message });
       setDispatchRefreshKey((k) => k + 1);
     }
-  }, [dispatchForm, setDispatchSheetOpen, t, closePreview]);
+  }, [dispatchForm, setDispatchSheetOpen, t, closePreview, resetDispatchAttachments]);
 
   const handleDispatchSubmit = useCallback(async (values) => {
     setDispatchNotice(null);
@@ -1095,7 +1101,8 @@ export default function StockDashboard() {
         invalidateShipmentCache('dispatch', json.shipment.id);
       }
 
-      if (!editingDispatchId) dispatchDraft.clear();
+      // A dispatch filled from an invoice never was the draft: a half-typed one stays.
+      if (!editingDispatchId && !fromInvoice) dispatchDraft.clear();
       dispatchForm.reset(createInitialDispatchDraft());
       resetDispatchAttachments();
       setDispatchSheetOpen(false);
@@ -1104,7 +1111,6 @@ export default function StockDashboard() {
         ? (rest ? t('toLoadSentRest').replace('{rest}', rest) : t('toLoadSent'))
         : editingDispatchId ? `${language === 'hi' ? 'डिस्पैच' : 'Dispatch'} ${json.shipment?.shipment_number || ''} ${language === 'hi' ? 'अपडेट किया गया।' : 'updated.'}` : `${language === 'hi' ? 'डिस्पैच' : 'Dispatch'} ${json.shipment?.shipment_number || ''} ${t('sentForReview')}`;
       setDispatchNotice({ type: 'success', message: successMsg });
-      setToast({ type: 'success', message: successMsg });
       setEditingDispatchId(null);
       setSalesInvoiceId(null);
       setLoadState(null);
@@ -1123,11 +1129,10 @@ export default function StockDashboard() {
       }
     } catch (submitError) {
       setDispatchNotice({ type: 'error', message: submitError.message });
-      setToast({ type: 'error', message: submitError.message });
     } finally {
       setDispatchSubmitting(false);
     }
-  }, [dispatchForm, dispatchAttachments, resetDispatchAttachments, setDispatchSheetOpen, refreshDashboard, editingDispatchId, salesInvoiceId, dispatchDraft, loadState, tc]);
+  }, [dispatchForm, dispatchAttachments, resetDispatchAttachments, setDispatchSheetOpen, refreshDashboard, editingDispatchId, salesInvoiceId, dispatchDraft, loadState, tc, fromInvoice]);
 
   const handleArrivalInvalid = useCallback(() => {
     setArrivalNotice({ type: 'error', message: t('fixPurchaseFields') });
@@ -1456,7 +1461,7 @@ export default function StockDashboard() {
   if (!data) return <PageSkeleton />;
 
   return (
-    <div className={`${CLASSES.contentWrap} overflow-x-hidden`}>
+    <div className={`${CLASSES.contentWrap} overflow-x-clip`}>
       <PageHeader icon={Boxes} title={t('stockControl')} />
 
       <NeedsYou
@@ -1587,6 +1592,8 @@ export default function StockDashboard() {
             setMode={setStockMode}
             edits={stockEdits}
             setEdits={setStockEdits}
+            entry={stockEntry}
+            setEntry={setStockEntry}
             onSaved={refreshDashboard}
             onToast={setToast}
             godowns={suggestions.godowns}
@@ -1706,6 +1713,7 @@ export default function StockDashboard() {
           toDispatch={appToDispatch}
           onPickInvoice={editingDispatchId ? null : fillDispatchFromInvoice}
           toLoad={toLoad}
+          onRetryToLoad={() => setToLoadRetry((n) => n + 1)}
           dispatchTab={dispatchTab}
           setDispatchTab={setDispatchTab}
           onLoad={handleLoadDraft}

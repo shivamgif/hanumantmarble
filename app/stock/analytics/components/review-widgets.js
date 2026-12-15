@@ -150,16 +150,16 @@ export function FreightTripsWidget({ trips, summary }) {
               <tr
                 className="group hover:bg-muted/50 transition-colors cursor-pointer"
                 onClick={() => setOpenTrip(isOpen ? null : key)}
-                aria-expanded={isOpen}
               >
                 <td className="px-6 py-4 font-bold text-slate-900 dark:text-slate-100 text-xs whitespace-nowrap">
-                  <span className="inline-flex items-center gap-2">
-                    <ChevronDown
+                  <button type="button" aria-expanded={isOpen} title={t('expandTrip')}
+                    onClick={(event) => { event.stopPropagation(); setOpenTrip(isOpen ? null : key); }}
+                    className="inline-flex items-center gap-2 rounded focus-ring">
+                    <ChevronDown aria-hidden="true"
                       className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? '' : '-rotate-90'}`}
-                      aria-label={t('expandTrip')}
                     />
                     {trip.plate}
-                  </span>
+                  </button>
                 </td>
                 <td className="px-6 py-4 text-xs text-slate-500 truncate max-w-[140px]" title={trip.driver}>{trip.driver}</td>
                 <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">{formatTripDate(trip.arrival_date)}</td>
@@ -411,13 +411,13 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
                   <tr
                     className="group hover:bg-muted/50 transition-colors cursor-pointer"
                     onClick={() => setOpenPair(isOpen ? null : pair.key)}
-                    aria-expanded={isOpen}
                   >
                     <td className="px-6 py-4 text-xs">
-                      <span className="flex items-start gap-2">
-                        <ChevronDown
+                      <button type="button" aria-expanded={isOpen} title={t('expandPair')}
+                        onClick={(event) => { event.stopPropagation(); setOpenPair(isOpen ? null : pair.key); }}
+                        className="flex items-start gap-2 rounded text-left focus-ring">
+                        <ChevronDown aria-hidden="true"
                           className={`w-3.5 h-3.5 mt-1 shrink-0 text-slate-400 transition-transform ${isOpen ? '' : '-rotate-90'}`}
-                          aria-label={t('expandPair')}
                         />
                         <span className="min-w-0">
                           <span className="block font-bold text-slate-900 dark:text-slate-100 break-words">{a.name}</span>
@@ -428,7 +428,7 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
                             </span>
                           ) : null}
                         </span>
-                      </span>
+                      </button>
                     </td>
                     <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
                       {a.brand} · {a.size}{a.grade ? ` · ${a.grade}` : ''}

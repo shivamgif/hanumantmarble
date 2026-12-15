@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Search, Store } from 'lucide-react';
+import { ErrorBox } from './error-box';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { paginateRows } from '@/lib/pagination';
 import {
@@ -12,12 +13,15 @@ import {
   normalizeSearchValue, matchesQuery, SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS
 } from '../lib/stock-utils';
 
+const HISTORY_PAGE = 1000; // the route's own cap
+
 /**
  * Every warehouse <-> showroom move, across all items. The per-item view lives
  * in the item preview sheet; this is the audit surface.
  *
- * ponytail: fetches up to 200 rows and filters/paginates client-side, the same
- * way the Current Stock tab treats items. Showroom moves are a handful a week.
+ * ponytail: fetches every move (1,000 a request) and filters/paginates
+ * client-side, the same way the Current Stock tab treats items. Showroom moves
+ * are a handful a week.
  * If this ever gets slow, push search + paging into the route's existing
  * limit/offset params.
  */
@@ -27,14 +31,24 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
+  const [error, setError] = useState('');
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/stock/movements?limit=200');
-      const json = await response.json();
-      setMovements(response.ok ? (json.movements || []) : []);
-    } catch {
-      setMovements([]);
+      // The whole history: search and "All time" must not stop at the newest page.
+      const all = new Map();
+      for (let offset = 0, total = 1; offset < total; offset += HISTORY_PAGE) {
+        const response = await fetch(`/api/stock/movements?limit=${HISTORY_PAGE}&offset=${offset}`);
+        const json = await response.json();
+        if (!response.ok) throw new Error(json.error || 'Request failed');
+        for (const movement of json.movements || []) all.set(movement.id, movement);
+        total = json.movements?.length ? Number(json.total) || 0 : 0;
+      }
+      setMovements([...all.values()]);
+      setError('');
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -64,6 +78,7 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
         <DropdownMenuTrigger asChild>
           <button
             type="button"
+            disabled={loading || Boolean(error)}
             className={PILL_BUTTON_CLASS}
             title="Export Showroom Movements to CSV"
           >
@@ -113,7 +128,8 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
           </div>
         </div>
 
-        <div className="overflow-x-auto overflow-y-auto max-h-[60vh]">
+        {error ? <div className="p-4"><ErrorBox error={error} onRetry={load} /></div> : null}
+        <div className={`overflow-x-auto overflow-y-auto max-h-[60vh] ${error ? 'hidden' : ''}`}>
           <table className="w-full text-left whitespace-nowrap border-collapse">
             <thead className="sticky top-0 z-20 bg-muted">
               <tr className="border-b border-border/60">

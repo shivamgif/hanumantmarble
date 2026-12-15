@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/app/stock/components/stock-toast';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
-import { Chip, HEAD_CLASS, LIST_CLASS, OPEN_SHEETS, rowClass } from './tally-batch';
+import { Chip, HEAD_CLASS, LIST_CLASS, openSheet, rowClass, sheetHref } from './tally-batch';
 
 /**
  * Settings → Tally → Godowns (Phase 4B): each app godown linked to a Tally
@@ -44,7 +44,7 @@ export function TallyGodowns({ ask, run }) {
       + `${g.tally.negatives ? `${n(g.tally.negatives)} below zero in Tally start at 0 (they are on Count later). ` : ''}`
       + `${g.tally.unlinked ? `${n(g.tally.unlinked)} Tally items with stock have no product yet and are left out: link them under Products first if they matter.` : ''}`,
     () => call(API, { method: 'PATCH', body: JSON.stringify({ action: 'opening', locationId: g.id }) })
-      .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: check it, then submit.`, { action: OPEN_SHEETS }); load(); })
+      .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made: check it, then submit.`, { action: openSheet(json.sheet.id) }); load(); })
       .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' });
 
   // Follow Tally from a day: preview, confirm, then the sales and purchases since are taken in batches.
@@ -104,7 +104,7 @@ export function TallyGodowns({ ask, run }) {
                 {g.tally
                   ? <>{n(g.tally.items)} products with stock{g.tally.negatives ? ` · ${n(g.tally.negatives)} below zero` : ''}{g.tally.unlinked ? ` · ${n(g.tally.unlinked)} not linked` : ''}{g.tally.odd ? ` · ${n(g.tally.odd)} in a unit the product can't hold` : ''}</>
                   : '—'}
-                {g.openingSheet ? <span className="block text-slate-600 dark:text-slate-300">Opening: count sheet {g.openingSheet.sheet_number} ({g.openingSheet.status})</span> : null}
+                {g.openingSheet ? <span className="block text-slate-600 dark:text-slate-300">Opening: <a href={sheetHref(g.openingSheet.id)} className="font-medium text-brand-primary hover:underline">count sheet {g.openingSheet.sheet_number}</a> ({g.openingSheet.status})</span> : null}
               </span>
               <span className="flex flex-wrap items-center gap-2">
                 {can ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => opening(g)}>Opening from Tally…</button> : null}

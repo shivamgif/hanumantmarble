@@ -1485,7 +1485,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={() => setShowUserForm((current) => !current)}
-                  className="px-6 py-2 rounded-lg bg-brand-primary text-white text-[13px] font-semibold hover:brightness-110 active:scale-[0.96] transition outline-none border-none"
+                  className="px-6 py-2 rounded-lg bg-brand-primary text-primary-foreground text-[13px] font-semibold hover:brightness-110 active:scale-[0.96] transition outline-none border-none"
                 >
                   {showUserForm ? (language === 'hi' ? 'फॉर्म बंद करें' : 'Close Form') : t('addUserContact')}
                 </button>

@@ -4,9 +4,10 @@ import { useCallback, useState } from 'react';
 import { ArrowRightLeft, ClipboardCheck, ClipboardList, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Search } from 'lucide-react';
 import { ItemEditBar, ItemInputs } from './item-edit';
 import { CountSheets } from './count-sheets';
+import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS, countedUnit } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS, countedUnit, fillText } from '../lib/stock-utils';
 import { showroomSplit } from '@/lib/stock-showroom';
 
 const fmtQty = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -36,13 +37,24 @@ function stockQty(item, t) {
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, onSaved, onToast, godowns = [], myGodownId = null }) {
-  // The godown being counted: this person's own unless they pick another.
-  const [picked, setPicked] = useState('');
+export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
+  // The godown being counted: this person's own unless they pick another. Kept by the
+  // page beside the typed quantities, so a visit to another tab can't part them.
+  const { from: picked = '', to: toPicked = '' } = entry;
   const godownId = picked || myGodownId;
   // A move goes somewhere else: the first other godown unless picked.
-  const [toPicked, setToPicked] = useState('');
   const toGodownId = (toPicked && String(toPicked) !== String(godownId) ? toPicked : null) ?? godowns.find((g) => String(g.id) !== String(godownId))?.id ?? null;
+  // Another godown or job means other quantities: ask before clearing typed ones.
+  const [confirm, setConfirm] = useState(null);
+  const typedCount = Object.keys(edits).length;
+  const afterTyped = (run) => {
+    if (!typedCount) { run(); return; }
+    setConfirm({
+      title: fillText(t('dropTypedTitle'), { n: typedCount }), description: t('dropTypedDesc'), inputType: 'none',
+      confirmText: t('dropTyped'), dismissText: t('keepTyped'), tone: 'rose', onSubmit: run,
+    });
+  };
+  const switchMode = (next) => afterTyped(() => setMode(mode === next ? null : next));
   const toggleSort = useCallback((key) => {
     setSort((current) => ({
       key,
@@ -56,16 +68,16 @@ export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, s
         {tabs}
         <div className={PANEL_ACTIONS_CLASS}>
         {['admin', 'manager'].includes(userRole) ? (
-          <button type="button" aria-pressed={mode === 'rates'} onClick={() => setMode(mode === 'rates' ? null : 'rates')} className={PILL_BUTTON_CLASS}><IndianRupee className="h-4 w-4" /> {t('editRates')}</button>
+          <button type="button" aria-pressed={mode === 'rates'} onClick={() => switchMode('rates')} className={PILL_BUTTON_CLASS}><IndianRupee className="h-4 w-4" /> {t('editRates')}</button>
         ) : null}
         {['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-          <button type="button" aria-pressed={mode === 'count'} onClick={() => setMode(mode === 'count' ? null : 'count')} className={PILL_BUTTON_CLASS}><ClipboardCheck className="h-4 w-4" /> {t('countStock')}</button>
+          <button type="button" aria-pressed={mode === 'count'} onClick={() => switchMode('count')} className={`${PILL_BUTTON_CLASS} keep-label`}><ClipboardCheck className="h-4 w-4" /> {t('countStock')}</button>
         ) : null}
         {['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-          <button type="button" aria-pressed={mode === 'sheets'} onClick={() => setMode(mode === 'sheets' ? null : 'sheets')} className={PILL_BUTTON_CLASS}><ClipboardList className="h-4 w-4" /> {t('countSheets')}</button>
+          <button type="button" aria-pressed={mode === 'sheets'} onClick={() => switchMode('sheets')} className={`${PILL_BUTTON_CLASS} keep-label`}><ClipboardList className="h-4 w-4" /> {t('countSheets')}</button>
         ) : null}
         {['admin', 'manager', 'stock_maintainer'].includes(userRole) && godowns.length > 1 ? (
-          <button type="button" aria-pressed={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')} className={PILL_BUTTON_CLASS}><ArrowRightLeft className="h-4 w-4" /> {t('moveStock')}</button>
+          <button type="button" aria-pressed={mode === 'move'} onClick={() => switchMode('move')} className={PILL_BUTTON_CLASS}><ArrowRightLeft className="h-4 w-4" /> {t('moveStock')}</button>
         ) : null}
         <button
           type="button"
@@ -78,10 +90,11 @@ export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, s
               { id: 'division', label: 'Category/Division', value: (row) => row.division_name || '' },
               { id: 'size', label: 'Size', value: (row) => row.size_label || row.type_name || '' },
               { id: 'whole', label: 'Whole Qty', value: (row) => row.current_whole_qty || '0' },
+              { id: 'unit', label: 'Unit', value: (row) => (row.unit_of_measure === 'bag' ? countedUnit(row) : row.unit_of_measure === 'sqft' ? 'sqft' : 'boxes') },
               { id: 'piece_remainder', label: 'Piece Remainder', value: (row) => row.current_piece_remainder || '0' },
               { id: 'broken', label: 'Broken Qty', value: (row) => row.current_broken_qty || '0' },
               { id: 'broken_piece_remainder', label: 'Broken Piece Remainder', value: (row) => row.current_broken_piece_remainder || '0' },
-              { id: 'bags', label: 'Bags Qty', value: (row) => row.unit_of_measure === 'bag' ? row.current_whole_qty : '0' },
+              { id: 'bags', label: 'Counted Goods Qty', value: (row) => row.unit_of_measure === 'bag' ? row.current_whole_qty : '0' },
               { id: 'sqft', label: 'Sqft Left', value: (row) => row.unit_of_measure === 'sqft' ? Number(row.current_sqft || 0) : '0' },
               { id: 'showroom', label: 'At Showroom', value: (row) => showroomSplit(row).total },
               { id: 'showroom_cassette', label: 'Showroom On Cassette', value: (row) => showroomSplit(row).cassette },
@@ -111,8 +124,8 @@ export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, s
             key={mode} mode={mode} edits={edits} onToast={onToast} onDone={(saved) => { setMode(null); if (saved) onSaved(); }} t={t}
             godowns={godowns} godownId={godownId}
             // Counts typed for one godown are not counts of another.
-            onGodown={(id) => { setPicked(id); setEdits({}); }}
-            toGodownId={toGodownId} onToGodown={setToPicked}
+            onGodown={(id) => afterTyped(() => { setEntry((e) => ({ ...e, from: id })); setEdits({}); })}
+            toGodownId={toGodownId} onToGodown={(id) => setEntry((e) => ({ ...e, to: id }))} entry={entry} setEntry={setEntry}
           />
         ) : null}
         {kpis && !mode && <div className="border-b border-border px-4 py-4 sm:px-4">{kpis}</div>}
@@ -141,7 +154,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, s
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       {item.name}
-                      {item.unit_of_measure === 'bag' && <span className="ml-2 rounded-lg border border-border px-1 py-px align-middle text-[10px] font-medium text-slate-600 dark:text-slate-300">Bag</span>}
+                      {item.unit_of_measure === 'bag' && <span className="ml-2 rounded-lg border border-border px-1 py-px align-middle text-[10px] font-medium text-slate-600 dark:text-slate-300">{countedUnit(item)}</span>}
                     </p>
                     <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{[stockSpec(item), item.division_name || item.brand_name].filter(Boolean).join(' · ')}</p>
                     <p className="text-[11px] text-slate-400">{item.sku}</p>
@@ -218,7 +231,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, s
                         {item.unit_of_measure === 'bag' && (
                           <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-px text-[10px] font-medium text-slate-600 dark:text-slate-300">
                             <Package className="h-2.5 w-2.5" />
-                            Bag
+                            {countedUnit(item)}
                           </span>
                         )}
                       </div>
@@ -314,6 +327,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, pagination, sort, s
         </div>
       </div>
       )}
+      <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />
     </div>
   );
 }

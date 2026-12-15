@@ -3,6 +3,8 @@
 import { TabTrack } from '../components/tab-track';
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, BookOpen, HandCoins, Notebook, Plus, Receipt, Settings2 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { saveList, savedList } from '@/lib/list-return';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
@@ -24,9 +26,12 @@ export default function AccountsPage() {
   const isApprover = getRoleFlags(accessRole).canApprove;
 
   const [businesses, setBusinesses] = useState(null);
-  const [businessId, setBusinessId] = useState(null);
-  const [ledgers, setLedgers] = useState([]);
-  const [tab, setTab] = useState('daybook');
+  const searchParams = useSearchParams();
+  const [back] = useState(() => savedList('/stock/accounts', searchParams)); // returning from a ledger
+  const [businessId, setBusinessId] = useState(back.businessId ?? null);
+  const [loadedLedgers, setLoadedLedgers] = useState(null);
+  const ledgers = loadedLedgers?.businessId === businessId ? loadedLedgers.list : null; // never another business's
+  const [tab, setTab] = useState(back.tab || 'daybook');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState(null);
@@ -40,21 +45,24 @@ export default function AccountsPage() {
         if (!res.ok) throw new Error(json.error || 'Failed to load businesses');
         const active = json.businesses.filter((b) => b.isActive);
         setBusinesses(active);
-        setBusinessId((id) => id ?? active[0]?.id ?? null);
+        setBusinessId((id) => (active.some((b) => b.id === id) ? id : active[0]?.id ?? null));
       })
       .catch((err) => setError(err.message));
   }, []);
 
   // Ledgers for the voucher form; the panels load their own views.
   useEffect(() => {
-    if (!businessId) return;
+    if (!businessId) return undefined;
+    let current = true;
+    setError('');
     fetch(`/api/stock/accounts/ledgers?businessId=${businessId}`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Failed to load ledgers');
-        setLedgers(json.ledgers);
+        if (current) setLoadedLedgers({ businessId, list: json.ledgers });
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => { if (current) setError(err.message); });
+    return () => { current = false; };
   }, [businessId, refreshKey]);
 
   const business = businesses?.find((b) => b.id === businessId);
@@ -64,7 +72,7 @@ export default function AccountsPage() {
   const panelProps = { business: view, isApprover, refreshKey, onChanged: refresh, notify: setToast, t };
 
   return (
-    <div className={CLASSES.contentWrap}>
+    <div className={CLASSES.contentWrap} onClickCapture={() => saveList('/stock/accounts', { tab, businessId })}>
       <PageHeader
         icon={BookOpen}
         title={t('title')}
@@ -77,7 +85,7 @@ export default function AccountsPage() {
               </SelectField>
             ) : null}
             {isApprover && view ? (
-              <button type="button" onClick={() => setSheetOpen(true)} className={PILL_PRIMARY_BUTTON_CLASS} aria-keyshortcuts="N">
+              <button type="button" onClick={() => setSheetOpen(true)} disabled={!ledgers} className={PILL_PRIMARY_BUTTON_CLASS} aria-keyshortcuts="N">
                 <Plus /> {t('newVoucher')} <kbd aria-hidden="true" className={KBD_ON_PRIMARY_CLASS}>N</kbd>
               </button>
             ) : null}
@@ -85,7 +93,7 @@ export default function AccountsPage() {
         )}
       />
 
-      {error ? <ErrorBox error={error} /> : null}
+      {error ? <ErrorBox error={error} onRetry={businesses ? refresh : undefined} /> : null}
 
       {tabs.length > 1 ? (
         <TabTrack role="tablist">
@@ -106,7 +114,7 @@ export default function AccountsPage() {
           {tab === 'reports' ? <ReportsPanel {...panelProps} /> : null}
           {tab === 'gst' ? <GstReturnsPanel {...panelProps} /> : null}
           {tab === 'setup' ? <SetupPanel {...panelProps} /> : null}
-          <VoucherSheet open={sheetOpen} onOpenChange={setSheetOpen} business={view} ledgers={ledgers}
+          <VoucherSheet open={sheetOpen && Boolean(ledgers)} onOpenChange={setSheetOpen} business={view} ledgers={ledgers || []}
             onSaved={(message) => { setToast({ type: 'success', message }); refresh(); }} t={t} />
         </>
       ) : !error ? <p className="text-sm text-slate-400">{t('loading')}</p> : null}

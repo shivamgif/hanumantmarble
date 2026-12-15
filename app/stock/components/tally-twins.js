@@ -59,7 +59,7 @@ function Side({ item, other }) {
 export function TallyTwins({ ask, run }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('ready');
+  const [picked, setTab] = useState('');
   const [sel, setSel] = useState(new Set());
   const [swapped, setSwapped] = useState(new Set()); // keys whose kept and merged-away sides the person swapped
 
@@ -81,6 +81,8 @@ export function TallyTwins({ ask, run }) {
   const pairs = data.twins.map((t) => (swapped.has(keyOf(t))
     ? { ...t, keepId: t.dropId, dropId: t.keepId, keep: t.drop, drop: t.keep } : t));
   const counts = Object.fromEntries(GROUPS.map(([g]) => [g, pairs.filter((t) => t.group === g).length]));
+  // The first group with something in it, until one is picked (or the picked one empties).
+  const tab = counts[picked] ? picked : (GROUPS.find(([g]) => counts[g]) || GROUPS[0])[0];
   const shown = pairs.filter((t) => t.group === tab);
   const canTick = (t) => t.group !== 'unit' && !t.asked;
   const tickable = shown.filter(canTick);
@@ -108,15 +110,27 @@ export function TallyTwins({ ask, run }) {
     const rows = ticked.map((t) => ({ keepId: t.keepId, dropId: t.dropId }));
     const requests = Math.ceil(rows.length / data.batch);
     ask(`Ask to merge ${plural(rows.length, 'twin', 'twins')}?`,
-      `${ticked.slice(0, 8).map((t) => `${t.drop.name} → ${t.keep.name}`).join('; ')}${ticked.length > 8 ? `; and ${ticked.length - 8} more` : ''}. `
-        + `This sends ${plural(requests, 'merge request', 'merge requests')} of up to ${data.batch}. Nothing changes until another approver approves them in the Admin hub; `
+      `This sends ${plural(requests, 'merge request', 'merge requests')} of up to ${data.batch}. Nothing changes until another approver approves them in the Admin hub; `
         + 'then each product made from Tally gives its stock, Tally link and To load items to the one kept, and becomes inactive.',
       () => run({
         title: `Asking to merge ${plural(rows.length, 'twin', 'twins')}`,
         finish: (n) => `${plural(n, 'twin', 'twins')} sent for approval.`,
         after: load,
         steps: [{ label: 'Sending', rows, size: data.batch, url: API, body: (pairs) => ({ pairs }) }],
-      }));
+      }), {
+        confirmText: `Ask to merge ${rows.length}`,
+        // Every pair, from every group, in the same detail as its row.
+        details: (
+          <ul className="divide-y divide-border text-sm">
+            {ticked.map((t) => (
+              <li key={keyOf(t)} className="grid gap-1 px-3 py-2">
+                <span className={SUBTLE}>Merged away</span><Side item={t.drop} other={t.keep} />
+                <span className={SUBTLE}>→ Kept</span><Side item={t.keep} other={t.drop} />
+              </li>
+            ))}
+          </ul>
+        ),
+      });
   };
 
   return (
@@ -177,7 +191,7 @@ export function TallyTwins({ ask, run }) {
               onAll={(on) => setSel((s) => { const next = new Set(s); for (const t of tickable) { if (on) next.add(keyOf(t)); else next.delete(keyOf(t)); } return next; })}
               note={ticked.length > tickable.filter((t) => sel.has(keyOf(t))).length ? `${ticked.length} ticked in all groups` : null}>
               {ticked.length ? (
-                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={send}>Ask to merge {ticked.length}</button>
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={send}>Review {ticked.length} and merge</button>
               ) : null}
             </SelectBar>
           ) : null}
