@@ -16,7 +16,6 @@ const CartContext = createContext({
   addItem: () => {},
   removeItem: () => {},
   clearCart: () => {},
-  redirectToCheckout: async () => {},
 });
 
 function readCartFromStorage() {
@@ -91,30 +90,6 @@ export const CartProvider = ({ children }) => {
     setCartDetails({});
   };
 
-  const redirectToCheckout = async ({ shippingAddress } = {}) => {
-    const response = await fetch('/api/checkout', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        cart: cartDetails,
-        shippingAddress,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to create checkout session');
-    }
-
-    const { url } = await response.json();
-    if (!url) {
-      throw new Error('Checkout session did not return a redirect URL');
-    }
-
-    window.location.assign(url);
-  };
-
   const cartCount = useMemo(
     () => Object.values(cartDetails).reduce((total, item) => total + (Number(item.quantity) || 0), 0),
     [cartDetails]
@@ -133,7 +108,6 @@ export const CartProvider = ({ children }) => {
       addItem,
       removeItem,
       clearCart,
-      redirectToCheckout,
     }),
     [cartCount, cartDetails, formattedTotalPrice]
   );
