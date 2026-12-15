@@ -26,14 +26,18 @@ const Footer = () => {
   ];
 
   const quickLinks = [
-    { href: "/#products", label: "Products" },
-    { href: "/#brands", label: "Brands" },
+    { href: "/#showroom", label: "The Glass Villa" },
+    { href: "/#finishes", label: "Tile collection" },
+    { href: "/#work", label: "Project gallery" },
+    { href: "/#brands", label: "Catalogues" },
+    { href: "/#products", label: "Installation supplies" },
+    { href: "/#branches", label: "Visit a showroom" },
     { href: "/about", label: "About Us" },
     { href: "/quote", label: "Get Quote" },
   ];
 
   return (
-    <footer className="relative bg-muted/40 border-t border-border">
+    <footer className="relative">
       {/* Decorative elements */}
       <div className="container mx-auto px-4 py-10 sm:py-16 relative z-10">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 sm:gap-12">

@@ -1,89 +1,16 @@
-"use client";
-
 import { cn } from "@/lib/utils";
-import { useInView } from "@/lib/hooks/useInView";
 
-/**
- * Shared section header. `align="left"` uses the hero's accent-bar treatment,
- * `align="center"` keeps the classic underline — so consecutive sections don't
- * all read with the same rhythm.
- */
-export function SectionHeading({
-  eyebrow,
-  icon,
-  title,
-  subtitle,
-  align = "center",
-  tone = "light",
-  className,
-}) {
-  const [ref, inView] = useInView({ threshold: 0.2 });
-  const centered = align === "center";
+export function SectionHeading({ eyebrow, icon, title, subtitle, align = "center", tone = "light", className }) {
   const dark = tone === "dark";
-
   return (
-    <div
-      ref={ref}
-      className={cn(centered ? "text-center" : "text-left max-w-2xl", className)}
-    >
-      {!centered && (
-        <div
-          className={cn(
-            "h-1 w-12 rounded-full bg-primary mb-6 scale-on-scroll",
-            inView && "in-view"
-          )}
-        />
-      )}
-
+    <div className={cn("max-w-2xl", align === "center" && "mx-auto text-center", className)}>
       {eyebrow && (
-        <div
-          className={cn(
-            "inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium mb-6 animate-on-scroll",
-            dark
-              ? "bg-white/10 text-[#fbbf60] border border-white/15 backdrop-blur-sm"
-              : "bg-primary/10 text-primary",
-            inView && "in-view"
-          )}
-        >
-          {icon}
-          {eyebrow}
+        <div className={cn("inline-flex items-center gap-2 text-xs tracking-widest uppercase mb-4", dark ? "text-[#fac388]" : "text-primary")}>
+          {icon}{eyebrow}
         </div>
       )}
-
-      <h2
-        className={cn(
-          "font-display text-3xl sm:text-4xl md:text-5xl tracking-tight mb-4 animate-on-scroll",
-          dark ? "text-white" : "text-foreground",
-          inView && "in-view"
-        )}
-        style={{ transitionDelay: "70ms" }}
-      >
-        {title}
-      </h2>
-
-      {subtitle && (
-        <p
-          className={cn(
-            "text-base sm:text-lg leading-relaxed animate-on-scroll",
-            centered && "max-w-2xl mx-auto px-4 sm:px-0",
-            dark ? "text-white/65" : "text-muted-foreground",
-            inView && "in-view"
-          )}
-          style={{ transitionDelay: "140ms" }}
-        >
-          {subtitle}
-        </p>
-      )}
-
-      {centered && (
-        <div
-          className={cn(
-            "h-1 w-24 rounded-full bg-primary mx-auto mt-6 scale-on-scroll",
-            inView && "in-view"
-          )}
-          style={{ transitionDelay: "210ms" }}
-        />
-      )}
+      <h2 className={cn("text-4xl md:text-5xl mb-4", dark ? "text-white" : "text-foreground")}>{title}</h2>
+      {subtitle && <p className={cn("leading-relaxed", dark ? "text-white/75" : "text-muted-foreground")}>{subtitle}</p>}
     </div>
   );
 }

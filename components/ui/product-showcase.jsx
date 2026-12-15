@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import dynamic from "next/dynamic";
 import { BookOpen, Clock, Users, Package, Store, Award } from "lucide-react";
 import { Button } from "./button";
@@ -56,10 +57,10 @@ const statsData = [
 
 // These are brands we carry in-store, each with its own catalogue
 const brands = [
-  { key: "premiumTiles", image: "/Varmora.png", brand: "Varmora" },
-  { key: "sanitaryware", image: "/Cera.png", brand: "Cera" },
   { key: "wallTiles", image: "/Kajaria.png", brand: "Kajaria" },
   { key: "floorTiles", image: "/Kajaria Eternity.png", brand: "Kajaria Eternity" },
+  { key: "sanitaryware", image: "/Cera.png", brand: "Cera" },
+  { key: "premiumTiles", image: "/Varmora.png", brand: "Varmora" },
 ];
 
 export function ProductShowcase() {
@@ -103,8 +104,8 @@ export function ProductShowcase() {
           className="mb-12"
           eyebrow="Trusted Partners"
           icon={<Award className="w-4 h-4" />}
-          title={getTranslation("products.sectionTitle", language)}
-          subtitle="We partner with India's leading tile and sanitaryware brands — browse their catalogues before you visit."
+          title={language === "hi" ? "ब्रांड कैटलॉग" : "Brand catalogues"}
+          subtitle={language === "hi" ? "टाइल्स और बाथरूम फिटिंग्स के पूरे कलेक्शन देखें।" : "Explore the full collections of tiles and bathroom fittings."}
         />
 
         <div ref={productsRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
@@ -117,7 +118,7 @@ export function ProductShowcase() {
               <Card className="group overflow-hidden h-full flex flex-col border border-border/60 bg-card shadow-none hover:border-primary/40 hover:shadow-lg transition duration-300">
                 <CardHeader className="p-0">
                   <div className="relative h-40 bg-muted/40 overflow-hidden">
-                    <img
+                    <Image width={340} height={180} unoptimized
                       src={b.image}
                       alt={b.brand}
                       loading="lazy"

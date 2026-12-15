@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link";
 import Image from "next/image";
 import { Award, Star, Building2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -49,6 +50,9 @@ export default function About() {
           )} style={{ animationDelay: "160ms" }}>
             {getTranslation('about.intro', language)}
           </p>
+          <Link className="inline-block rounded-full bg-foreground px-6 py-3 text-background" href="/#showroom">
+            {language === 'hi' ? 'ग्लास विला देखें' : 'Explore the Glass Villa'} ↗
+          </Link>
 
           <div className="grid md:grid-cols-2 gap-6 max-w-4xl mx-auto">
             <div className={cn(
@@ -77,7 +81,7 @@ export default function About() {
         </section>
 
         {/* Gallery Section */}
-        <section ref={galleryRef} className="space-y-12">
+        <section id="gallery" ref={galleryRef} className="space-y-12">
           <div className="text-center">
             <div className={cn(
               "inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary text-sm font-medium mb-6 animate-on-scroll",

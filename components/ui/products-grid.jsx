@@ -3,7 +3,6 @@
 import { cn } from "@/lib/utils";
 import { useInView } from "@/lib/hooks/useInView";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { getTranslation } from "@/lib/translations";
 import { ProductCard } from "./ProductCard";
 import { SectionHeading } from "./section-heading";
 import { getAllProducts } from "@/lib/products";
@@ -27,7 +26,7 @@ export function ProductsGrid() {
     variants: product.variants,
   }));
 
-  const [gridRef, isGridInView] = useInView({ threshold: 0.2 });
+  const [gridRef, isGridInView] = useInView({ threshold: 0.01 });
 
   return (
     <section id="products" className="relative bg-muted/25 text-foreground py-16 sm:py-24 overflow-hidden">
@@ -36,7 +35,7 @@ export function ProductsGrid() {
           align="center"
           className="mb-16"
           eyebrow={language === 'hi' ? 'ऑनलाइन खरीदें' : 'Shop Online'}
-          title={getTranslation("shop.sectionTitle", language)}
+          title={language === "hi" ? "टाइल लगाने की सामग्री" : "Installation supplies"}
           subtitle={
             language === 'hi'
               ? 'टाइल इंस्टॉलेशन के लिए प्रीमियम एडहेसिव, ग्राउट और एक्सेसरीज़'

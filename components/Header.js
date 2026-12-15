@@ -21,7 +21,7 @@ import { BrandMark } from '@/components/ui/brand-mark'
 
 export function Header() {
   const pathname = usePathname()
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
   const [isOpen, setOpen] = React.useState(false)
   const [scrolled, setScrolled] = React.useState(false)
   const { user } = useAuthUser()
@@ -30,10 +30,13 @@ export function Header() {
   const { language, toggleLanguage } = useLanguage();
 
   const navigationItems = [
-    { href: "/#products", label: getTranslation('nav.products', language) },
-    { href: "/#brands", label: getTranslation('nav.brands', language) },
-    { href: "/quote", label: getTranslation('nav.quote', language) },
+    { href: "/#showroom", label: language === 'hi' ? 'विला' : 'Villa' },
+    { href: "/#finishes", label: language === 'hi' ? 'टाइल्स' : 'Tiles' },
+    { href: "/#brands", label: language === 'hi' ? 'कैटलॉग' : 'Catalogues' },
+    { href: "/#products", label: language === 'hi' ? 'सामग्री' : 'Supplies' },
+    { href: "/#branches", label: language === 'hi' ? 'शोरूम' : 'Visit us' },
     { href: "/about", label: getTranslation('nav.about', language) },
+    { href: "/quote", label: language === 'hi' ? 'कोटेशन' : 'Get a quote' },
   ]
 
   React.useEffect(() => {
@@ -57,16 +60,17 @@ export function Header() {
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 top-full h-6 transition-opacity duration-300 bg-gradient-to-b from-foreground/[0.07] to-transparent ${scrolled ? 'opacity-100' : 'opacity-0'}`}
       />
-      <div className="container mx-auto h-20 flex items-center justify-between">
+      <div className="container mx-auto px-4 sm:px-8 h-20 flex items-center justify-between">
         {/* Logo */}
         <div className="flex items-center">
-          <Link href="/" className="flex items-center" aria-label="Hanumant Marble home">
+          <Link href="/" className="flex items-center gap-2" aria-label="Hanumant Marble home">
             <BrandMark size={48} priority />
+            <span className="hidden min-[375px]:inline lg:hidden xl:inline font-display text-base xl:text-2xl">Hanumant Marble</span>
           </Link>
         </div>
 
         {/* Desktop Navigation */}
-        <div className="hidden md:flex items-center gap-2">
+        <div className="hidden lg:flex items-center gap-2">
           <NavigationMenu>
             <NavigationMenuList className="gap-1">
               {navigationItems.map((item) => (
@@ -74,7 +78,7 @@ export function Header() {
                   <NavigationMenuLink asChild>
                     <Link
                       href={item.href}
-                      className="group inline-flex h-10 w-max items-center justify-center rounded-full bg-transparent px-5 py-2 text-sm font-medium transition hover:bg-primary/10 hover:text-primary focus:bg-primary/10 focus:text-primary focus:outline-none"
+                      className="group inline-flex h-10 w-max items-center justify-center rounded-full bg-transparent px-2 xl:px-3 py-2 text-sm font-medium transition hover:bg-primary/10 hover:text-primary focus:bg-primary/10 focus:text-primary focus:outline-none"
                     >
                       {item.label}
                     </Link>
@@ -87,7 +91,7 @@ export function Header() {
 
         {/* Right Side - Theme Toggle & Mobile Menu */}
         <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden lg:flex items-center gap-1">
             <CartSummary />
           </div>
           <div className="flex items-center gap-1">
@@ -96,7 +100,7 @@ export function Header() {
               size="icon"
               onClick={toggleLanguage}
               aria-label="Toggle language"
-              className="rounded-full hover:bg-primary/10"
+              className="rounded-full p-0 w-12 hover:bg-primary/10"
             >
               <Languages className="h-5 w-5" />
               <span className="ml-1 text-xs font-semibold">{language.toUpperCase()}</span>
@@ -104,7 +108,7 @@ export function Header() {
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
               aria-label="Toggle theme"
               className="rounded-full p-0 hover:bg-primary/10"
             >
@@ -114,14 +118,14 @@ export function Header() {
           </div>
 
           {/* Mobile Menu Button */}
-          <div className="md:hidden">
+          <div className="lg:hidden">
             <Sheet open={isOpen} onOpenChange={setOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="rounded-full">
+                <Button variant="ghost" size="icon" aria-label="Menu" className="rounded-full p-0">
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-[300px] sm:w-[400px]">
+              <SheetContent side="right" className="storefront w-[320px] max-w-full sm:w-[400px] overflow-y-auto">
                 <SheetHeader>
                   <SheetTitle>
                     <Link href="/" className="flex items-center gap-3" onClick={() => setOpen(false)}>

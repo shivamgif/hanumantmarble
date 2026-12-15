@@ -1,5 +1,6 @@
 "use client";
 
+import '@/styles/storefront.css';
 import dynamic from 'next/dynamic';
 import { ScrollToTop } from './ui/scroll-to-top';
 
@@ -39,7 +40,7 @@ const Layout = ({ children }) => {
   }
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="storefront flex flex-col min-h-screen">
       <Header />
       <main className="flex-grow" role="main">
         {children}

@@ -115,14 +115,21 @@ function checkRateLimit() {
   return true;
 }
 
-export function ProductForm({ className, ...props }) {
-  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm();
+export function ProductForm({ className, villaSpec = "", roomName }) {
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({
+    defaultValues: villaSpec ? {
+      brand: roomName && roomName !== 'Bathroom' ? 'Kajaria' : 'Kajaria + CERA',
+      product: roomName || 'Glass Villa',
+      quantity: 'Please advise',
+    } : {},
+  });
   const [formRef, isFormInView] = useInView({ threshold: 0.1 });
   const [submitted, setSubmitted] = React.useState(false);
   const [rateLimited, setRateLimited] = React.useState(false);
 
   const brandOptions = [
     { value: "", label: "Select a brand…" },
+    ...(villaSpec ? [{ value: "Kajaria + CERA", label: "Kajaria + CERA" }] : []),
     { value: "Kajaria", label: "Kajaria" },
     { value: "Kajaria Eternity", label: "Kajaria Eternity" },
     { value: "Cera", label: "Cera" },
@@ -137,6 +144,7 @@ export function ProductForm({ className, ...props }) {
     `- Brand: ${data.brand}\n` +
     `- Product Name/Number: ${data.product}\n` +
     `- Quantity: ${data.quantity}\n\n` +
+    (villaSpec ? villaSpec + "\n\n" : "") +
     `Contact Information:\n` +
     `- Name: ${data.fullname}\n` +
     `- Email: ${data.email}\n` +
@@ -161,7 +169,7 @@ export function ProductForm({ className, ...props }) {
 
   const handleWhatsApp = (data) => {
     const message = encodeURIComponent(
-      `Hi! I'd like a quote for:\nBrand: ${data.brand}\nProduct: ${data.product}\nQty: ${data.quantity}\nName: ${data.fullname}\nPhone: ${data.mobile || "N/A"}`
+      `Hi! I'd like a quote for:\nBrand: ${data.brand}\nProduct: ${data.product}\nQty: ${data.quantity}\nName: ${data.fullname}\nPhone: ${data.mobile || "N/A"}` + (villaSpec ? "\n\n" + villaSpec : "")
     );
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank", "noopener,noreferrer");
     setSubmitted(true);
@@ -175,9 +183,9 @@ export function ProductForm({ className, ...props }) {
           <CheckCircle2 className="w-10 h-10 text-emerald-500" />
         </div>
         <div>
-          <h3 className="text-2xl font-bold mb-2">Quote Request Sent!</h3>
+          <h3 className="text-2xl font-bold mb-2">Quote draft ready</h3>
           <p className="text-muted-foreground max-w-xs">
-            Your email app has opened with all the details. We'll get back to you within 24 hours.
+            Send the draft in your email app or WhatsApp to complete your request.
           </p>
         </div>
         <button

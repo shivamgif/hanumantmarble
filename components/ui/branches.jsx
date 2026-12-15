@@ -30,7 +30,7 @@ export function Branches() {
           eyebrow="Visit Us"
           icon={<MapPinned className="w-4 h-4" />}
           title={getTranslation('branches.title', language)}
-          subtitle="Four showrooms across Lucknow. Walk in to see the finish and feel the material before you decide."
+          subtitle={language === "hi" ? "अपना विला डिज़ाइन लाएँ और लखनऊ के चार शोरूम में असली टाइल्स देखें।" : "Bring your saved villa to one of our four Lucknow showrooms to compare samples in person."}
         />
 
         <div ref={gridRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

@@ -4,6 +4,7 @@ import { useAuthUser, withPageAuthRequiredCompat } from '@/lib/auth-client';
 import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { SavedDesigns } from "@/components/showroom/Showroom";
 import { Heart, Trash2, ShoppingCart, ArrowRight, Package, Star } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -94,6 +95,7 @@ function WishlistPage() {
           </p>
         </div>
 
+        <SavedDesigns />
         {wishlistItems.length === 0 ? (
           /* Empty State */
           <Card className="max-w-md mx-auto bg-card border border-border shadow-card overflow-hidden">

@@ -24,7 +24,7 @@ export function WorkGallery() {
   const [gridRef, isGridInView] = useInView({ threshold: 0.1 });
 
   return (
-    <section id="work" className="relative bg-[#0a0a1a] py-16 sm:py-24 overflow-hidden">
+    <section id="work" className="relative bg-[#132136] py-16 sm:py-24 overflow-hidden">
       {/* Warm glow echoing the hero, so the two dark bands feel related */}
       <div
         className="absolute pointer-events-none"

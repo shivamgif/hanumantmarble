@@ -87,9 +87,9 @@ export default function ProductPage() {
       <div className="container mx-auto px-4 py-8 relative z-10">
         {/* Breadcrumb */}
         <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-8">
-          <Link href="/" className="hover:text-primary transition-colors">Home</Link>
+          <Link href="/" className="hover:text-primary transition-colors">{language === 'hi' ? 'विला' : 'Villa'}</Link>
           <ChevronRight className="h-4 w-4" />
-          <Link href="/#products" className="hover:text-primary transition-colors">Products</Link>
+          <Link href="/#products" className="hover:text-primary transition-colors">{language === 'hi' ? 'सामग्री' : 'Supplies'}</Link>
           <ChevronRight className="h-4 w-4" />
           <span className="text-foreground font-medium">{productName}</span>
         </nav>

@@ -1,0 +1,41 @@
+.storefront {
+  --background: 251 248 241;
+  --foreground: 24 36 51;
+  --muted: 239 233 222;
+  --muted-foreground: 96 91 83;
+  --card: 255 253 248;
+  --card-foreground: var(--foreground);
+  --primary: 150 77 14;
+  --primary-foreground: 255 255 255;
+  --input: 207 199 185;
+  --border: 222 213 198;
+  --ring: 171 91 16;
+  color: rgb(var(--foreground));
+  background-color: rgb(var(--background));
+}
+.dark .storefront {
+  --background: 16 25 38;
+  --foreground: 249 243 232;
+  --muted: 35 47 64;
+  --muted-foreground: 190 197 206;
+  --card: 26 38 55;
+  --primary: 244 175 101;
+  --primary-foreground: 19 30 45;
+  --input: 75 87 103;
+  --border: 58 72 90;
+  --ring: 244 175 101;
+}
+.storefront main :is(section,div)[id] { scroll-margin-top: 80px; }
+.storefront main :is(h1,h2), .storefront footer h2 {
+  font-family: var(--font-dm-serif), var(--font-noto-devanagari), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -.025em;
+}
+.storefront footer {
+  --foreground: 251 248 241;
+  --muted-foreground: 193 199 207;
+  --primary: 255 187 114;
+  --border: 55 71 91;
+  color: rgb(var(--foreground));
+  background: #132136;
+}
