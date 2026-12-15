@@ -3,14 +3,15 @@
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Component, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
-import { ArrowDown, ArrowUpRight, Check, ChevronDown, Heart, MessageCircle, Plus, RotateCcw, ShoppingBag, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Heart, MessageCircle, Play, Plus, RotateCcw, ShoppingBag, SlidersHorizontal, Square, Trash2 } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useLanguage } from '@/contexts/LanguageContext'
-import { catalogue, defaults, floors, grout, labels, options, patterns, product, rooms, specification, walls } from './catalog.mjs'
+import { catalogue, defaults, floors, grout, labels, options, patterns, product, rooms, specification, walls, withLook } from './catalog.mjs'
 import { markers } from './surfaces.mjs'
 import { useVilla } from './store'
+import { useAutoplay } from './useAutoplay'
 import styles from './showroom.module.css'
 
 const Villa = dynamic(() => import('./Villa'), { ssr:false })
@@ -227,7 +228,12 @@ export default function Showroom() {
   const choices = Object.keys(design[room.id] || {})
   const summary = panel === 'summary'
   const editing = choices.includes(panel)
-  const shown = compare && editing ? { ...design, [room.id]:defaults[room.id] } : design
+  const tour = useAutoplay({ track, progress, design, reduced, enabled:status === 'ready' && !panel })
+  const shown = useMemo(() => compare && editing ? { ...design, [room.id]:defaults[room.id] } : withLook(design,tour.demo),
+    [compare, editing, design, room.id, tour.demo])
+  const upcoming = useMemo(() => withLook(design,tour.look), [design, tour.look])
+  const laid = Object.entries(tour.demo?.[room.id] || {})
+  const kept = laid.every(([key, choice]) => design[room.id][key].id === choice.id && design[room.id][key].pattern === choice.pattern)
   const index = rooms.indexOf(room)
 
   function tryFinish(tile) {
@@ -240,7 +246,7 @@ export default function Showroom() {
   return <>
     <div ref={track} id="showroom" className={styles.track}>
       <section className={[styles.stage,editing && styles.preview].filter(Boolean).join(' ')} aria-label={hi ? 'विला का भ्रमण' : 'Villa walkthrough'}>
-        <div className={styles.scene}>
+        <div className={styles.scene} style={{ opacity:tour.fading ? 0 : 1, transition:'opacity .6s' }}>
           {status !== 'ready' && <div className={styles.poster} style={{
             '--day':'url(/showroom/'+room.id+'-day.webp)',
             '--night':'url(/showroom/'+room.id+'-night.webp)',
@@ -248,7 +254,7 @@ export default function Showroom() {
             '--night-tall':'url(/showroom/'+room.id+'-night-tall.webp)',
           }} />}
           {(status === 'loading' || status === 'ready') && <SceneBoundary failed={failed}>
-            <Villa design={shown} dark={resolvedTheme === 'dark'} reduced={reduced} progress={progress}
+            <Villa design={shown} look={upcoming} cascade={tour.playing && !reduced} dark={resolvedTheme === 'dark'} reduced={reduced} progress={progress}
               room={room} focus={editing ? panel : null} pins={pins} edit={edit} ready={ready} failed={failed} />
           </SceneBoundary>}
         </div>
@@ -265,11 +271,11 @@ export default function Showroom() {
               </select>
             </label>
             {choices.filter(key => key === 'floor' || key === 'wall').map(key => (
-              <button key={key} onClick={() => edit(key)}>{labels[key][+hi]}: <b>{product(key, design[room.id][key]).name}</b></button>
+              <button key={key} onClick={() => edit(key)}>{labels[key][+hi]}: <b>{product(key, shown[room.id][key]).name}</b></button>
             ))}
           </div>
         </div>
-        {status === 'ready' && Object.keys(markers[room.id] || {}).map(key => (
+        {status === 'ready' && !tour.playing && Object.keys(markers[room.id] || {}).map(key => (
           <button key={key} className={styles.pin} title={labels[key][+hi]} hidden
             ref={node => { pins.current[key]=node }} aria-label={labels[key][+hi]} onClick={() => edit(key)}><Plus size={18}/></button>
         ))}
@@ -277,7 +283,18 @@ export default function Showroom() {
           {choices.length > 0 && <button className={styles.edit} onClick={() => edit(choices[0])}>
             <SlidersHorizontal size={17}/>{hi ? 'बदलें' : 'Customise'}
           </button>}
-          <span className={styles.hint}><ArrowDown size={16}/>{hi ? 'स्क्रॉल करें' : index===8 ? 'Explore finishes' : 'Scroll to explore'}</span>
+          {status === 'ready' && <div className={styles.tour} data-tour>
+            {laid.length > 0 && <p className={styles.look}>
+              <span>{laid.map(([key, choice]) => product(key, choice).name).join(' · ')}</span>
+              <button disabled={kept} onClick={() => laid.forEach(([key, choice]) => change(room.id, key, choice))}>
+                {kept ? <><Check size={14}/>{hi ? 'सहेजा' : 'Kept'}</> : hi ? 'यह डिज़ाइन रखें' : 'Keep this look'}
+              </button>
+            </p>}
+            <button className={styles.hint} onClick={tour.toggle}>
+              {tour.playing ? <><Square size={13} fill="currentColor"/>{hi ? 'टूर रोकें' : 'Stop tour'}</>
+                : <><Play size={14} fill="currentColor"/>{hi ? 'टूर चलाएँ' : 'Play tour'}</>}
+            </button>
+          </div>}
           <button className={styles.shop} onClick={() => edit('summary')}><ShoppingBag size={18}/>{hi ? 'मेरी विला' : 'My villa'}</button>
         </div>
         {status==='fallback' && <span className={styles.fallback}>{hi ? 'स्थिर दृश्य' : 'Static view · selections saved to your list'}</span>}

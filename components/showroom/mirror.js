@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 // One half-resolution mirror pass for whichever storey the camera is on.
-// Floor panels sample it at their own screen position. Villa.jsx turns it off on weak GPUs.
+// Floor panels sample it at their own screen position. Villa.jsx skips it on weak GPUs while the camera moves.
 export function mirror() {
   const target = new THREE.WebGLRenderTarget(16,16,{ generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter, type:THREE.HalfFloatType })
   const eye = new THREE.PerspectiveCamera()

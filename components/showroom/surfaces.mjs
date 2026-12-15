@@ -10,6 +10,16 @@ export const panels = {
   terrace: { floor: [[0,3.612,-9.25],21,7.5,null], wall: [[-6,4.74,-12.54],4.4,2.27,0] },
 }
 
+// Rugs, furniture and the pool: [x from, z from, x to, z to]. Falling tiles stay flat here, so none cuts through a sofa.
+export const covered = {
+  foyer: [[-1,.5,1.5,1.75]],
+  living: [[-8.75,-2.5,-3.25,1.5],[-8.5,-5.5,-3.5,-4.25]],
+  kitchen: [[3.75,-1.75,8.5,-.25],[4.75,0,7.5,.75],[2.5,-5.5,10,-4]],
+  bedroom: [[-9,-.5,-3,5]],
+  bath: [[7.25,.75,9.75,2.5],[3.25,3.5,6.75,5]],
+  terrace: [[-8.25,-13,-3.75,-11],[-7.75,-10.25,-4.5,-8.5],[.25,-13,10.5,-8]],
+}
+
 export const markers = {
   approach: { floor: [0,.02,8.3] },
   foyer: { floor: [.78,.04,1.72], wall: [1.32,2.1,-1.26] },

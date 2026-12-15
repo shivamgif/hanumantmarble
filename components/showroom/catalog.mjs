@@ -71,6 +71,20 @@ export const defaults = {
   terrace: { floor: finish(floors[3]), wall: finish(walls[9]) },
 }
 
+// New tiles and layouts for every room. Grout, joint width and fixtures stay as chosen.
+export function randomLook(design, random=Math.random) {
+  const pick = list => list[Math.floor(random()*list.length)]
+  const used = {}
+  return Object.fromEntries(Object.entries(design).map(([id, surfaces]) => [id, Object.fromEntries(
+    Object.entries(surfaces).filter(([key]) => key === 'floor' || key === 'wall').map(([key, choice]) => {
+      const tile = pick(options[key].filter(option => option.id !== choice.id && option.id !== used[key]))
+      used[key] = tile.id
+      return [key, { ...choice, id:tile.id, pattern:pick(patterns.filter(name => name !== choice.pattern)) }]
+    }))]))
+}
+export const withLook = (design, look) => look ? Object.fromEntries(
+  Object.entries(design).map(([id, surfaces]) => [id, { ...surfaces, ...look[id] }])) : design
+
 export const labels = {
   floor: ['Floor', 'फ़र्श'], wall: ['Wall', 'दीवार'], mixer: ['Mixer', 'मिक्सर'], basin: ['Basin', 'बेसिन'],
 }
