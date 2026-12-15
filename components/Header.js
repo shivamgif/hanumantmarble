@@ -212,22 +212,23 @@ export function Header() {
 
                   {/* Cart Section */}
                   <div className="flex flex-col space-y-2 mb-6 pb-6 border-b border-border/50">
-                    <Link
-                      href="/#products"
-                      className="group flex justify-between items-center py-3 px-4 rounded-xl text-foreground hover:bg-primary/10 hover:text-primary transition"
-                      onClick={() => setOpen(false)}
-                    >
-                      <span className="flex items-center gap-3 text-lg font-medium">
-                        <ShoppingCart className="h-5 w-5" />
-                        {getTranslation('nav.cart', language) || 'Cart'}
-                        {cartCount > 0 && (
-                          <span className="bg-primary text-primary-foreground rounded-full h-5 w-5 flex items-center justify-center text-xs font-medium">
-                            {cartCount}
-                          </span>
-                        )}
-                      </span>
-                      <ArrowRight className="h-5 w-5 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition" />
-                    </Link>
+                    <CartSummary>
+                      <button
+                        type="button"
+                        className="group flex justify-between items-center py-3 px-4 rounded-xl text-foreground hover:bg-primary/10 hover:text-primary transition"
+                      >
+                        <span className="flex items-center gap-3 text-lg font-medium">
+                          <ShoppingCart className="h-5 w-5" />
+                          {getTranslation('nav.cart', language) || 'Cart'}
+                          {cartCount > 0 && (
+                            <span className="bg-primary text-primary-foreground rounded-full h-5 w-5 flex items-center justify-center text-xs font-medium">
+                              {cartCount}
+                            </span>
+                          )}
+                        </span>
+                        <ArrowRight className="h-5 w-5 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition" />
+                      </button>
+                    </CartSummary>
                   </div>
 
                   {/* Navigation Links */}
