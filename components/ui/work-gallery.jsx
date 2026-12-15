@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Camera } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useInView } from "@/lib/hooks/useInView";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -45,15 +45,7 @@ export function WorkGallery() {
           <SectionHeading
             align="left"
             tone="dark"
-            eyebrow={language === "hi" ? "हमारा काम" : "Our Work"}
-            icon={<Camera className="w-4 h-4" />}
-            title={
-              language === "hi" ? (
-                <>असली घर, <em className="italic text-[#fbbf60]">असली फ़िनिश</em></>
-              ) : (
-                <>Real homes, <em className="italic text-[#fbbf60]">real finishes</em></>
-              )
-            }
+            title={language === "hi" ? "असली घर, असली फ़िनिश" : "Real homes, real finishes"}
             subtitle={
               language === "hi"
                 ? "लखनऊ भर के हमारे शोरूम और प्रोजेक्ट्स की झलक।"

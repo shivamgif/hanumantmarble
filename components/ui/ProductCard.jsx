@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/contexts/CartContext";
 import { Badge } from "@/components/ui/badge";
@@ -41,13 +40,6 @@ export function ProductCard({ product }) {
             <Badge className="absolute top-3 left-3 bg-primary/90 text-primary-foreground border-0">
               {product.category}
             </Badge>
-          )}
-
-          {product.rating && (
-            <div className="absolute top-3 right-3 flex items-center gap-1 px-2 py-1 rounded-full bg-white/90 dark:bg-black/70 text-sm font-medium">
-              <Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />
-              {product.rating}
-            </div>
           )}
         </div>
       </CardHeader>

@@ -51,9 +51,9 @@ export const config = {
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico, sitemap.xml, robots.txt (metadata files)
-     * - public/ files by extension (images, PDFs, manifest): the proxy never
+     * - public/ files by extension (images, PDFs, manifest, the villa model): the proxy never
      *   acts on a static file (isStaticFile), so they skip it entirely.
      */
-    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|pdf|json|txt|woff2?)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|pdf|json|txt|bin|woff2?)$).*)",
   ],
 };

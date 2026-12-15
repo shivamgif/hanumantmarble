@@ -70,8 +70,8 @@ module.exports = {
       },
       fontFamily: {
         // Set by next/font in app/layout.js.
-        display: ["var(--font-dm-serif)", "Georgia", "Times New Roman", "serif"],
-        sans: ["var(--font-dm-sans)", "var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["var(--font-eczar)", "Georgia", "Times New Roman", "serif"],
+        sans: ["var(--font-mukta)", "var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       borderRadius: {
         lg: "var(--radius)",

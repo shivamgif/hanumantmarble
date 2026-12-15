@@ -5,7 +5,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { SavedDesigns } from "@/components/showroom/Showroom";
-import { Heart, Trash2, ShoppingCart, ArrowRight, Package, Star } from 'lucide-react';
+import { Heart, Trash2, ShoppingCart, ArrowRight, Package } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,8 +28,7 @@ function WishlistPage() {
       name: language === 'hi' ? p.nameHi : p.name,
       price: p.price,
       image: p.mainImage,
-      category: language === 'hi' ? p.categoryHi : p.category,
-      rating: p.rating
+      category: language === 'hi' ? p.categoryHi : p.category
     }))
   );
   const [removingId, setRemovingId] = useState(null);
@@ -188,12 +187,6 @@ function WishlistPage() {
 
                   {/* Content Section */}
                   <div className="p-5">
-                    {/* Rating */}
-                    <div className="flex items-center gap-1 mb-2">
-                      <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
-                      <span className="text-sm font-medium">{item.rating}</span>
-                    </div>
-
                     <Link href={`/products/${item.slug}`}>
                       <h3 className="font-semibold text-lg mb-1 group-hover:text-primary transition-colors line-clamp-1">{item.name}</h3>
                     </Link>

@@ -1,12 +1,17 @@
 """Executed after GLB export with the same UVs. Store linear irradiance only."""
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
-scene.cycles.samples = int(os.getenv('VILLA_SAMPLES','48'))
+scene.cycles.samples = int(os.getenv('VILLA_SAMPLES','256'))
+if sys.platform == 'darwin': # Apple GPUs finish in minutes. Other machines use the CPU.
+    cycles = bpy.context.preferences.addons['cycles'].preferences
+    cycles.compute_device_type = 'METAL'
+    cycles.get_devices()
+    for device in cycles.devices: device.use = device.type == 'METAL'
+    scene.cycles.device = 'GPU'
 scene.cycles.max_bounces = 3
 scene.cycles.diffuse_bounces = 2
 scene.cycles.sample_clamp_indirect = 3
-scene.render.bake.margin = 4
-scene.render.bake.margin_type = 'EXTEND'
+scene.render.bake.margin = 0 # atlas.mjs needs to know which pixels are real.
 scene.world = bpy.data.worlds.new('Sky')
 scene.world.use_nodes = True
 background = scene.world.node_tree.nodes.get('Background')
@@ -83,6 +88,7 @@ for mode in ('day','night'):
     import numpy as np
     pixels = np.empty(size*size*4, dtype=np.float32)
     atlas.pixels.foreach_get(pixels)
-    light = pixels.reshape(size,size,4)[::-1,:,:3].mean(axis=2)
+    texels = pixels.reshape(size,size,4)[::-1]
+    light = np.where(texels[:,:,3]>.5,texels[:,:,:3].mean(axis=2),-1).astype(np.float32)
     print(mode, np.percentile(light,[0,25,50,75,95,99,100]),flush=True)
     light.tofile(output.with_suffix('.'+mode+'.f32'))

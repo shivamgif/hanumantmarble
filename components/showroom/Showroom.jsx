@@ -213,6 +213,8 @@ export default function Showroom() {
     setPanel(key)
   }, [room, scrollToRoom])
   useEffect(() => {
+    // Data saver and very small phones keep the still pictures.
+    if (navigator.connection?.saveData || navigator.deviceMemory <= 2) return setStatus('fallback')
     const gl = document.createElement('canvas').getContext('webgl2')
     setStatus(gl ? 'loading' : 'fallback')
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
@@ -242,6 +244,8 @@ export default function Showroom() {
           {status !== 'ready' && <div className={styles.poster} style={{
             '--day':'url(/showroom/'+room.id+'-day.webp)',
             '--night':'url(/showroom/'+room.id+'-night.webp)',
+            '--day-tall':'url(/showroom/'+room.id+'-day-tall.webp)',
+            '--night-tall':'url(/showroom/'+room.id+'-night-tall.webp)',
           }} />}
           {(status === 'loading' || status === 'ready') && <SceneBoundary failed={failed}>
             <Villa design={shown} dark={resolvedTheme === 'dark'} reduced={reduced} progress={progress}
@@ -249,9 +253,21 @@ export default function Showroom() {
           </SceneBoundary>}
         </div>
         <div className={styles.title}>
-          <p>HANUMANT MARBLE &nbsp; / &nbsp; 0{index+1} — 09</p>
-          <h1>{room[lang]}</h1>
+          <p>Hanumant Marble</p>
+          {index === 0
+            ? <h1>{hi ? 'लखनऊ में टाइल्स, मार्बल और सैनिटरीवेयर' : 'Tiles, marble and sanitaryware in Lucknow'}</h1>
+            : <h2>{room[lang]}</h2>}
           <a href="#finishes">{hi ? 'टाइल्स देखें' : 'Browse tiles'} <ArrowUpRight size={15}/></a>
+          <div className={styles.finishes}>
+            <label>{hi ? 'कमरा' : 'Room'}
+              <select value={room.id} onChange={e => scrollToRoom(rooms.find(r => r.id === e.target.value))}>
+                {rooms.map(r => <option key={r.id} value={r.id}>{r[lang]}</option>)}
+              </select>
+            </label>
+            {choices.filter(key => key === 'floor' || key === 'wall').map(key => (
+              <button key={key} onClick={() => edit(key)}>{labels[key][+hi]}: <b>{product(key, design[room.id][key]).name}</b></button>
+            ))}
+          </div>
         </div>
         {status === 'ready' && Object.keys(markers[room.id] || {}).map(key => (
           <button key={key} className={styles.pin} title={labels[key][+hi]} hidden
@@ -265,7 +281,6 @@ export default function Showroom() {
           <button className={styles.shop} onClick={() => edit('summary')}><ShoppingBag size={18}/>{hi ? 'मेरी विला' : 'My villa'}</button>
         </div>
         {status==='fallback' && <span className={styles.fallback}>{hi ? 'स्थिर दृश्य' : 'Static view · selections saved to your list'}</span>}
-        <div className={styles.line} style={{ width: (index+1)*100/rooms.length+'%' }} />
       </section>
     </div>
     <Sheet open={!!panel} onOpenChange={open => { if (!open) edit(null) }}>
@@ -286,7 +301,7 @@ export default function Showroom() {
     <section id="finishes" className="container px-5 py-16 md:py-24">
       <div className="flex flex-wrap items-end justify-between gap-5 mb-8">
         <div>
-          <p className="text-xs uppercase tracking-widest text-primary mb-3">Kajaria · {hi ? 'कलेक्शन' : 'Collection'}</p>
+          <p className="text-sm text-primary mb-3">Kajaria · {hi ? 'कलेक्शन' : 'Collection'}</p>
           <h2 className="text-4xl md:text-5xl">{hi ? 'टाइल चुनें' : 'Find your finish'}</h2>
         </div>
         <div className="flex flex-wrap gap-3 items-center text-sm">

@@ -108,6 +108,8 @@ function planting(uniforms,canopy,tuft) {
         transformed.x += uv.y*uv.y*.009*sin(clockTime*1.4+instanceMatrix[3].x*.7);
       `)
       shader.fragmentShader = 'uniform float night;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,.74);
+        outgoingLight = mix(vec3(dot(outgoingLight,vec3(.3,.59,.11))),outgoingLight,.74);
         outgoingLight += diffuseColor.rgb * (.11 + .17*vMapUv.y) * (1.-.94*night);
         outgoingLight *= (1.-.7*night);
         #include <opaque_fragment>

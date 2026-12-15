@@ -7,7 +7,7 @@ export const pdf = {
 
 function tile(type, name, page, index = 4) {
   const id = name.toLowerCase().replaceAll(' ', '-')
-  return { type, id, name, page, index, image: '/showroom/' + id + '.jpg',
+  return { type, id, name, page, index, image: '/showroom/' + id + '.jpg', face: '/showroom/' + id + (type === 'floor' ? '.webp' : '-face.webp'),
     brand: type === 'wall' ? 'Kajaria Ceramics' : 'Kajaria Eternity',
     size: type === 'wall' ? '300 × 600 mm' : '600 × 1200 mm' }
 }
@@ -40,8 +40,9 @@ export const options = {
     fixture('G1020101RG', 'Expression · Rose gold', '', 32, '#d19277'),
   ],
 }
+// Single pages cut by scripts/villa/pages.sh. The full wall catalogue is 50 MB.
 export function catalogue(item) {
-  return '/' + encodeURIComponent(pdf[item.type]) + '#page=' + item.page
+  return '/showroom/pages/' + item.type + '-' + item.page + '.pdf'
 }
 
 export const rooms = [
