@@ -80,15 +80,18 @@ function Panel({ mesh, rect, blocked, finish, cascade, busy, onPick, ...tile }) 
 }
 
 // Full-resolution faces load for the current and next room only, after the first frame.
-function useFaces(design, room, started, invalidate) {
+// The tour (`look` differs from `design`) walks both ways and needs the old and the new tiles.
+function useFaces(design, look, room, started, invalidate) {
   const cache = useRef(new Map()).current
   const [,loaded] = useState(0)
   useEffect(() => {
     if (!started) return
     const at = rooms.findIndex(r => r.id===room.id)
-    const needed = new Set([room,rooms[at+1]].flatMap(entry => Object.values(design[entry?.id] || {}).map(choice => choice.id)))
-    for (const entry of [room,rooms[at+1]]) for (const key of ['floor','wall']) {
-      const id = design[entry?.id]?.[key]?.id
+    const near = look === design ? [room,rooms[at+1]] : [room,rooms[at+1],rooms[at-1]]
+    const wanted = [...new Set([design,look])].flatMap(from => near.map(entry => from[entry?.id] || {}))
+    const needed = new Set(wanted.flatMap(entry => Object.values(entry).map(choice => choice.id)))
+    for (const entry of wanted) for (const key of ['floor','wall']) {
+      const id = entry[key]?.id
       const face = id && product(key,{id}).face
       if (!face || cache.has(id)) continue
       cache.set(id,null)
@@ -112,7 +115,7 @@ function useFaces(design, room, started, invalidate) {
         invalidate()
       }).catch(() => cache.delete(id))
     }
-  }, [design, room, started, cache, invalidate])
+  }, [design, look, room, started, cache, invalidate])
   useEffect(() => () => { for (const map of cache.values()) map?.dispose(); cache.clear() }, [cache])
   return cache
 }
@@ -281,7 +284,7 @@ function House({ irradiance, design, look, cascade, dark, reduced, progress, roo
   }, [camera, size, invalidate])
 
   const [started,setStarted] = useState(false)
-  const faces = useFaces(look || design, room, started, invalidate)
+  const faces = useFaces(design, look, room, started, invalidate)
   // Build the falling-tile shaders while the visitor looks around, so the first cascade does not hitch.
   useEffect(() => {
     if (!started || reduced) return

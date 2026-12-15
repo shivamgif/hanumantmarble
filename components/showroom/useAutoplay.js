@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { randomLook, rooms } from './catalog.mjs'
+import { randomLook, rooms, withLook } from './catalog.mjs'
 
-const IDLE = 30000, ROUNDS = 3
+const IDLE = 30000, PASSES = 4 // Twice there and back.
 const smooth = t => t*t*(3-2*t)
 
 // Plays the tour by scrolling the page, so rooms, titles and the camera follow as usual.
-// `look` is the random design for this round. `demo` holds the surfaces already shown from it.
+// `look` is the random design for this pass. `demo` holds the surfaces already shown from it.
 export function useAutoplay({ track, progress, design, enabled, reduced }) {
   const [state, setState] = useState(null)
-  const [fading, setFading] = useState(false)
   const latest = useRef({})
   latest.current = { design, enabled, reduced }
   const declined = useRef(false), touched = useRef(0)
@@ -16,7 +15,6 @@ export function useAutoplay({ track, progress, design, enabled, reduced }) {
 
   const stop = useCallback(() => {
     touched.current = performance.now()
-    setFading(false)
     setState(null)
   }, [])
   const start = useCallback(() => setState({ look:randomLook(latest.current.design), demo:{} }), [])
@@ -63,9 +61,9 @@ export function useAutoplay({ track, progress, design, enabled, reduced }) {
       ? { ...s, demo:{ ...s.demo, [room().id]:{ ...s.demo[room().id], [key]:s.look[room().id][key] } } } : s)
     let raw = progress.raw ?? 0
     let at = rooms.reduce((best,r,i) => Math.abs(r.stop-raw)<Math.abs(rooms[best].stop-raw) ? i : best,0)
-    if (at === rooms.length-1) at = 0
+    let way = at === rooms.length-1 ? -1 : 1
     const room = () => rooms[at]
-    let from = raw, phase = 'travel', clock = 0, last = performance.now(), round = 1, shown = 0, expected = null, request
+    let from = raw, phase = 'travel', clock = 0, last = performance.now(), pass = 1, shown = 0, expected = null, request
     const tick = now => {
       request = requestAnimationFrame(tick)
       const step = Math.min(.1,(now-last)/1000)
@@ -85,15 +83,16 @@ export function useAutoplay({ track, progress, design, enabled, reduced }) {
         if (shown<surfaces.length && clock>.5+shown*3.1) show(surfaces[shown++])
         if (clock > (surfaces.length ? 1.9+surfaces.length*2.7 : 3)) {
           clock = 0
-          if (at<rooms.length-1) { from=room().stop; at++; phase='travel' }
-          else if (round++ === ROUNDS) { declined.current = true; stop() }
-          else { phase='fade'; setFading(true) }
+          if (!rooms[at+way]) {
+            if (pass++ === PASSES) { declined.current = true; return stop() }
+            // Turn round and walk back, with fresh tiles over the ones already laid.
+            way = -way
+            setState(s => s && { ...s, look:randomLook(withLook(latest.current.design,s.look)) })
+          }
+          from = room().stop
+          at += way
+          phase = 'travel'
         }
-      } else if (clock>.7) {
-        at = 0; from = 0; clock = 0; phase = 'travel'
-        expected = place(0)
-        setState({ look:randomLook(latest.current.design), demo:{} })
-        setTimeout(() => setFading(false),250)
       }
     }
     request = requestAnimationFrame(tick)
@@ -110,5 +109,5 @@ export function useAutoplay({ track, progress, design, enabled, reduced }) {
     }
   }, [playing, progress, stop, track])
 
-  return { playing, fading, look:state?.look, demo:state?.demo, toggle }
+  return { playing, look:state?.look, demo:state?.demo, toggle }
 }
