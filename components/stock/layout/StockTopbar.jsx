@@ -85,12 +85,17 @@ const rupees = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { max
 
 // Live record lookups. Each endpoint already scopes rows to the viewer (a
 // salesperson sees their divisions / own invoices); a 403 just yields [].
+// → { found, failed }: failed when a lookup broke, so an empty list never reads as "no such record".
 async function searchRecords(q, { signal, withInvoices }) {
   const enc = encodeURIComponent(q);
+  let failed = false;
   const get = (url, map) => fetch(url, { signal, cache: 'no-store' })
-    .then((res) => (res.ok ? res.json() : {}))
+    .then((res) => {
+      if (!res.ok && res.status !== 403) throw new Error(String(res.status));
+      return res.ok ? res.json() : {};
+    })
     .then(map)
-    .catch(() => []);
+    .catch(() => { failed = true; return []; });
 
   const groups = await Promise.all([
     // 403 for stock staff: no group.
@@ -119,17 +124,18 @@ async function searchRecords(q, { signal, withInvoices }) {
       href: `/stock?view=purchases&entityType=inbound_shipment&entityId=${row.id}`,
     }))),
     withInvoices
-      ? get(`/api/stock/sales-invoices?search=${enc}`, (json) => (json.invoices || []).map((row) => ({
-        id: `invoice-${row.id}`,
+      ? get(`/api/stock/invoice-list?search=${enc}&pageSize=5`, (json) => (json.invoices || []).map((row) => ({
+        // The Invoices page's own list, so a bill that is only in Tally is found too.
+        id: `invoice-${row.source}-${row.id}`,
         group: 'Invoices',
         icon: Receipt,
-        label: row.invoice_number || `Estimate #${row.id}`,
-        description: [row.bill_to_name, rupees(row.grand_total), row.status].filter(Boolean).join(' · '),
-        href: `/stock/invoices/${row.id}`,
+        label: row.invoice_number || row.proforma_number || `Estimate #${row.id}`,
+        description: [row.bill_to_name, rupees(row.grand_total), row.source === 'tally' ? 'Tally' : row.status].filter(Boolean).join(' · '),
+        href: row.source === 'tally' ? `/stock/invoices/tally/${row.id}` : `/stock/invoices/${row.id}`,
       })))
       : [],
   ]);
-  return groups.flat();
+  return { found: groups.flat(), failed };
 }
 
 // ─── SearchBox ────────────────────────────────────────────────────────────────
@@ -141,6 +147,7 @@ function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifie
   const [activeIndex, setActiveIndex] = useState(0);
   const [records, setRecords] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [incomplete, setIncomplete] = useState(false);
   const containerRef = useRef(null);
 
   const flags = getRoleFlags(accessRole);
@@ -159,15 +166,17 @@ function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifie
   useEffect(() => {
     if (trimmed.length < 2) {
       setRecords([]);
+      setIncomplete(false);
       setSearching(false);
       return undefined;
     }
     const controller = new AbortController();
     setSearching(true);
     const timer = setTimeout(async () => {
-      const found = await searchRecords(trimmed, { signal: controller.signal, withInvoices });
+      const { found, failed } = await searchRecords(trimmed, { signal: controller.signal, withInvoices });
       if (controller.signal.aborted) return;
       setRecords(found);
+      setIncomplete(failed);
       setSearching(false);
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -246,7 +255,7 @@ function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifie
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={handleKeyDown}
-        className="h-9 w-full rounded-lg border border-border bg-card pl-10 pr-16 text-sm text-foreground placeholder:text-slate-400 outline-none transition-[border-color,box-shadow] duration-150 focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500"
+        className="h-9 w-full rounded-lg border border-border bg-card pl-10 pr-16 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] duration-150 focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500"
       />
       {query ? (
         <button
@@ -270,6 +279,7 @@ function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifie
           query={trimmed}
           results={results}
           searching={searching}
+          incomplete={incomplete}
           onSelect={handleSelect}
           activeIndex={activeIndex}
           setActiveIndex={setActiveIndex}
@@ -290,7 +300,7 @@ function Kbd({ children }) {
 }
 
 // ─── SearchDropdown ───────────────────────────────────────────────────────────
-function SearchDropdown({ query, results, searching, onSelect, activeIndex, setActiveIndex, isApple, listboxId }) {
+function SearchDropdown({ query, results, searching, incomplete, onSelect, activeIndex, setActiveIndex, isApple, listboxId }) {
   return (
     <div
       id={listboxId}
@@ -344,7 +354,12 @@ function SearchDropdown({ query, results, searching, onSelect, activeIndex, setA
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching records…
           </li>
         )}
-        {!searching && results.length === 0 && (
+        {!searching && incomplete && (
+          <li role="alert" className="px-2 py-2 text-xs text-amber-700 dark:text-amber-400">
+            Some records could not be searched, so this list may be missing some. Check your internet and search again.
+          </li>
+        )}
+        {!searching && !incomplete && results.length === 0 && (
           <li className="px-2 py-4 text-center text-xs text-slate-400 dark:text-slate-500">
             Nothing found for &ldquo;{query}&rdquo;
           </li>
@@ -465,6 +480,15 @@ export default function StockTopbar({
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const mobileSearchRef = useRef(null);
+  // How tall this bar is now (its phone search row opens and closes), for what sticks just under it.
+  const headerRef = useRef(null);
+  useEffect(() => {
+    const el = headerRef.current;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty('--stock-header', `${el.offsetHeight}px`));
+    observer.observe(el);
+    return () => { observer.disconnect(); root.removeProperty('--stock-header'); };
+  }, []);
   const pathname = usePathname();
   useEffect(() => { setMoreOpen(false); setSearchOpen(false); }, [pathname]);
   const tabs = navigationItems.slice(0, MOBILE_TABS);
@@ -480,7 +504,7 @@ export default function StockTopbar({
     .map((c) => ({ label: hi ? QUICK_ACTIONS_HI[c.id] : c.label.replace(/^New /, ''), href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
 
   return (
-    <header className="glass-bar sticky top-0 z-20">
+    <header ref={headerRef} className="glass-bar sticky top-0 z-20">
       <div className="mx-auto w-full max-w-[1600px]">
         {/* Desktop bar */}
         <div className="hidden h-14 items-center gap-4 px-6 lg:flex">

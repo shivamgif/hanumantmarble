@@ -6,7 +6,7 @@ import { CheckCircle2, ExternalLink, Truck } from 'lucide-react';
 import { toast } from '@/app/stock/components/stock-toast';
 import { unitTotals } from '@/lib/tally-drafts.mjs';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
-import { Chip, HEAD_CLASS, LIST_CLASS, OPEN_SHEETS, RowCheck, SelectBar, rowClass } from './tally-batch';
+import { Chip, HEAD_CLASS, LIST_CLASS, openSheet, RowCheck, SelectBar, rowClass } from './tally-batch';
 import { qtyText } from './to-load';
 
 // Settings → Tally (Phase 4A): switching To load on, and dispatches whose Tally invoice changed after loading.
@@ -276,7 +276,7 @@ export function CountLaterCard({ ask, onCount }) {
                 onClick={() => ask(`Make a count sheet of ${countable.length} item${countable.length === 1 ? '' : 's'} at ${here}?`,
                   'A blind count sheet (no figures shown) with only these items. When another person approves it, the app takes the counted figures and they leave this list.',
                   () => call('/api/stock/count-sheets', { method: 'POST', body: JSON.stringify({ locationId: countable[0].location_id, countLaterIds: countable.map((r) => r.id) }) })
-                    .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made.`, { action: OPEN_SHEETS }); load(); })
+                    .then((json) => { toast.success(`Count sheet ${json.sheet.sheet_number} made.`, { action: openSheet(json.sheet.id) }); load(); })
                     .catch((err) => toast.error(err.message)), { confirmText: 'Make the sheet' })}>
                 Count these
               </button>

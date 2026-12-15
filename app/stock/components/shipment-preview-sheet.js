@@ -77,19 +77,21 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
   return <div className="flex flex-wrap items-center justify-end gap-2">{buttons}</div>;
 }
 
-function DocumentCard({ document, tc }) {
+function DocumentCard({ document, tc, reference }) {
+  const name = joinBits(document.document_type, document.document_number) || (tc.document ?? 'Document');
+  const described = joinBits(name, reference); // "Sales invoice · OUT-12", not the camera's file name
   const isImage = document.mime_type?.startsWith('image/');
   return (
     <section className="overflow-hidden rounded-lg border border-border">
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
-            {joinBits(document.document_type, document.document_number) || (tc.document ?? 'Document')}
+            {name}
           </p>
           {document.file_name ? <p className="truncate text-xs text-slate-500">{document.file_name}</p> : null}
         </div>
         {document.file_url ? (
-          <a href={document.file_url} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-primary hover:underline">
+          <a href={document.file_url} target="_blank" rel="noreferrer" aria-label={`Open ${described}`} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-primary hover:underline">
             Open <ExternalLink className="h-3 w-3" />
           </a>
         ) : null}
@@ -97,9 +99,9 @@ function DocumentCard({ document, tc }) {
       {!document.file_url ? (
         <p className="px-4 py-6 text-center text-xs text-slate-500">{tc.noPreview}</p>
       ) : isImage ? (
-        <img src={document.file_url} alt={document.file_name || 'Document preview'} className="max-h-56 w-full bg-muted object-contain" />
+        <img src={document.file_url} alt={described} className="max-h-56 w-full bg-muted object-contain" />
       ) : (
-        <iframe src={document.file_url} title={document.file_name || 'Document preview'} className="h-64 w-full bg-muted" />
+        <iframe src={document.file_url} title={described} className="h-64 w-full bg-muted" />
       )}
     </section>
   );
@@ -397,7 +399,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
           title: `${tc.linkedDocuments} (${previewState.documents.length})`,
           children: (
             <div className="grid gap-4 sm:grid-cols-2">
-              {previewState.documents.map((document) => <DocumentCard key={document.id} document={document} tc={tc} />)}
+              {previewState.documents.map((document) => <DocumentCard key={document.id} document={document} tc={tc} reference={r?.shipment_number} />)}
             </div>
           ),
         }

@@ -3,7 +3,7 @@ import { approverUserIds, generateReference, getStockContext, hasAnyStockRole, n
 import { sql } from '@/lib/db';
 import { COUNT_REASONS } from '@/lib/stock-count.mjs';
 import { asItem } from '@/lib/location-stock.mjs';
-import { sheetCount, sheetDifferences } from '@/lib/count-sheet.mjs';
+import { countClash, sheetCount, sheetDifferences, sheetMark } from '@/lib/count-sheet.mjs';
 import { readSheet } from '@/lib/count-sheet.js';
 
 const COUNTERS = ['admin', 'manager', 'stock_maintainer'];
@@ -19,8 +19,9 @@ export const GET = stockRoute(async function GET(request, context) {
 });
 
 /**
- * { action: 'count', itemId, counted: { whole, pieces, broken, sqft } } saves one product (all blank clears it);
- * { action: 'submit', reason, notes } sends the differences for approval;
+ * { action: 'count', itemId, counted: { whole, pieces, broken, sqft }, seen } saves one product (all blank clears it);
+ *   409 with the saved line when someone counted it since `seen` (its counted_at on this screen);
+ * { action: 'submit', reason, notes, mark } sends the differences for approval; 409 when the counts changed since `mark`;
  * { action: 'cancel' } (approvers) closes an open sheet without changing stock.
  */
 export const PATCH = stockRoute(async function PATCH(request, context) {
@@ -44,6 +45,8 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
     } catch (error) {
       return json({ error: error.message }, 400);
     }
+    const [saved] = await sql('SELECT item_id, counted, counted_by_name, counted_at FROM stock_count_sheet_lines WHERE sheet_id = $1 AND item_id = $2', [id, item.id]);
+    if (countClash(saved, body.seen, counted)) return json({ error: `${saved.counted_by_name} counted ${item.name} too.`, clash: saved }, 409);
     if (!counted) {
       await sql('DELETE FROM stock_count_sheet_lines WHERE sheet_id = $1 AND item_id = $2', [id, item.id]);
       return json({ itemId: Number(item.id), counted: null });
@@ -70,8 +73,9 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
   if (body.action !== 'submit') return json({ error: 'Unknown action' }, 400);
   const reason = COUNT_REASONS.includes(body.reason) ? body.reason : null;
   if (!reason) return json({ error: 'Pick why the stock differs.' }, 400);
-  const lines = await sql('SELECT item_id, counted, counted_by_name FROM stock_count_sheet_lines WHERE sheet_id = $1', [id]);
+  const lines = await sql('SELECT item_id, counted, counted_by_name, counted_at FROM stock_count_sheet_lines WHERE sheet_id = $1', [id]);
   if (!lines.length) return json({ error: 'Nothing has been counted on this sheet yet.' }, 400);
+  if (body.mark !== undefined && body.mark !== sheetMark(lines)) return json({ error: 'Someone counted on this sheet just now. Check the new total, then send it again.', changed: true }, 409);
   const rows = await sql(
     `SELECT i.id, i.sku, i.name, i.unit_of_measure, i.pieces_per_box,
             ls.whole_qty, ls.piece_remainder, ls.broken_qty, ls.broken_piece_remainder, ls.sqft

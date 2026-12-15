@@ -195,6 +195,8 @@ export function PurchasesPanel({
     resolver: lazyZodResolver('stoneArrivalFormSchema'),
     defaultValues: createInitialStoneArrivalDraft(),
   });
+  // Photos belong to the entry they were added to: closing the form drops them.
+  useEffect(() => { if (!arrivalSheetOpen) { setBagAttachments({}); setStoneAttachments({}); } }, [arrivalSheetOpen]);
   const stoneDraft = useFormDraft(stoneArrivalForm, 'purchase-stone', { userId, active: arrivalSheetOpen && purchaseType === 'stone' && !receivingOrder });
   const stoneArrivalItemsFieldArray = useFieldArray({ control: stoneArrivalForm.control, name: 'items' });
 
@@ -474,9 +476,9 @@ export function PurchasesPanel({
                   padding, so on a phone the row ran past the sheet edge. */}
               <div role="tablist" aria-label="Purchase type" className="flex items-center gap-1 rounded-lg bg-muted p-1">
                 {[
-                  { type: 'tile', label: t('tiles'), Icon: Boxes, activeClass: 'bg-brand-primary', blank: null },
-                  { type: 'bag', label: t('bagsTab'), Icon: Package, activeClass: 'bg-violet-600', blank: () => bagArrivalForm.reset(createInitialBagArrivalDraft()) },
-                  { type: 'stone', label: t('stone'), Icon: Layers, activeClass: 'bg-sky-500', blank: () => stoneArrivalForm.reset(createInitialStoneArrivalDraft()) },
+                  { type: 'tile', label: t('tiles'), Icon: Boxes, activeClass: 'bg-brand-primary text-primary-foreground', blank: null },
+                  { type: 'bag', label: t('bagsTab'), Icon: Package, activeClass: 'bg-violet-600 text-white', blank: () => bagArrivalForm.reset(createInitialBagArrivalDraft()) },
+                  { type: 'stone', label: t('stone'), Icon: Layers, activeClass: 'bg-sky-700 text-white', blank: () => stoneArrivalForm.reset(createInitialStoneArrivalDraft()) },
                 ].map(({ type, label, Icon, activeClass, blank }) => {
                   const active = purchaseType === type;
                   return (
@@ -491,7 +493,7 @@ export function PurchasesPanel({
                         setPurchaseType(type);
                         blank?.();
                       }}
-                      className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-[13px] font-medium transition-colors sm:px-6 ${active ? `${activeClass} text-white shadow-card` : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}
+                      className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-[13px] font-medium transition-colors sm:px-6 ${active ? `${activeClass} shadow-card` : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">{label}</span>
@@ -500,7 +502,8 @@ export function PurchasesPanel({
                 })}
               </div>
             </SheetHeader>
-            <DraftNotice draft={{ tile: arrivalDraft, bag: bagDraft, stone: stoneDraft }[purchaseType]} />
+            <DraftNotice draft={{ tile: arrivalDraft, bag: bagDraft, stone: stoneDraft }[purchaseType]}
+              onFresh={() => { setBagAttachments({}); setStoneAttachments({}); setArrivalAttachment('purchaseInvoice', null); setArrivalAttachment('transporterBill', null); }} />
             {purchaseType === 'tile' ? (
               <ArrivalFormContent
                 form={arrivalForm}

@@ -688,9 +688,17 @@ export function StockHealthScorecard({ data, stockRisk, approvalOps, periodTotal
   );
 }
 
-export function HeroCallouts({ stockedOut, approvalsWaiting, oldestPendingHours, salespeopleBehindPace, onNavigate }) {
+export function HeroCallouts({ stockedOut, waiting, pendingDispatches, oldestPendingHours, salespeopleBehindPace, onNavigate }) {
   const { language } = useLanguage();
   const t = (key) => getTranslation(`stock.analytics.${key}`, language);
+  const td = (key) => getTranslation(`stock.dashboard.${key}`, language);
+  // One pill per queue, as on the dashboard: one total could not open all three.
+  const open = waiting ? [
+    [waiting.shipments || 0, td('toApproveStock'), '/stock/admin'],
+    [waiting.requests || 0, td('toFix'), '/stock/admin?focus=change-requests'],
+    [waiting.invoices || 0, td('toApproveEstimates'), '/stock/invoices?tab=pending'],
+  ].filter(([count]) => count > 0) : [[pendingDispatches, t('approvalsWaiting'), 'widget-pending']];
+  const queues = open.length ? open : [[0, t('approvalsWaiting'), 'widget-pending']];
   const pills = [
     {
       icon: PackageX,
@@ -700,16 +708,16 @@ export function HeroCallouts({ stockedOut, approvalsWaiting, oldestPendingHours,
       tab: 'overview',
       target: 'widget-reorder',
     },
-    {
+    ...queues.map(([count, label, target]) => ({
       icon: Hourglass,
-      value: approvalsWaiting,
-      label: t('approvalsWaiting'),
-      // The oldest age is a dispatch's: shown only when one waits.
-      hint: approvalsWaiting > 0 && oldestPendingHours > 0 ? `${formatHours(oldestPendingHours)} ${t('oldestPending')}` : null,
-      tone: approvalsWaiting > 10 ? 'text-rose-700 bg-muted  dark:text-rose-400 border-border ' : approvalsWaiting > 0 ? 'text-amber-700 bg-muted  dark:text-amber-400 border-border ' : 'text-emerald-700 bg-muted  dark:text-emerald-400 border-border ',
+      value: count,
+      label,
+      // The oldest age is a dispatch's: shown only beside those.
+      hint: ['widget-pending', '/stock/admin'].includes(target) && count > 0 && oldestPendingHours > 0 ? `${formatHours(oldestPendingHours)} ${t('oldestPending')}` : null,
+      tone: count > 10 ? 'text-rose-700 bg-muted  dark:text-rose-400 border-border ' : count > 0 ? 'text-amber-700 bg-muted  dark:text-amber-400 border-border ' : 'text-emerald-700 bg-muted  dark:text-emerald-400 border-border ',
       tab: 'overview',
-      target: 'widget-pending',
-    },
+      target,
+    })),
     {
       icon: TrendingDown,
       value: salespeopleBehindPace,

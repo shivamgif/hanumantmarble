@@ -6,7 +6,7 @@ import { SelectField } from '@/components/ui/select';
 import { COUNT_REASONS, systemCount } from '@/lib/stock-count.mjs';
 import { atGodown } from '@/lib/location-stock.mjs';
 import { GodownSelect } from './stock-form-fields';
-import { FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, countFieldLabel } from '../lib/stock-utils';
 
 // The inventory list can be typed into, one job at a time: 'rates' (price list
 // and reorder level), 'count' (what is on the shelf) or 'move' (what goes to
@@ -18,7 +18,7 @@ function fields(mode, item, t, godownId) {
   }
   // A count starts empty, with the app's own figure as the hint: blank is "not counted".
   // A count or a move is of one godown, so the hint is that godown's figure.
-  return Object.entries(systemCount(atGodown(item, godownId))).map(([field, value]) => [field, t(`count_${field}`), '', value]);
+  return Object.entries(systemCount(atGodown(item, godownId))).map(([field, value]) => [field, countFieldLabel(item, field, t), '', value]);
 }
 
 /** The boxes to type in, on one item's row. */
@@ -27,7 +27,7 @@ export function ItemInputs({ mode, item, edits, setEdits, t, godownId = null }) 
     <div className="flex flex-wrap gap-2 md:justify-end">
       {fields(mode, item, t, godownId).map(([field, label, value, placeholder]) => (
         <label key={field} className="w-[6.5rem]">
-          <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
+          <span className="block truncate text-xs text-muted-foreground">{label}</span>
           <input
             type="number"
             min="0"
@@ -44,10 +44,12 @@ export function ItemInputs({ mode, item, edits, setEdits, t, godownId = null }) 
   );
 }
 
-/** Save or leave, with the reason a count needs. */
-export function ItemEditBar({ mode, edits, onDone, onToast, t, godowns = [], godownId = null, onGodown, toGodownId = null, onToGodown }) {
-  const [reason, setReason] = useState('miscount');
-  const [notes, setNotes] = useState('');
+/** Save or leave, with the reason a count needs. `entry`: { reason, notes }, kept by the page with the godowns and quantities. */
+export function ItemEditBar({ mode, edits, onDone, onToast, t, godowns = [], godownId = null, onGodown, toGodownId = null, onToGodown, entry, setEntry }) {
+  const { reason = 'miscount', notes = '' } = entry;
+  const setReason = (value) => setEntry((e) => ({ ...e, reason: value }));
+  const setNotes = (value) => setEntry((e) => ({ ...e, notes: value }));
+  const nameOf = (id) => godowns.find((g) => String(g.id) === String(id))?.name || '—';
   const [saving, setSaving] = useState(false);
   const changed = Object.entries(edits);
 
@@ -78,6 +80,8 @@ export function ItemEditBar({ mode, edits, onDone, onToast, t, godowns = [], god
         <>
           <GodownSelect godowns={godowns} value={godownId ?? ''} onChange={onGodown} label={t('moveFrom')} className="w-44" />
           <GodownSelect godowns={godowns.filter((g) => String(g.id) !== String(godownId))} value={toGodownId ?? ''} onChange={onToGodown} label={t('moveTo')} className="w-44" />
+          {/* Always said in words: with two godowns there is no "to" to pick. */}
+          <p className="grid gap-1.5 self-start"><span className={FORM_LABEL_CLASS}>{t('moveRoute')}</span><b className="text-sm leading-9">{nameOf(godownId)} → {nameOf(toGodownId)}</b></p>
           <div className="w-40 self-end"><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('notes')} aria-label={t('notes')} className={FORM_INPUT_CLASS} /></div>
         </>
       ) : null}

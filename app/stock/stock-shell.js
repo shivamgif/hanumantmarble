@@ -5,7 +5,7 @@ import { getLogoutHref, StockSessionContext, useAuthUser } from '@/lib/auth-clie
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLayoutPref } from '@/hooks/useLayoutPref';
-import { ACCENTS, accentOf } from '@/lib/accent.mjs';
+import { ACCENTS, accentOf, onAccent } from '@/lib/accent.mjs';
 import { useTheme } from 'next-themes';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
@@ -74,9 +74,13 @@ export default function StockShell({ children }) {
     const style = document.body.style;
     style.setProperty('--accent-light', accent.light);
     style.setProperty('--accent-dark', accent.dark);
+    style.setProperty('--accent-on-light', onAccent(accent.light));
+    style.setProperty('--accent-on-dark', onAccent(accent.dark));
     return () => {
       style.removeProperty('--accent-light');
       style.removeProperty('--accent-dark');
+      style.removeProperty('--accent-on-light');
+      style.removeProperty('--accent-on-dark');
     };
   }, [accentKey]);
 

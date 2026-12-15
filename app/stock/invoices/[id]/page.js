@@ -1,5 +1,6 @@
 'use client';
 
+import { backTo } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -48,7 +49,7 @@ export default function InvoicePrintPage() {
       company={company}
       toolbar={(
         <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <Link href="/stock/invoices" className={PILL_BUTTON_CLASS}>
+          <Link href={backTo('/stock/invoices')} className={PILL_BUTTON_CLASS}>
             <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
           </Link>
           <div className="flex flex-wrap gap-2">

@@ -6,7 +6,7 @@ const CHIP = 'inline-flex items-center gap-1.5 rounded-lg border border-border b
 export function NeedsYou({ waiting, outOfStock, onOutOfStock, toLoad, onToLoad, t }) {
   if (!waiting) return null;
   const links = [
-    [waiting.invoices, t('toApproveEstimates'), '/stock/invoices'],
+    [waiting.invoices, t('toApproveEstimates'), '/stock/invoices?tab=pending'],
     [waiting.shipments, t('toApproveStock'), '/stock/admin'],
     [waiting.requests, t('toFix'), '/stock/admin?focus=change-requests'],
     [toLoad?.changed, t('toLoadChangedChip'), '/stock/settings?tab=tally'],

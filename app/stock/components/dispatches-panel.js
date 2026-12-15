@@ -112,11 +112,13 @@ export function DispatchesPanel({
   setDispatchTab,
   onLoad,
   load = null,
+  onRetryToLoad,
 }) {
   const canEdit = ['admin', 'manager'].includes(userRole);
   const canCreateDispatch = ['admin', 'manager', 'stock_maintainer'].includes(userRole);
   const [salesReportOpen, setSalesReportOpen] = useState(false);
-  const showToLoad = Boolean(setDispatchTab) && (toLoad.on || toLoad.items.length > 0);
+  const showToLoad = Boolean(setDispatchTab) && (toLoad.on || toLoad.items.length > 0 || toLoad.state !== 'ready');
+  const toLoadFailed = toLoad.state === 'failed';
 
   const toggleSort = useCallback((key) => {
     setDispatchSort((current) => ({
@@ -197,23 +199,26 @@ export function DispatchesPanel({
             </SheetHeader>
             {showToLoad && !load && editingLabel === null ? (
               <div className="mt-6"><TabTrack role="tablist">
-                {[['toLoad', `${t('toLoadTitle')} (${toLoad.items.length})`], ['manual', t('toLoadManual')]].map(([key, label]) => (
+                {[['toLoad', toLoad.state === 'ready' ? `${t('toLoadTitle')} (${toLoad.items.length})` : t('toLoadTitle')], ['manual', t('toLoadManual')]].map(([key, label]) => (
                   <button key={key} type="button" role="tab" aria-selected={dispatchTab === key} onClick={() => setDispatchTab(key)} className={tabButtonClass(dispatchTab === key)}>
                     {label}
                   </button>
                 ))}
               </TabTrack></div>
             ) : null}
+            {showToLoad && toLoadFailed && !load && editingLabel === null ? (
+              <div className="mt-4"><ErrorBox error={t('toLoadFailed')} onRetry={onRetryToLoad} /></div>
+            ) : null}
             {showToLoad && !load && editingLabel === null && dispatchTab === 'toLoad' ? (
               <div className="mt-6">
                 {/* The preview is its own sheet: close this one first. */}
-                <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => { setDispatchSheetOpen(false); openShipmentPreview('dispatch', row); }} tc={tc} t={t} canApprove={canEdit} />
+                {toLoad.state === 'loading' ? <ListSkeleton rows={3} /> : toLoadFailed && !toLoad.items.length ? null : <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => { setDispatchSheetOpen(false); openShipmentPreview('dispatch', row); }} tc={tc} t={t} canApprove={canEdit} />}
               </div>
             ) : (<>
             {onPickInvoice && !load ? (
               <InvoicePicker invoices={toDispatch} value={salesInvoiceId} onPick={onPickInvoice} onClear={onNewDispatch} disabled={dispatchSubmitting} />
             ) : null}
-            {load ? null : <DraftNotice draft={dispatchDraft} />}
+            {load ? null : <DraftNotice draft={dispatchDraft} onFresh={() => { setDispatchAttachment('salesInvoice', null); setDispatchAttachment('gatepass', null); }} />}
             <DispatchFormContent
               form={dispatchForm}
               itemsFieldArray={dispatchItemsFieldArray}
@@ -233,6 +238,7 @@ export function DispatchesPanel({
               editingId={editingId}
               load={load}
               onOpenToLoad={onLoad}
+              tallyBills={toLoad.on}
             />
             </>)}
           </SheetContent>

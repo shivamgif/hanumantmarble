@@ -71,7 +71,7 @@ export function WhatsAppSendButton({ invoice, t, onSent, api = `/api/stock/sales
         type="button"
         onClick={() => open(invoice.bill_to_phone)}
         // WhatsApp's own green, as the storefront's chat button uses it.
-        className={`${PILL_BASE} bg-[#25D366] text-white hover:bg-[#20BD5A]`}
+        className={`${PILL_BASE} bg-[#25D366] text-slate-900 hover:bg-[#20BD5A]`}
       >
         <WhatsAppGlyph className="h-3.5 w-3.5" /> {t('whatsapp')}
       </button>
@@ -106,7 +106,7 @@ export function PhoneLinks({ phone, api = null, label = '', className = '' }) {
         <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" title={t('whatsapp')} className={link}>{phone}</a>
       ) : <span className="tabular-nums">{phone}</span>}
       {wa ? (
-        <a href={`tel:+${wa}`} aria-label={t('call')} title={t('call')} className="rounded p-0.5 text-slate-400 hover:bg-muted hover:text-foreground">
+        <a href={`tel:+${wa}`} aria-label={t('call')} title={t('call')} className="relative rounded p-0.5 text-slate-500 after:absolute after:-inset-y-3.5 after:-left-1 after:-right-4 after:content-[''] hover:bg-muted hover:text-foreground">
           <Phone className="h-3 w-3" />
         </a>
       ) : null}

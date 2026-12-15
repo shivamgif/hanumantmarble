@@ -3,7 +3,8 @@ import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Suspense, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { plainError } from '@/lib/plain-error.mjs';
 import { getTranslation } from '@/lib/translations';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
@@ -116,6 +117,11 @@ function AnalyticsDashboardInner() {
   // leaderboard rows can drive the selection too.
   const [selectedSalesperson, setSelectedSalesperson] = useState(null);
   const [loading, setLoading] = useState(true);
+  // The range and filters the figures on screen are for. Until it matches the ones picked, nothing on them can be pressed or exported.
+  const [loadedQuery, setLoadedQuery] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const latestQuery = useRef(query);
+  useEffect(() => { latestQuery.current = query; }, [query]);
   const [error, setError] = useState(null);
   // A failed approve/reject, or a failed refetch with data already on screen.
   // Shown as a banner: it must not replace a dashboard that is still valid.
@@ -197,9 +203,10 @@ function AnalyticsDashboardInner() {
           const json = await getJson(url, (cached) => {
             if (!mounted) return;
             set(cached);
+            setLoadedQuery(query);
             setLoading(false);
           });
-          if (mounted) set(json);
+          if (mounted) { set(json); setLoadedQuery(query); }
         };
         await Promise.all([
           canViewAllAnalytics && load(`/api/stock/admin/analytics?${query}`, setAdminAnalytics),
@@ -215,7 +222,7 @@ function AnalyticsDashboardInner() {
     return () => {
       mounted = false;
     };
-  }, [user, query, canViewAllAnalytics, sellsToo, isAuthorized]);
+  }, [user, query, canViewAllAnalytics, sellsToo, isAuthorized, retry]);
 
   useEffect(() => {
     if (currentTab !== 'customers' || !user || !canViewAllAnalytics) return undefined;
@@ -236,7 +243,7 @@ function AnalyticsDashboardInner() {
     try {
       const response = await fetch(`/api/stock/admin/analytics?${query}&fresh=1`, { cache: 'no-store' });
       const json = await response.json();
-      if (response.ok) setAdminAnalytics(json);
+      if (response.ok && latestQuery.current === query) setAdminAnalytics(json);
     } catch {}
   }, [query, canViewAllAnalytics]);
 
@@ -292,20 +299,12 @@ function AnalyticsDashboardInner() {
     });
   }, [selectTab]);
 
-  // The same counts as the sidebar badges: dispatches, correction requests and
-  // estimates. The Pending Queue below lists only dispatches, so the pill goes
-  // there only when one waits; otherwise to the page that has the rest.
+  // The same counts as the sidebar badges, each opening the page that lists exactly those.
   const { waiting } = useContext(StockSessionContext) || {};
-  const approvalsWaiting = waiting
-    ? (waiting.shipments || 0) + (waiting.requests || 0) + (waiting.invoices || 0)
-    : Number(adminAnalytics?.approvalOps?.pendingCount || 0);
   const goToCallout = useCallback((tab, target) => {
-    if (target === 'widget-pending' && waiting && !waiting.shipments && (waiting.invoices || waiting.requests)) {
-      router.push(waiting.invoices ? '/stock/invoices' : '/stock/admin');
-      return;
-    }
-    jumpTo(tab, target);
-  }, [waiting, router, jumpTo]);
+    if (target.startsWith('/')) router.push(target);
+    else jumpTo(tab, target);
+  }, [router, jumpTo]);
 
   const salespersonGoalsAll = adminAnalytics?.salespersonGoals || [];
   const salespeopleBehindPace = useMemo(() => {
@@ -322,6 +321,10 @@ function AnalyticsDashboardInner() {
   if (loading && !hasData) return <PageSkeleton />;
   if (error && !hasData) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
 
+  const outOfDate = loadedQuery !== query;
+  const staleNotice = error && outOfDate
+    ? <ErrorBox error={`${plainError(error, language)} ${t('staleFigures')}`} onRetry={() => setRetry((n) => n + 1)} /> : null;
+
   if (isSalesperson) {
     return (
       <div className={`${CLASSES.contentWrap} overflow-x-clip`}>
@@ -333,7 +336,8 @@ function AnalyticsDashboardInner() {
           actions={meMenu}
         />
 
-        {meGrid}
+        {staleNotice}
+        <div aria-busy={loading} className={outOfDate ? 'pointer-events-none opacity-60' : ''}>{meGrid}</div>
       </div>
     );
   }
@@ -449,7 +453,8 @@ function AnalyticsDashboardInner() {
 
       <HeroCallouts
         stockedOut={Number(stockRisk?.zeroStock || 0)}
-        approvalsWaiting={approvalsWaiting}
+        waiting={waiting}
+        pendingDispatches={Number(adminAnalytics?.approvalOps?.pendingCount || 0)}
         oldestPendingHours={Number(approvalOps?.oldestPendingHours || 0)}
         salespeopleBehindPace={salespeopleBehindPace}
         onNavigate={goToCallout}
@@ -484,9 +489,10 @@ function AnalyticsDashboardInner() {
         <div className="flex shrink-0 flex-wrap items-center gap-2 2xl:justify-end">
           <RangePicker key={query} value={range} onChange={setRange} t={t} />
           <a
-            href={`/api/stock/admin/analytics/export?type=trends&${query}`}
+            href={outOfDate ? undefined : `/api/stock/admin/analytics/export?type=trends&${query}`}
+            aria-disabled={outOfDate}
             download
-            className={PILL_BUTTON_CLASS}
+            className={`${PILL_BUTTON_CLASS} aria-disabled:pointer-events-none aria-disabled:opacity-50`}
             title={t('downloadTrendsCsv')}
           >
             <Download className="h-4 w-4" />
@@ -502,7 +508,8 @@ function AnalyticsDashboardInner() {
         <FilterBar options={adminAnalytics?.filterOptions} value={filters} onChange={setFilters} />
       ) : null}
 
-      <div aria-busy={loading} className={`space-y-4 transition-opacity duration-200 lg:space-y-6 ${loading ? 'pointer-events-none opacity-60' : ''}`}>
+      {staleNotice}
+      <div aria-busy={loading} className={`space-y-4 transition-opacity duration-200 lg:space-y-6 ${loading || outOfDate ? 'pointer-events-none opacity-60' : ''}`}>
       {currentTab === 'me' ? meGrid : (
         <WidgetGrid items={layout.items} widgets={widgets} onChange={layout.save} t={t} />
       )}

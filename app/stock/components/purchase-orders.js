@@ -6,11 +6,11 @@ import { MessageCircle, PackageCheck, Plus, X } from 'lucide-react';
 import { ListSkeleton } from '@/components/ui/skeleton';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { itemKind, KIND_UNIT, leftToReceive, orderMessage } from '@/lib/purchase-orders.mjs';
+import { addMissing, itemKind, KIND_UNIT, lineUnit, leftToReceive, orderMessage } from '@/lib/purchase-orders.mjs';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { waMeUrl } from '@/lib/whatsapp.mjs';
 import { ItemSuggestCombobox } from './stock-form-fields';
-import { ERROR_BOX_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { ERROR_BOX_CLASS, fillText, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 
 const onHand = (item) => Number(item.unit_of_measure === 'sqft' ? item.current_sqft : item.current_whole_qty) || 0;
 const STATE_TONE = { ordered: 'text-amber-700 dark:text-amber-400', part: 'text-sky-700 dark:text-sky-400', received: 'text-emerald-700 dark:text-emerald-400', cancelled: 'text-slate-500' };
@@ -30,9 +30,18 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState([{ itemId: '', qty: '' }]);
   const [saving, setSaving] = useState(false);
+  const [confirm, setConfirm] = useState(null);
   const items = (activeItems || []).filter((item) => itemKind(item) === kind);
   const low = items.filter((item) => Number(item.reorder_level) > 0 && onHand(item) <= Number(item.reorder_level));
   const setRow = (index, change) => setRows((all) => all.map((row, i) => (i === index ? { ...row, ...change } : row)));
+
+  const pickKind = (next) => {
+    if (next === kind) return;
+    const change = () => { setKind(next); setRows([{ itemId: '', qty: '' }]); };
+    if (!rows.some((row) => row.itemId || row.qty)) { change(); return; }
+    setConfirm({ title: fillText(t('changeKindTitle'), { kind: t(`kind_${next}`) }), description: t('changeKindDesc'), inputType: 'none', confirmText: t(`kind_${next}`), tone: 'rose', onSubmit: change });
+  };
+  const unitOfRow = (row) => lineUnit({ kind, unit: items.find((item) => String(item.id) === String(row.itemId))?.unit_label });
 
   async function submit(event) {
     event.preventDefault();
@@ -51,7 +60,7 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
     <form onSubmit={submit} className="space-y-4 rounded-lg border border-border p-4">
       <div role="tablist" className="flex gap-1 rounded-lg bg-muted p-1">
         {Object.keys(KIND_UNIT).map((key) => (
-          <button key={key} type="button" role="tab" aria-selected={kind === key} onClick={() => { setKind(key); setRows([{ itemId: '', qty: '' }]); }}
+          <button key={key} type="button" role="tab" aria-selected={kind === key} onClick={() => pickKind(key)}
             className={`h-8 flex-1 rounded-md px-2 text-sm ${kind === key ? 'glass-chip font-semibold text-foreground' : 'text-muted-foreground'}`}>
             {t(`kind_${key}`)}
           </button>
@@ -65,7 +74,7 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
       {low.length ? (
         // A purchase sets the reorder level to half its order, so twice that is "the same again".
         <button type="button" className={PILL_BUTTON_CLASS}
-          onClick={() => setRows(low.map((item) => ({ itemId: String(item.id), qty: String(Number(item.reorder_level) * 2) })))}>
+          onClick={() => setRows((all) => addMissing(all, low.map((item) => ({ itemId: String(item.id), qty: String(Number(item.reorder_level) * 2) }))))}>
           <Plus className="h-3.5 w-3.5" /> {t('addLowStock')} ({low.length})
         </button>
       ) : null}
@@ -76,7 +85,7 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
               <ItemSuggestCombobox value={row.itemId} onChange={(itemId) => setRow(index, { itemId })} items={items} placeholder={t('selectItem')} />
             </div>
             <div className="w-24 shrink-0"><input type="number" min="0" step={kind === 'stone' ? '0.01' : '1'} inputMode="decimal" value={row.qty} onChange={(e) => setRow(index, { qty: e.target.value })}
-              placeholder={KIND_UNIT[kind]} aria-label={KIND_UNIT[kind]} className={FORM_INPUT_CLASS} /></div>
+              placeholder={unitOfRow(row)} aria-label={unitOfRow(row)} className={FORM_INPUT_CLASS} /></div>
             <button type="button" aria-label={t('removeRow')} onClick={() => setRows((all) => (all.length > 1 ? all.filter((_, i) => i !== index) : all))}
               className="rounded-lg p-2 text-muted-foreground hover:text-rose-600"><X className="h-4 w-4" /></button>
           </li>
@@ -88,6 +97,7 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
         <button type="button" onClick={onCancel} className={PILL_BUTTON_CLASS}>{t('cancel')}</button>
         <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>{t('saveOrder')}</button>
       </div>
+      <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />
     </form>
   );
 }
@@ -109,13 +119,16 @@ export function PurchaseOrdersSheet({ open, onOpenChange, startNew, canOrder, ca
     setAdding(Boolean(startNew && canOrder));
   }, [open, startNew, canOrder, load]);
 
+  // Orders store the kind, not the unit: counted goods take theirs from the product.
+  const units = new Map((activeItems || []).map((item) => [Number(item.id), item.unit_label]));
+  const withUnits = (items) => items.map((item) => ({ ...item, unit: units.get(Number(item.itemId)) }));
   const finish = (order, action, title) => setConfirm({
     title: `${title} · ${order.po_number}`, description: order.supplier_name, inputType: 'none', confirmText: title, tone: 'rose',
     onSubmit: () => request('PATCH', { id: order.id, action }).then(load).catch((err) => toast.error(err.message)),
   });
   const send = (order) => {
     const key = phoneKey(order.supplier_phone);
-    window.open(waMeUrl(key.length === 10 ? `91${key}` : '', orderMessage(order, companyName || '')), '_blank', 'noreferrer');
+    window.open(waMeUrl(key.length === 10 ? `91${key}` : '', orderMessage({ ...order, items: withUnits(order.items) }, companyName || '')), '_blank', 'noreferrer');
   };
 
   return (
@@ -147,8 +160,8 @@ export function PurchaseOrdersSheet({ open, onOpenChange, startNew, canOrder, ca
                     </p>
                     <p className="text-xs text-muted-foreground">{order.po_number} · {order.order_date?.split('-').reverse().join('-')}</p>
                     <ul className="text-xs text-muted-foreground">
-                      {(open ? left : order.items).slice(0, 6).map((item) => (
-                        <li key={item.itemId} className="flex justify-between gap-2"><span className="truncate">{item.name}</span><span className="shrink-0 tabular-nums">{item.qty} {KIND_UNIT[item.kind]}</span></li>
+                      {withUnits((open ? left : order.items).slice(0, 6)).map((item) => (
+                        <li key={item.itemId} className="flex justify-between gap-2"><span className="truncate">{item.name}</span><span className="shrink-0 tabular-nums">{item.qty} {lineUnit(item)}</span></li>
                       ))}
                       {(open ? left : order.items).length > 6 ? <li>+{(open ? left : order.items).length - 6}</li> : null}
                     </ul>

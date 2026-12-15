@@ -362,11 +362,21 @@ export function showroomActionOf(movement) {
 /** The unit a counted-goods item is counted in: its type's own (pc, pcs, pac…), else bags. */
 export const countedUnit = (item) => item?.unit_label || 'bags';
 
+/** What a count or move box is counted in: the product's own unit for whole stock, else the field's name. */
+export const countFieldLabel = (item, field, t) => {
+  if (field !== 'whole') return t(`count_${field}`);
+  if (item.unit_of_measure !== 'bag') return t('count_whole');
+  return item.unit_label ? item.unit_label.replace(/^./, (c) => c.toUpperCase()) : t('bagsTab');
+};
+
+/** "{n} counted" with its values in. */
+export const fillText = (text, values) => String(text || '').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? '');
+
 export function formatShowroomQty(movement) {
   if (movement?.unit_of_measure === 'sqft') {
     return `${Number(movement.quantity_sqft || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} sqft`;
   }
-  const unit = movement?.unit_of_measure === 'bag' ? 'bags' : 'box';
+  const unit = movement?.unit_of_measure === 'bag' ? countedUnit(movement) : 'box';
   return `${Number(movement?.quantity || 0)} ${unit}`;
 }
 
@@ -492,7 +502,7 @@ export function getSortedRows(rows, sortState, accessors) {
 }
 
 export const FORM_LABEL_CLASS = 'block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2';
-export const FORM_INPUT_CLASS = 'w-full rounded-lg border border-input bg-card px-4 py-[7px] text-sm text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500';
+export const FORM_INPUT_CLASS = 'w-full rounded-lg border border-input bg-card px-4 py-[7px] text-sm text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500';
 export const FORM_CARD_CLASS = 'glass-panel rounded-lg p-4 sm:p-6';
 // Dispatch/purchase drawer sections: a rule between sections instead of a card
 // round each, so the drawer is one surface rather than cards inside cards.
@@ -520,8 +530,9 @@ export const KBD_ON_PRIMARY_CLASS = 'hidden rounded bg-white/20 px-1.5 font-sans
 
 // The action row in a panel header. Below sm every secondary pill shows only its
 // icon: the label is set to 0px rather than removed, so it stays the button's
-// accessible name. The primary action (bg-primary) keeps its label.
-export const PANEL_ACTIONS_CLASS = 'ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:[&>button:not(.bg-primary)]:w-9 max-sm:[&>button:not(.bg-primary)]:justify-center max-sm:[&>button:not(.bg-primary)]:gap-0 max-sm:[&>button:not(.bg-primary)]:px-0 max-sm:[&>button:not(.bg-primary)]:text-[0px]';
+// accessible name. The primary action (bg-primary) keeps its label, and so does
+// a button marked keep-label (two actions an icon can't tell apart).
+export const PANEL_ACTIONS_CLASS = 'ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:w-9 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:justify-center max-sm:[&>button:not(.bg-primary):not(.keep-label)]:gap-0 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:px-0 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:text-[0px]';
 
 // A dashboard data panel (dispatches, purchases, stock, showroom). On a phone it
 // runs edge to edge, cancelling the page's p-4, so rows get one 16px gutter

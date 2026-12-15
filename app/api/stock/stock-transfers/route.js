@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { approverUserIds, generateReference, getStockContext, hasAnyStockRole, normalizeText, notifyUsers, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { readCount, typedAmount } from '@/lib/stock-count.mjs';
+import { readCount, tooManyLines, typedAmount } from '@/lib/stock-count.mjs';
 import { available, describeQty } from '@/lib/location-stock.mjs';
 import { stockLocation } from '@/lib/location-stock.js';
 
@@ -14,7 +14,9 @@ export const POST = stockRoute(async function POST(request) {
   if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const body = await request.json().catch(() => ({}));
-  const typed = new Map((Array.isArray(body.items) ? body.items : []).slice(0, 500).map((row) => [Number(row.itemId) || 0, row.moved]));
+  const tooMany = tooManyLines('move', body.items);
+  if (tooMany) return NextResponse.json({ error: tooMany }, { status: 400 });
+  const typed = new Map((Array.isArray(body.items) ? body.items : []).map((row) => [Number(row.itemId) || 0, row.moved]));
   if (!(Number(body.fromLocationId) > 0) || !(Number(body.toLocationId) > 0)) return NextResponse.json({ error: 'Pick the godown it leaves and the one it goes to.' }, { status: 400 });
   let from;
   let to;

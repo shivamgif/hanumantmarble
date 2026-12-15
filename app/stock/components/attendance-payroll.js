@@ -10,6 +10,7 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { formatMinutes, istMonth } from '@/lib/attendance.mjs';
+import { ErrorBox } from './error-box';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV } from '../lib/stock-utils';
 
 const rupees = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -115,7 +116,7 @@ function StatutorySheet({ row, onClose, onSaved }) {
 
 export function AttendancePayroll() {
   const [month, setMonth] = useState(istMonth);
-  const [data, setData] = useState(null);
+  const [loaded, setLoaded] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -154,7 +155,7 @@ export function AttendancePayroll() {
         return json;
       })
       .then((json) => {
-        if (!cancelled) setData(json);
+        if (!cancelled) setLoaded({ ...json, forMonth: month });
       })
       .catch((err) => {
         if (!cancelled) setError(err.message);
@@ -167,6 +168,8 @@ export function AttendancePayroll() {
     };
   }, [month, refreshKey]);
 
+  // Figures, exports and posting are for the month on screen only: another month's never stand in while one loads or fails.
+  const data = loaded?.forMonth === month ? loaded : null;
   const rows = (data?.rows || []).map((row) => ({ ...row, workingDays: data?.workingDays }));
 
   return (
@@ -203,7 +206,7 @@ export function AttendancePayroll() {
         </div>
       </div>
 
-      {error ? <p className="mb-2 text-xs font-bold text-rose-500">{error}</p> : null}
+      {error ? <div className="mb-4"><ErrorBox error={error} onRetry={() => setRefreshKey((k) => k + 1)} /></div> : null}
 
       {data?.missingSalary?.length ? (
         <p className="mb-4 flex items-start gap-2 rounded-lg bg-muted px-4 py-2 text-[11px] font-bold text-amber-700">
@@ -235,7 +238,7 @@ export function AttendancePayroll() {
                   <div className="space-y-2" aria-busy="true">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8 rounded-lg" />)}</div>
                 </td>
               </tr>
-            ) : !rows.length ? (
+            ) : error && !data ? null : !rows.length ? (
               <tr>
                 <td colSpan={14} className="px-4 py-8 text-center text-xs font-bold text-slate-500">
                   No tracked employees.

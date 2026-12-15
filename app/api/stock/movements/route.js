@@ -329,7 +329,7 @@ export const GET = stockRoute(async function GET(request) {
     const { searchParams } = new URL(request.url);
     const itemIdParam = searchParams.get('itemId');
     const itemId = itemIdParam ? Number(itemIdParam) : null;
-    const limit = Math.min(Number(searchParams.get('limit')) || 50, 200);
+    const limit = Math.min(Number(searchParams.get('limit')) || 50, 1000);
     const offset = Math.max(Number(searchParams.get('offset')) || 0, 0);
 
     // Every showroom by default (the panel shows all branches); one when the
@@ -347,15 +347,16 @@ export const GET = stockRoute(async function GET(request) {
         `SELECT m.id, m.movement_number, m.movement_type, m.direction,
                 m.quantity, m.quantity_sqft, m.source_type, m.notes,
                 m.created_by, m.created_at,
-                i.sku, i.name, i.unit_of_measure,
+                i.sku, i.name, i.unit_of_measure, t.unit_label,
                 m.location_id, l.name AS location_name
            FROM stock_movements m
            JOIN stock_items i ON i.id = m.item_id
+           LEFT JOIN stock_types t ON t.id = i.type_id
            LEFT JOIN stock_locations l ON l.id = m.location_id
           WHERE m.source_type LIKE 'showroom%'
             AND ($1::bigint IS NULL OR m.location_id = $1)
             AND ($2::bigint IS NULL OR m.item_id = $2)
-          ORDER BY m.created_at DESC
+          ORDER BY m.created_at DESC, m.id DESC
           LIMIT $3 OFFSET $4`,
         [locationId, itemId, limit, offset]
       ),

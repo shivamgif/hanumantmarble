@@ -187,8 +187,8 @@ export function TallyPanel() {
   const run = (opts) => batch.run({ ...opts, after: () => { opts.after?.(); load(); } });
 
   // Every change asks first and says what will happen.
-  const ask = (title, description, run, { reason = false, required = false, confirmText = 'Confirm' } = {}) => setDialog({
-    title, description, confirmText, required, inputType: reason ? undefined : 'none',
+  const ask = (title, description, run, { reason = false, required = false, confirmText = 'Confirm', details } = {}) => setDialog({
+    title, description, details, confirmText, required, inputType: reason ? undefined : 'none',
     placeholder: reason ? (required ? 'Why (required)' : 'Note (optional)') : undefined,
     onSubmit: run,
   });
