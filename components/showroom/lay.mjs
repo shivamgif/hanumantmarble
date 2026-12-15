@@ -34,29 +34,34 @@ export function tiles(panel, pattern, eye, random=Math.random) {
   return found
 }
 
+// Thicker than a real tile, so the edge can be seen from across the room. It sinks away on landing.
+const THICK = .03
+
 // One draw call of thin boxes. `light` maps panel coordinates to the baked light atlas.
 export function layTiles(panel, choice, eye, light, blocked=[]) {
   const { at,normal } = frame(panel)
-  const position=[], normals=[], uv=[], centre=[], loose=[], index=[]
+  const position=[], normals=[], uv=[], centre=[], loose=[], edge=[], index=[]
   const gap = choice.width/2000
   const lift = (p,d) => p.map((value,i) => value+normal[i]*d)
   for (const tile of tiles(panel,choice.pattern,eye)) {
     const [a0,a1] = [tile.a[0]+gap,tile.a[1]-gap], [b0,b1] = [tile.b[0]+gap,tile.b[1]-gap]
     const corners = [[a0,b0],[a1,b0],[a1,b1],[a0,b1]]
     const start = position.length/3
-    const free = Number(!blocked.some(([x0,z0,x1,z1]) => tile.a[0]<x1 && tile.a[1]>x0 && tile.b[0]<z1 && tile.b[1]>z0))
-    for (const depth of [.004,-.008]) for (const [a,b] of corners) {
-      position.push(...lift(at(a,b),depth))
-      normals.push(...normal)
-      uv.push(...light(a,b))
-      centre.push(...tile.centre,tile.delay)
-      loose.push(free)
-    }
-    index.push(0+start,1+start,2+start,0+start,2+start,3+start)
-    for (let i=0;i<4;i++) {
-      const j = (i+1)%4
-      index.push(i+start,j+start,j+4+start,i+start,j+4+start,i+4+start)
-    }
+    const free = Number(!blocked.some(([x0,z0,x1,z1]) => tile.a[0]<x1+.2 && tile.a[1]>x0-.2 && tile.b[0]<z1+.2 && tile.b[1]>z0-.2))
+    // Face, four sides and back. `edge` is 0 on the face and the clay brightness elsewhere.
+    const quads = [[0,1,2,3],...[0,1,2,3].map(i => [i,(i+1)%4,(i+1)%4+4,i+4]),[4,5,6,7]]
+    quads.forEach((quad,q) => {
+      for (const i of quad) {
+        const [a,b] = corners[i%4]
+        position.push(...lift(at(a,b),i<4 ? .004 : .004-THICK))
+        normals.push(...normal)
+        uv.push(...light(a,b))
+        centre.push(...tile.centre,tile.delay)
+        loose.push(free)
+        edge.push([0,.95,.75,.95,.75,.55][q])
+      }
+      index.push(...[0,1,2,0,2,3].map(i => start+q*4+i))
+    })
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position',new Float32BufferAttribute(position,3))
@@ -64,11 +69,12 @@ export function layTiles(panel, choice, eye, light, blocked=[]) {
   geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
   geometry.setAttribute('tile',new Float32BufferAttribute(centre,4))
   geometry.setAttribute('loose',new Float32BufferAttribute(loose,1))
+  geometry.setAttribute('edge',new Float32BufferAttribute(edge,1))
   // Wind every face outwards, whichever way the panel looks.
   const [p0,p1,p3] = [0,1,3].map(i => position.slice(i*3,i*3+3)), [e,f] = [p1,p3].map(p => p.map((v,i) => v-p0[i]))
   const facing = normal[0]*(e[1]*f[2]-e[2]*f[1])+normal[1]*(e[2]*f[0]-e[0]*f[2])+normal[2]*(e[0]*f[1]-e[1]*f[0])
-  // Box sides run the other way round from the top face.
-  for (let i=0;i<index.length;i+=3) if ((facing<0) !== (i%30>=6)) [index[i+1],index[i+2]] = [index[i+2],index[i+1]]
+  // Sides and back run the other way round from the face.
+  for (let i=0;i<index.length;i+=3) if ((facing<0) !== (i%36>=6)) [index[i+1],index[i+2]] = [index[i+2],index[i+1]]
   geometry.setIndex(index)
   return geometry
 }

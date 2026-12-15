@@ -76,6 +76,7 @@ const softer = `
 
 // Tiles drop in, settle with one small bounce and lie flat. worldP stays at the final place.
 const falling = `
+  side = edge;
   float k = clamp((lay*1.24-tile.w)/.24,0.,1.);
   float land = min(1.,k/.72);
   float high = 1.-land*land + .05*sin(3.14159*clamp((k-.72)/.28,0.,1.));
@@ -92,13 +93,13 @@ function finish(mat, uniforms, key, { baked=true, tint='', normal='', gloss='', 
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms, extras)
     const vars = 'varying vec3 worldP; varying vec3 worldN; varying vec2 atlasUV;\n'
-    shader.vertexShader = vars + (move && 'attribute vec4 tile; attribute float loose; uniform float lay; uniform vec3 drop;\n') + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.vertexShader = vars + (move && 'attribute vec4 tile; attribute float loose; attribute float edge; varying float side; uniform float lay; uniform vec3 drop;\n') + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       worldP = (modelMatrix * vec4(position,1.)).xyz;
       worldN = inverseTransformDirection(transformedNormal,viewMatrix);
       atlasUV = uv;
     `+move)
-    shader.fragmentShader = vars + view + `
+    shader.fragmentShader = vars + (move && 'varying float side;\n') + view + `
       uniform sampler2D irradianceMap;
       uniform sampler2D grain;
       uniform sampler2D facade;
@@ -274,7 +275,7 @@ export function tileMaterial(map, choice, wall, uniforms, fall) {
       tileColor *= 1.+(rnd.x-.5)*.03;`}
       float micro = texture2D(grain,metres*.93).g-.5;
       diffuseColor.rgb = mix(joint*.76,tileColor*(1.+micro*.13),face);
-    `,
+    `+(fall ? 'if (side>.01) { diffuseColor.rgb=vec3(.78,.67,.56)*side; face=0.; } // Bare clay edges.\n' : ''),
     gloss:'roughnessFactor=mix(.92,roughnessFactor+micro*.34,face);',
     final: wall ? '' : `
       vec2 screen = gl_FragCoord.xy*mirrorRes;

@@ -246,7 +246,7 @@ export default function Showroom() {
   return <>
     <div ref={track} id="showroom" className={styles.track}>
       <section className={[styles.stage,editing && styles.preview].filter(Boolean).join(' ')} aria-label={hi ? 'विला का भ्रमण' : 'Villa walkthrough'}>
-        <div className={styles.scene} style={{ opacity:tour.fading ? 0 : 1, transition:'opacity .6s' }}>
+        <div className={styles.scene}>
           {status !== 'ready' && <div className={styles.poster} style={{
             '--day':'url(/showroom/'+room.id+'-day.webp)',
             '--night':'url(/showroom/'+room.id+'-night.webp)',
