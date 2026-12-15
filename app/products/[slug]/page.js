@@ -13,7 +13,6 @@ import {
   Share2, 
   Check, 
   ChevronRight, 
-  Truck, 
   Shield, 
   RotateCcw,
   Minus,
@@ -270,13 +269,7 @@ export default function ProductPage() {
             </div>
 
             {/* Trust Badges */}
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-border">
-              <div className="text-center">
-                <div className="h-10 w-10 mx-auto rounded-full bg-blue-500/10 flex items-center justify-center mb-2">
-                  <Truck className="h-5 w-5 text-blue-500" />
-                </div>
-                <p className="text-xs text-muted-foreground">Free Delivery</p>
-              </div>
+            <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
               <div className="text-center">
                 <div className="h-10 w-10 mx-auto rounded-full bg-green-500/10 flex items-center justify-center mb-2">
                   <Shield className="h-5 w-5 text-green-500" />
