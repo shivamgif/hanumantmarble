@@ -111,14 +111,18 @@ export const POST = kioskRoute(async function POST(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
+    const settings = await loadSettings();
     let user;
 
     if (body?.fingerSlot !== undefined) {
       // The attendance device: the sensor matched a finger to a slot, then a
       // card was tapped. The finger names the person; the card must be theirs.
+      // With device_needs_card off the finger alone is enough: the device then
+      // sends no card, and learns which it is from needsCard in the replies.
       const fingerSlot = Number(body.fingerSlot);
+      const noCard = body.cardUid === undefined;
       const cardUid = normalizeCardUid(body.cardUid);
-      if (!Number.isInteger(fingerSlot) || fingerSlot <= 0 || !cardUid) {
+      if (!Number.isInteger(fingerSlot) || fingerSlot <= 0 || (!noCard && !cardUid)) {
         return NextResponse.json({ error: 'Place finger, then tap card' }, { status: 400 });
       }
       const lockKey = `${device.id}:slot${fingerSlot}`;
@@ -133,12 +137,15 @@ export const POST = kioskRoute(async function POST(request) {
       );
       user = rows[0];
       if (!user) return NextResponse.json({ error: 'Finger not linked' }, { status: 404 });
-      if (!user.attendance_card_uid) {
-        return NextResponse.json({ error: 'No card linked. Ask a manager' }, { status: 409 });
-      }
-      if (user.attendance_card_uid !== cardUid) {
-        recordFailure(lockKey);
-        return NextResponse.json({ error: 'Card does not match' }, { status: 401 });
+      if (settings.device_needs_card) {
+        if (!user.attendance_card_uid) {
+          return NextResponse.json({ error: 'No card linked. Ask a manager', needsCard: true }, { status: 409 });
+        }
+        if (noCard) return NextResponse.json({ error: 'Tap your card', needsCard: true }, { status: 428 });
+        if (user.attendance_card_uid !== cardUid) {
+          recordFailure(lockKey);
+          return NextResponse.json({ error: 'Card does not match', needsCard: true }, { status: 401 });
+        }
       }
       attemptState().delete(lockKey);
     } else {
@@ -178,7 +185,6 @@ export const POST = kioskRoute(async function POST(request) {
 
     // Toggle: whichever state they are in, do the other. A kiosk user should
     // not have to choose "in" or "out" — the system knows.
-    const settings = await loadSettings();
     let stale = null;
     const result = await withTransaction(async (tx) => {
       const openRows = await tx(
@@ -233,7 +239,10 @@ export const POST = kioskRoute(async function POST(request) {
     });
 
     if (result.action === 'repeat') {
-      return NextResponse.json({ error: 'Already punched just now', name: user.name }, { status: 409 });
+      return NextResponse.json(
+        { error: 'Already punched just now', name: user.name, needsCard: settings.device_needs_card },
+        { status: 409 }
+      );
     }
 
     if (stale) {
@@ -261,6 +270,7 @@ export const POST = kioskRoute(async function POST(request) {
     return NextResponse.json({
       action: result.action,
       name: user.name,
+      needsCard: settings.device_needs_card,
       entry: serializeEntry(result.entry),
       elapsedMinutes: openEntryMinutes(result.entry),
     });

@@ -87,6 +87,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
   // The attendance device enrolls whoever is picked here, once a manager taps
   // their card at it. With one device paired there is nothing to choose.
   const enrollDevice = enrollDeviceId || devices[0]?.id || '';
+  const tracked = employees.filter((emp) => emp.tracksAttendance);
   const startEnroll = (emp, kind) => {
     if (!enrollDevice) return toast.error('Pair the attendance device first (Kiosk devices below)');
     patchEmployee(
@@ -179,6 +180,40 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
             </span>
           </span>
         </label>
+        {[
+          {
+            key: 'device_needs_card',
+            title: 'Attendance device needs an ID card',
+            text: 'On: finger, then card. Off: a finger alone is enough.',
+            missing: settings.device_needs_card ? tracked.filter((emp) => !emp.hasCard) : [],
+            warning: 'No card yet, so they cannot punch at the device',
+          },
+          {
+            key: 'phone_punch',
+            title: 'Allow clock in and out on the phone',
+            text: 'Off: only the attendance device. Breaks can still be started and ended on the phone.',
+            missing: settings.phone_punch ? [] : tracked.filter((emp) => !emp.hasFinger),
+            warning: 'No finger enrolled, so they cannot punch at all',
+          },
+        ].map(({ key, title, text, missing, warning }) => (
+          <label key={key} className="mt-2 flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-4">
+            <input
+              type="checkbox"
+              checked={settings[key] !== false}
+              onChange={(e) => setSettings((s) => ({ ...s, [key]: e.target.checked }))}
+              className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
+            />
+            <span>
+              <span className="block text-xs font-bold">{title}</span>
+              <span className="mt-1 block text-[11px] font-bold text-slate-500">{text}</span>
+              {devices.length && missing.length ? (
+                <span className="mt-1 block text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                  {warning}: {missing.map((emp) => emp.name).join(', ')}
+                </span>
+              ) : null}
+            </span>
+          </label>
+        ))}
         <div className="mt-4 flex items-center justify-end gap-2">
           <button type="submit" className={PILL_PRIMARY_BUTTON_CLASS}>Save rules</button>
         </div>
@@ -329,7 +364,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
         </p>
 
         <p className="mt-2 text-[11px] font-bold text-slate-500">
-          Attendance device: staff place a finger, then tap their card. To link the first manager card, tap it on the
+          Attendance device: staff place a finger, then tap their card if the work rules ask for one. To link the first manager card, tap it on the
           device and type the UID it shows into the manager&apos;s row.
         </p>
         {devices.length > 1 ? (
@@ -431,12 +466,15 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
                   }}
                   className={`${FORM_INPUT_CLASS} w-48 font-mono`}
                 />
+                <button type="button" onClick={() => startEnroll(emp, 'finger')} className={PILL_BUTTON_CLASS}>
+                  Enroll finger
+                </button>
                 <button type="button" onClick={() => startEnroll(emp, 'both')} className={PILL_BUTTON_CLASS}>
                   Enroll finger + card
                 </button>
                 {emp.hasFinger ? (
                   <button type="button" onClick={() => startEnroll(emp, 'card')} className={PILL_BUTTON_CLASS}>
-                    Replace card
+                    {emp.hasCard ? 'Replace card' : 'Add card'}
                   </button>
                 ) : null}
                 {emp.hasFinger || emp.hasCard ? (

@@ -132,7 +132,7 @@ export const PATCH = stockRoute(async function PATCH(request) {
       // forgotten request cannot be picked up days later.
       const kind = body.enroll?.kind;
       const deviceId = Number(body.enroll?.deviceId);
-      if (!['both', 'card'].includes(kind) || !Number.isInteger(deviceId) || deviceId <= 0) {
+      if (!['both', 'card', 'finger'].includes(kind) || !Number.isInteger(deviceId) || deviceId <= 0) {
         return NextResponse.json({ error: 'Pick a device' }, { status: 400 });
       }
       const set = await sql(

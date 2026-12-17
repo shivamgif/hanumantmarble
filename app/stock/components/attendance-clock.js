@@ -2,7 +2,7 @@
 
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Building2, Camera, Coffee, LogIn, LogOut, MapPinOff, Play } from 'lucide-react';
+import { AlertTriangle, Building2, Camera, Coffee, Fingerprint, LogIn, LogOut, MapPinOff, Play } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatMinutes } from '@/lib/attendance.mjs';
 import { useAttendanceText } from '@/lib/attendance-i18n';
@@ -133,6 +133,7 @@ export function AttendanceClock({ onPunched }) {
   const t = useAttendanceText();
   const [state, setState] = useState({ entry: null, elapsedMinutes: 0, onBreak: false, staleOpen: false, homeBranch: null, currentBranch: null });
   const [requireSelfie, setRequireSelfie] = useState(false);
+  const [phonePunch, setPhonePunch] = useState(true);
 
   // The camera is opened by clicking a hidden file input, and the punch is sent
   // from its change handler. Awaiting a photo inside punch() would mean holding
@@ -199,6 +200,7 @@ export function AttendanceClock({ onPunched }) {
         if (cancelled) return;
         applyState(json);
         setRequireSelfie(Boolean(json.requireSelfie));
+        setPhonePunch(json.phonePunch !== false);
       })
       .catch((err) => {
         if (!cancelled) { setUnknown(true); setError(err.message); }
@@ -337,8 +339,8 @@ export function AttendanceClock({ onPunched }) {
   // The server rejects a punch with no home branch (403 branchRequired). Say so
   // up front and grey the button instead of letting someone tap it and read an
   // error — they cannot fix this themselves, only a manager can.
-  const needsBranch = !loading && !unknown && !state.homeBranch;
-  const advice = geoReason ? locationAdvice(geoReason) : null;
+  const needsBranch = phonePunch && !loading && !unknown && !state.homeBranch;
+  const advice = phonePunch && geoReason ? locationAdvice(geoReason) : null;
 
   return (
     <div className={CLASSES.topCard}>
@@ -380,7 +382,13 @@ export function AttendanceClock({ onPunched }) {
               {t('noBranch')}
             </p>
           ) : null}
-          {requireSelfie && !busy ? (
+          {!phonePunch && !loading && !unknown ? (
+            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+              <Fingerprint className="h-3.5 w-3.5" />
+              {t('useDevice')}
+            </p>
+          ) : null}
+          {phonePunch && requireSelfie && !busy ? (
             <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
               <Camera className="h-3.5 w-3.5" />
               {isIn ? t('photoOut') : t('photoIn')}
@@ -416,7 +424,7 @@ export function AttendanceClock({ onPunched }) {
                 {onBreak ? <Play className="h-4 w-4" /> : <Coffee className="h-4 w-4" />}
                 {onBreak ? t('endBreak') : t('break')}
               </button>
-              <button
+              {phonePunch ? <button
                 type="button"
                 onClick={() => startPunch('out')}
                 disabled={Boolean(busy) || needsBranch}
@@ -424,9 +432,9 @@ export function AttendanceClock({ onPunched }) {
               >
                 <LogOut className="h-4 w-4" />
                 {busy === 'out' ? t('saving') : t('clockOut')}
-              </button>
+              </button> : null}
             </>
-          ) : (
+          ) : phonePunch ? (
             <button
               type="button"
               onClick={() => startPunch('in')}
@@ -436,7 +444,7 @@ export function AttendanceClock({ onPunched }) {
               <LogIn className="h-4 w-4" />
               {busy === 'in' ? t('saving') : t('clockIn')}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 

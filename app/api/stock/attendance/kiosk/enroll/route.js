@@ -63,7 +63,7 @@ export const POST = kioskRoute(async function POST(request) {
 
     let slot = pending.slot === null ? null : Number(pending.slot);
     if (pending.kind === 'card' && slot === null) {
-      return NextResponse.json({ error: 'No finger yet. Use Enroll finger + card' }, { status: 409 });
+      return NextResponse.json({ error: 'No finger yet. Enroll finger first' }, { status: 409 });
     }
     if (slot === null) {
       // The sensor's own capacity (AS608: 162 or 300); the device reports it.
@@ -95,21 +95,25 @@ export const PUT = kioskRoute(async function PUT(request) {
       return NextResponse.json({ error: 'Enrolment changed. Start again' }, { status: 409 });
     }
     const cardUid = normalizeCardUid(body?.cardUid);
-    if (!cardUid) return NextResponse.json({ error: 'Tap a card' }, { status: 400 });
+    if (!cardUid && pending.kind !== 'finger') return NextResponse.json({ error: 'Tap a card' }, { status: 400 });
 
-    const values = [cardUid];
-    let set = 'attendance_card_uid = $1';
-    if (pending.kind === 'both') {
+    const values = [];
+    const set = [];
+    if (pending.kind !== 'finger') {
+      values.push(cardUid);
+      set.push(`attendance_card_uid = $${values.length}`);
+    }
+    if (pending.kind !== 'card') {
       const slot = Number(body?.fingerSlot);
       if (!Number.isInteger(slot) || slot < 1 || slot > 1000) {
         return NextResponse.json({ error: 'Invalid finger slot' }, { status: 400 });
       }
       values.push(slot);
-      set += `, attendance_finger_slot = $${values.length}`;
+      set.push(`attendance_finger_slot = $${values.length}`);
     }
     values.push(pending.id);
     await sql(
-      `UPDATE stock_app_users SET ${set}, updated_at = ${IST_NOW} WHERE id = $${values.length}`,
+      `UPDATE stock_app_users SET ${set.join(', ')}, updated_at = ${IST_NOW} WHERE id = $${values.length}`,
       values
     );
     await sql(
@@ -122,9 +126,8 @@ export const PUT = kioskRoute(async function PUT(request) {
       entityType: 'attendance',
       entityId: Number(pending.id),
       summary:
-        pending.kind === 'both'
-          ? `${pending.name}'s finger and card enrolled at "${device.label}" by ${manager.name}`
-          : `${pending.name}'s card replaced at "${device.label}" by ${manager.name}`,
+        `${pending.name}'s ${{ both: 'finger and card enrolled', finger: 'finger enrolled', card: 'card linked' }[pending.kind]}` +
+        ` at "${device.label}" by ${manager.name}`,
       details: { action: 'enroll', kind: pending.kind, source: 'kiosk', deviceId: Number(device.id) },
       userId: Number(manager.id),
     });
@@ -132,7 +135,7 @@ export const PUT = kioskRoute(async function PUT(request) {
     return NextResponse.json({ ok: true, name: pending.name });
   } catch (error) {
     if (error?.code === '23505') {
-      return NextResponse.json({ error: 'Card already used by someone else' }, { status: 409 });
+      return NextResponse.json({ error: 'Card used by someone else' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Failed to save enrolment', detail: error.message }, { status: 500 });
   }

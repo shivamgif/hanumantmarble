@@ -52,6 +52,13 @@ export const POST = stockRoute(async function POST(request) {
       return NextResponse.json({ error: `action must be one of ${ACTIONS.join(', ')}` }, { status: 400 });
     }
 
+    // Clocking in and out can be switched off here, so it only happens at the
+    // attendance device. Breaks stay: the device cannot record them.
+    const settings = await loadSettings();
+    if (SHIFT_EDGE.has(action) && !settings.phone_punch) {
+      return NextResponse.json({ error: 'Clock in and out at the attendance device.', deviceOnly: true }, { status: 403 });
+    }
+
     // No home branch, no punch.
     //
     // This is a hard gate rather than a warning because an unassigned employee
@@ -60,7 +67,7 @@ export const POST = stockRoute(async function POST(request) {
     // location?" and, with several, returns null — nothing to measure against,
     // so the punch landed unflagged from anywhere on earth.
     //
-    // Checked BEFORE any of the work below so the reject costs no queries. Only
+    // Checked BEFORE the work below so the reject stays cheap. Only
     // the ends of a shift are gated; the kiosk is deliberately untouched, since
     // a bolted-down tablet already proves the branch and staff cover sites they
     // are not assigned to.
@@ -76,7 +83,6 @@ export const POST = stockRoute(async function POST(request) {
     }
 
     const { lat, lng } = readLatLng(body);
-    const settings = await loadSettings();
     const location = await resolvePunchLocation({ locationId: body?.locationId, lat, lng, appUser });
     const outsideFence = isOutsideGeofence(lat, lng, location, settings);
 
@@ -315,6 +321,7 @@ export const GET = stockRoute(async function GET(request) {
       // The clock only opens the camera when this is on, so it has to come
       // down with the state rather than being fetched separately on every tap.
       requireSelfie: settings.require_selfie,
+      phonePunch: settings.phone_punch,
       homeBranch,
       currentBranch,
     });

@@ -15,6 +15,7 @@ const DISMISS_KEY = 'hm-clockin-reminder-dismissed';
  */
 export default function ClockInReminder({ t, onAttendancePage }) {
   const [show, setShow] = useState(false);
+  const [phonePunch, setPhonePunch] = useState(true);
 
   useEffect(() => {
     if (onAttendancePage) return undefined;
@@ -32,7 +33,9 @@ export default function ClockInReminder({ t, onAttendancePage }) {
       fetch('/api/stock/attendance/punch', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
-          if (!cancelled && json) setShow(json.tracksAttendance && !json.punchedToday);
+          if (cancelled || !json) return;
+          setPhonePunch(json.phonePunch !== false);
+          setShow(json.tracksAttendance && !json.punchedToday);
         })
         .catch(() => {});
     };
@@ -60,13 +63,13 @@ export default function ClockInReminder({ t, onAttendancePage }) {
     <div className="mx-auto w-full max-w-[1600px] px-4 pt-4 sm:px-6 sm:pt-6">
       <div role="status" className="glass-panel flex items-center gap-3 rounded-lg border-l-4 border-l-amber-500 px-4 py-2.5">
         <Clock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-        <p className="flex-1 text-sm font-medium text-foreground">{t('clockInReminder')}</p>
-        <Link
+        <p className="flex-1 text-sm font-medium text-foreground">{t(phonePunch ? 'clockInReminder' : 'clockInReminderDevice')}</p>
+        {phonePunch ? <Link
           href="/stock/attendance"
           className="inline-flex h-8 shrink-0 items-center rounded-lg bg-primary px-3 text-[13px] font-semibold text-primary-foreground transition hover:bg-primary/90"
         >
           {t('clockInNow')}
-        </Link>
+        </Link> : null}
         <button
           type="button"
           onClick={dismiss}
