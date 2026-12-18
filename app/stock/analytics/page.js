@@ -169,7 +169,7 @@ function AnalyticsDashboardInner() {
         <TabTrack role="group" aria-label={t('tabMyPerformance')}>
           {[false, true].map((team) => (
             <button type="button" key={String(team)} aria-current={team === competing ? 'true' : undefined}
-              className={`${tabButtonClass(team === competing)} min-h-11 focus-ring`}
+              className={`${tabButtonClass(team === competing)} focus-ring`}
               onClick={() => selectPerformance(team)}>
               {t(team ? 'competition.title' : 'competition.mine')}
             </button>
