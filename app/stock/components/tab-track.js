@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 const ACTIVE_TAB = '[aria-current="true"], [aria-selected="true"]';
@@ -50,9 +50,11 @@ export function TabTrack({ children, ...props }) {
 
   useEffect(() => {
     const el = ref.current;
-    const update = () => { markOverflow(el); placeChip(el, chip.current, false); };
+    // The indicator scrolls with its tab. Re-measuring on scroll costs a
+    // forced layout and interrupts a slide when the tab scrolls into view.
+    const update = () => markOverflow(el);
     el.addEventListener('scroll', update, { passive: true });
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(() => { update(); placeChip(el, chip.current, false); });
     observer.observe(el);
     return () => {
       el.removeEventListener('scroll', update);
@@ -63,7 +65,7 @@ export function TabTrack({ children, ...props }) {
   // Every render: tabs and labels can change (language, badges). When the
   // selected tab changes and is out of view, centre it; a page opened on a
   // later tab otherwise shows the highlight off-screen.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     const active = el.querySelector(ACTIVE_TAB);
     if (active && active !== shownActive.current) {

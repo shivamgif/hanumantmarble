@@ -48,7 +48,7 @@ function ToastItem({ toast, onDismiss, paused, style, measure }) {
     <li
       ref={ref}
       style={style}
-      className="pointer-events-auto absolute inset-x-0 top-0 flex items-start gap-2 rounded-lg border border-border bg-popover px-4 py-2 text-popover-foreground shadow-float origin-top transition-[transform,opacity] duration-200 ease-out animate-in fade-in-0 slide-in-from-top-2 motion-reduce:transition-none sm:bottom-0 sm:top-auto sm:origin-bottom sm:slide-in-from-bottom-2"
+      className="pointer-events-auto absolute inset-x-0 top-0 flex items-start gap-2 rounded-lg border border-border bg-popover px-4 py-2 text-popover-foreground shadow-float origin-top transition-[transform,opacity] duration-200 ease-out animate-in fade-in-0 slide-in-from-top-2 motion-reduce:animate-none motion-reduce:transition-none sm:bottom-0 sm:top-auto sm:origin-bottom sm:slide-in-from-bottom-2"
       role={toast.type === 'error' ? 'alert' : 'status'}
     >
       <span className="flex h-5 items-center">{ICONS[toast.type] ?? ICONS.success}</span>
