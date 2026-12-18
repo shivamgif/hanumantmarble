@@ -57,7 +57,7 @@ import { ShipmentPreviewSheet } from './components/shipment-preview-sheet';
 import { ShowroomPanel } from './components/showroom-panel';
 import { WRITE_ROLES } from './components/showroom-section';
 import { showroomSplit } from '@/lib/stock-showroom';
-import { atGodown } from '@/lib/location-stock.mjs';
+import { inventoryAt } from '@/lib/location-stock.mjs';
 import { saveList, savedList } from '@/lib/list-return';
 import { StockToast, useToastNotice } from './components/stock-toast';
 import { useInvoiceText } from './components/invoice-form';
@@ -1186,10 +1186,7 @@ export default function StockDashboard() {
   // dispatch rows come from server — no client-side filtering or sorting needed
 
   const stockRows = useMemo(() => getSortedRows(
-    (data?.activeItems || [])
-      // One godown: only what is there, counted there.
-      .filter((item) => !stockLocation || (item.by_location?.[stockLocation] || []).some((n) => Number(n) > 0))
-      .map((item) => (stockLocation ? atGodown(item, stockLocation) : item))
+    inventoryAt(data?.activeItems || [], stockLocation, stockMode)
       .filter((item) => {
         const query = normalizeSearchValue(stockSearch);
         if (!query) return true;
@@ -1210,7 +1207,7 @@ export default function StockDashboard() {
       showroom: (item) => showroomSplit(item).total,
       reorder: (item) => Number(item.reorder_level || 0),
     }
-  ), [data?.activeItems, stockSearch, stockSort, stockLocation]);
+  ), [data?.activeItems, stockSearch, stockSort, stockLocation, stockMode]);
   // A new search or godown starts at its first page (not on the first render, which may be a return).
   const stockFilterKey = useRef(`${stockSearch}|${stockLocation}`);
   useEffect(() => {
