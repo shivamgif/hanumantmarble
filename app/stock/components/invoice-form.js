@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useWatch } from 'react-hook-form';
 import { Check, ChevronDown, FileText, MapPin, Package, Pencil, Plus, Send, Truck, Wallet, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -212,7 +212,7 @@ function LineSummary({ row, index, label, onOpen, onRemove }) {
         <Pencil className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       {onRemove ? (
-        <button type="button" onClick={onRemove} aria-label="Remove item" title="Remove item" className="mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-muted dark:text-red-400">
+        <button type="button" onClick={onRemove} aria-label="Remove item" title="Remove item" className="mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-muted dark:text-red-400">
           <X className="h-4 w-4" />
         </button>
       ) : null}
@@ -305,6 +305,25 @@ export function InvoiceFormContent({
   // Lines: every finished line but the last folds to a summary; one opened by
   // hand stays open until the next line is added. Lines added after the form
   // opened rise in; a removed one collapses and the rest settle.
+  // During the collapse the form still contains the row. Do not save it or
+  // remove another by a stale index. Look the id up in the latest array in
+  // case a draft was restored or reset before the animation finished.
+  const arrays = useRef(null);
+  const [removing, setRemoving] = useState(false);
+  useLayoutEffect(() => {
+    arrays.current = { items: itemsFieldArray, charges: chargesFieldArray };
+    return () => { arrays.current = null; };
+  }, [itemsFieldArray, chargesFieldArray]);
+  const removeRow = async (name, id, element) => {
+    if (removing || !id) return;
+    setRemoving(true);
+    await collapseOut(element);
+    const array = arrays.current?.[name];
+    if (!array) return;
+    const at = array.fields.findIndex((field) => field.id === id);
+    if (at >= 0) array.remove(at);
+    setRemoving(false);
+  };
   const linesRef = useRef(null);
   const [openLines, setOpenLines] = useState(() => new Set());
   const firstLines = useRef(null);
@@ -314,10 +333,7 @@ export function InvoiceFormContent({
   const removeLine = (index) => {
     const id = itemsFieldArray.fields[index]?.id;
     const el = linesRef.current?.querySelector(`[data-line="${id}"]`);
-    collapseOut(el).then(() => {
-      const at = itemsFieldArray.fields.findIndex((f) => f.id === id);
-      if (at >= 0) itemsFieldArray.remove(at);
-    });
+    removeRow('items', id, el);
   };
   // Optional sections: open when filled or wrong, or when opened by hand.
   const notes = useWatch({ control: form.control, name: 'notes' });
@@ -336,7 +352,7 @@ export function InvoiceFormContent({
 
   return (
     <Form {...form}>
-      <form className="mt-6" onSubmit={form.handleSubmit(onSubmit)}>
+      <form className="mt-6" onSubmit={removing ? (event) => event.preventDefault() : form.handleSubmit(onSubmit)}>
         <fieldset disabled={submitting} className="m-0 min-w-0 space-y-6 border-0 p-0">
           <section className={FORM_SECTION_CLASS}>
             <FormSectionTitle icon={FileText} title={t('customerDetails')} description={t('branchHint')} />
@@ -476,9 +492,9 @@ export function InvoiceFormContent({
                   <StockFormField control={form.control} name={`charges.${index}.amount`} label={`${t('amount')} (₹, ${t('inclGst')})`} inputMode="decimal" placeholder="600" />
                   <button
                     type="button"
-                    onClick={(e) => collapseOut(e.currentTarget.closest('[data-charge]')).then(() => chargesFieldArray.remove(index))}
+                    onClick={(e) => removeRow('charges', fieldRow.id, e.currentTarget.closest('[data-charge]'))}
                     aria-label={t('removeCharge')}
-                    className="mt-8 inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-muted hover:text-rose-600"
+                    className="mt-8 inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-muted hover:text-rose-600"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -543,14 +559,14 @@ export function InvoiceFormContent({
           {onSubmitAndApprove ? (
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || removing}
               onClick={form.handleSubmit(onSubmitAndApprove)}
               className={`${SUBMIT_SECONDARY_CLASS} sm:w-auto`}
             >
               <Check className="h-4 w-4" /> {t('saveAndApprove')}
             </button>
           ) : null}
-          <button type="submit" disabled={submitting} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>
+          <button type="submit" disabled={submitting || removing} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>
             <Send className="h-4 w-4" />
             {submitting ? t('submitting') : submitLabel || t('submitEstimate')}
             <SaveKey />

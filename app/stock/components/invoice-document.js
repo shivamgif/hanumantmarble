@@ -49,7 +49,7 @@ function Cell({ label, children, className = '' }) {
  * fromTally: an invoice billed in Tally (lib/tally-display.mjs): no QR codes,
  * since it is dispatched and paid against Tally, and each line names its godown.
  */
-export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, children = null }) {
+export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, children = null }) {
   const t = useInvoiceText();
   // dispatch: opens the prefilled dispatch form; einvoice: the portal's signed
   // QR (mandatory on B2B once there is an IRN); upi: lets the customer pay.
@@ -158,7 +158,10 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       {publicView ? null : (
         <>
         {invoice.status === 'pending' ? (
-          <p className="rounded-lg bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-700 print:hidden">{t('notApprovedYet')}</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg bg-amber-500/10 px-3 text-sm font-medium text-amber-800 print:hidden dark:text-amber-300">
+            <p className="min-w-0 flex-[1_1_12rem] py-2">{t(proformaOut ? 'proformaLive' : 'notApprovedYet')}</p>
+            {statusAction}
+          </div>
         ) : null}
         {irnPending ? (
           <p className="rounded-lg bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-700 print:hidden">{t('irnPendingHint')}</p>

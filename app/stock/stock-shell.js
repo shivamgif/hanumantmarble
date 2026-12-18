@@ -20,7 +20,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import StockSidebar from '@/components/stock/layout/StockSidebar';
 import StockTopbar, { ShortcutsSheet } from '@/components/stock/layout/StockTopbar';
 import StockNotificationsSheet from '@/components/stock/layout/StockNotificationsSheet';
-import ClockInReminder from '@/components/stock/layout/ClockInReminder';
+import { useClockInReminder } from '@/components/stock/layout/ClockInReminder';
 import OfflineBar from '@/components/stock/layout/OfflineBar';
 import { Toaster } from '@/app/stock/components/stock-toast';
 import { CompanyMark } from '@/components/ui/brand-mark';
@@ -119,18 +119,18 @@ export default function StockShell({ children }) {
     window.location.href = getLogoutHref(window.location.origin);
   }
 
-  const navigationItems = [
-    { href: '/stock', label: t('dashboard'), icon: Home },
-    // Everyone punches, so this is not role-gated. The page itself hides the
-    // team/payroll/settings tabs from those without the attendance flags.
-    { href: '/stock/attendance', label: t('attendance'), icon: Clock, badge: waiting?.leave },
-  ];
+  // Keep stock, sales and personal progress together in the default seller
+  // layout. A person's saved navigation order still takes precedence.
+  const seller = accessRole === 'salesperson';
+  const attendance = { href: '/stock/attendance', label: t('attendance'), icon: Clock, badge: waiting?.leave };
+  const navigationItems = [{ href: '/stock', label: t('dashboard'), icon: Home }];
+  if (!seller) navigationItems.push(attendance);
 
   // Sellers raise estimates, approvers issue them. Stock staff reach single
   // invoices by QR or the dispatch form's picker, so no list link for them.
   // read_only_admin can still open /stock/invoices directly.
   if (!['read_only_admin', 'stock_maintainer'].includes(accessRole)) {
-    navigationItems.push({ href: '/stock/invoices', label: t('invoices'), icon: FileText, badge: waiting?.invoices });
+    navigationItems.push({ href: '/stock/invoices', label: t(seller ? 'sales' : 'invoices'), icon: FileText, badge: waiting?.invoices });
   }
   // Books: approvers run them, read_only_admin reads. Salespeople never see them.
   if (['admin', 'manager', 'read_only_admin'].includes(accessRole)) {
@@ -141,8 +141,10 @@ export default function StockShell({ children }) {
     navigationItems.push({ href: '/stock/settings', label: language === 'hi' ? 'सेटिंग्स' : 'Settings', icon: Settings });
   }
   if (getRoleFlags(accessRole).canViewAllAnalytics || accessRole === 'salesperson') {
-    navigationItems.push({ href: '/stock/analytics', label: t('analytics'), icon: BarChart2 });
+    navigationItems.push({ href: '/stock/analytics', label: t(seller ? 'progress' : 'analytics'), icon: BarChart2 });
   }
+
+  if (seller) navigationItems.push(attendance);
 
   // The person's own sidebar order (Customize sidebar). The role decides which
   // links exist; the saved prefs only sort and hide those, so they can never
@@ -166,6 +168,13 @@ export default function StockShell({ children }) {
     }
     return pathname?.startsWith(cleanHref);
   };
+
+  const reminder = useClockInReminder({
+    t,
+    enabled: accessApproved && accessRole === 'salesperson' && !isActiveRoute('/stock/attendance'),
+    tenantId: accessTenant?.id,
+    userId: accessUser?.id,
+  });
 
   if (isLoading) {
     return <FullScreenLoading label="Loading…" />;
@@ -263,15 +272,10 @@ export default function StockShell({ children }) {
         />
         </div>
         <OfflineBar language={language} />
-        <Toaster />
+        <Toaster reminder={reminder} />
 
         <main className="flex-1">
           <div className="mx-auto w-full max-w-[1600px]">
-            {accessRole === 'salesperson' ? (
-              <div className="print:hidden">
-                <ClockInReminder t={t} onAttendancePage={isActiveRoute('/stock/attendance')} />
-              </div>
-            ) : null}
             {children}
           </div>
         </main>

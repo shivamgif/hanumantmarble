@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
@@ -48,6 +49,8 @@ import { BranchComparisonChart, BrandReturnsWidget, FilterBar, PickupShareChart,
 import { B2bShareWidget, CustomerAreasWidget, CustomerMapWidget, NewRepeatChart, QuietCustomersWidget } from './components/customers';
 import { parseAnalyticsRange, rangeQuery } from '@/lib/analytics-range.mjs';
 
+const Competition = dynamic(() => import('./components/competition'));
+
 const SALES_FILTERS = ['branch', 'division', 'salesperson'];
 
 const TABS = [
@@ -81,7 +84,7 @@ function AnalyticsDashboardInner() {
   const { language } = useLanguage();
   const t = (key) => getTranslation(`stock.analytics.${key}`, language);
   const { user } = useAuthUser();
-  const { accessRole, accessLoading, hasResolvedAccessOnce, accessUser } = useStockAccess(user);
+  const { accessRole, accessLoading, hasResolvedAccessOnce, accessUser, accessTenant } = useStockAccess(user);
   const router = useRouter();
   const searchParams = useSearchParams();
   const [adminAnalytics, setAdminAnalytics] = useState(null);
@@ -152,7 +155,33 @@ function AnalyticsDashboardInner() {
   const meDefaults = useMemo(() => myPerformanceLayout(hasSellFirst, hasFollowUps), [hasSellFirst, hasFollowUps]);
   const meLayout = useLayoutPref('analytics.me', meDefaults, accessUser?.ui_prefs?.['analytics.me']);
   const meMenu = <LayoutMenu items={meLayout.items} widgets={meWidgets} onChange={meLayout.save} onReset={meLayout.reset} t={t} />;
-  const meGrid = <WidgetGrid items={meLayout.items} widgets={meWidgets} onChange={meLayout.save} t={t} />;
+  const competing = sellsToo && (isSalesperson || currentTab === 'me') && searchParams.get('view') === 'competition';
+  const selectPerformance = (team) => {
+    const params = new URLSearchParams(searchParams);
+    if (team) params.set('view', 'competition');
+    else params.delete('view');
+    const qs = params.toString();
+    window.history.replaceState(null, '', qs ? `/stock/analytics?${qs}` : '/stock/analytics');
+  };
+  const performanceTabs = (
+    <div className="flex min-w-0 items-center justify-between gap-2">
+      <div className="min-w-0 flex-1">
+        <TabTrack role="group" aria-label={t('tabMyPerformance')}>
+          {[false, true].map((team) => (
+            <button type="button" key={String(team)} aria-current={team === competing ? 'true' : undefined}
+              className={`${tabButtonClass(team === competing)} min-h-11 focus-ring`}
+              onClick={() => selectPerformance(team)}>
+              {t(team ? 'competition.title' : 'competition.mine')}
+            </button>
+          ))}
+        </TabTrack>
+      </div>
+      {isSalesperson && <div className={competing ? 'invisible' : ''}>{meMenu}</div>}
+    </div>
+  );
+  const meGrid = competing
+    ? <Competition key={`${accessTenant?.id}:${accessUser?.id}`} />
+    : <WidgetGrid items={meLayout.items} widgets={meWidgets} onChange={meLayout.save} t={t} />;
 
   const pushUrl = useCallback(
     (tab, nextQuery) => {
@@ -306,7 +335,7 @@ function AnalyticsDashboardInner() {
     else jumpTo(tab, target);
   }, [router, jumpTo]);
 
-  const salespersonGoalsAll = adminAnalytics?.salespersonGoals || [];
+  const salespersonGoalsAll = useMemo(() => adminAnalytics?.salespersonGoals || [], [adminAnalytics?.salespersonGoals]);
   const salespeopleBehindPace = useMemo(() => {
     return salespersonGoalsAll.filter((r) => {
       const goal = Number(r.goal || 0);
@@ -332,10 +361,9 @@ function AnalyticsDashboardInner() {
           icon={TrendingUp}
           crumbs={[{ label: t('me.crumbHome'), href: '/stock' }, { label: t('me.crumbMine') }]}
           title={t('tabMyPerformance')}
-          subtitle={t('me.pageSubtitle')}
-          actions={meMenu}
         />
 
+        {performanceTabs}
         {staleNotice}
         <div aria-busy={loading} className={outOfDate ? 'pointer-events-none opacity-60' : ''}>{meGrid}</div>
       </div>
@@ -486,7 +514,7 @@ function AnalyticsDashboardInner() {
           })}
         </TabTrack>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 2xl:justify-end">
+        {!competing && <div className="flex shrink-0 flex-wrap items-center gap-2 2xl:justify-end">
           <RangePicker key={query} value={range} onChange={setRange} t={t} />
           <a
             href={outOfDate ? undefined : `/api/stock/admin/analytics/export?type=trends&${query}`}
@@ -501,9 +529,10 @@ function AnalyticsDashboardInner() {
           {currentTab === 'me' ? meMenu : (
             <LayoutMenu items={layout.items} widgets={widgets} onChange={layout.save} onReset={layout.reset} t={t} />
           )}
-        </div>
+        </div>}
       </div>
 
+      {currentTab === 'me' && performanceTabs}
       {canViewAllAnalytics && currentTab !== 'me' ? (
         <FilterBar options={adminAnalytics?.filterOptions} value={filters} onChange={setFilters} />
       ) : null}

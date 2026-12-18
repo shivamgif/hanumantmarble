@@ -128,7 +128,8 @@ export function useStockShortcuts({ dashboardSearchRef, accessRole }) {
       const tabIndex = bare ? tabIndexFor(event) : -1;
       if (tabIndex >= 0) {
         const track = [...document.querySelectorAll('.tab-scroll')].find((el) => el.getClientRects().length);
-        const tab = track?.children[tabIndex];
+        // TabTrack assigns numbers to the controls and skips its decorative chip.
+        const tab = track?.querySelector(`:scope > [aria-keyshortcuts="${tabIndex + 1}"]`);
         if (tab && !tab.disabled) {
           event.preventDefault();
           tab.click();

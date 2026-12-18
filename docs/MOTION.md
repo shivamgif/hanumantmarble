@@ -34,7 +34,7 @@ animation library. Everything uses one curve: `--ease-out` /
 | Odometer | 250ms |
 | Delete collapse | 220ms |
 | Reorder slide | 200ms |
-| Theme reveal | 400ms |
+| Theme reveal | 280ms |
 | Search results | No animation |
 
 ## Rules

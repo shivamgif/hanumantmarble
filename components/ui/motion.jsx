@@ -99,7 +99,7 @@ export function useFlip(ref, key) {
 }
 
 /**
- * Theme switch as a reveal that grows from the button pressed (400ms). Falls
+ * Theme switch as a reveal that grows from the button pressed (280ms). Falls
  * back to a plain switch without View Transitions or with reduced motion.
  */
 export function switchTheme(setTheme, next, event) {
@@ -122,7 +122,7 @@ export function switchTheme(setTheme, next, event) {
   transition.ready.then(() => {
     root.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
-      { duration: 400, easing: EASE_OUT, pseudoElement: '::view-transition-new(root)' },
+      { duration: 280, easing: EASE_OUT, pseudoElement: '::view-transition-new(root)' },
     );
   }).catch(() => {});
 }

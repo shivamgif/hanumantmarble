@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip, Truck, Ban } from 'lucide-react';
+import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip, Truck, Ban } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
@@ -174,7 +174,7 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft, onQuote }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
@@ -209,7 +209,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
     : ((isInboundPreview ? r.supplier_name : r.customer_name) || previewState.title);
   const customerHref = previewState.kind === 'dispatch' && r.customer_id && userRole !== 'stock_maintainer' ? `/stock/customers/${r.customer_id}` : null;
   const sheetDescription = isStock
-    ? joinBits(r.sku, r.size_label || r.last_slab_size_label, r.division_name || r.brand_name) || previewState.description
+    ? joinBits(previewState.locationName || tc.allLocations, r.sku, r.size_label || r.last_slab_size_label, r.division_name || r.brand_name) || previewState.description
     : (
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs text-foreground" title={r.shipment_number || undefined}>{r.invoice_number || r.shipment_number || previewState.title}</span>
@@ -231,8 +231,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             <PreviewStats
               items={[
                 {
-                  label: isBagItem ? tc.qtyBags : isStoneItem ? (tc.sqftLeft ?? 'Sqft left') : tc.wholeQty,
-                  value: isStoneItem ? num(r.current_sqft) : num(r.current_whole_qty, 0),
+                  label: isBagItem ? r.unit_label || tc.qtyBags : isStoneItem ? (tc.sqftLeft ?? 'Sqft left') : tc.wholeQty,
+                  value: isStoneItem ? num(r.current_sqft, 3) : num(r.current_whole_qty, 0),
+                  sub: !isBagItem && !isStoneItem && Number(r.current_piece_remainder) > 0 ? `+ ${r.current_piece_remainder} ${tc.loosePieces}` : null,
                 },
                 !isBagItem && !isStoneItem ? {
                   label: tc.brokenQty,
@@ -249,6 +250,13 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             />
           ),
         },
+        r.promised_qty > 0 ? {
+          children: (
+            <p className="rounded-lg bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-300">
+              {tc.promisedHint.replace('{qty}', num(r.promised_qty)).replace('{unit}', isBagItem ? r.unit_label || tc.bagsUnit : isStoneItem ? 'sqft' : tc.boxes)}
+            </p>
+          ),
+        } : null,
         onEditItem && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? {
           children: (
             <div className="flex flex-wrap gap-2">
@@ -424,7 +432,12 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       }
       sections={sections}
       footer={
-        !isStock && !previewState.loading && !previewState.error ? (
+        isStock && r.id && onQuote ? (
+          <button type="button" onClick={() => onQuote(r)}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-ring">
+            <Plus className="h-4 w-4" aria-hidden="true" /> {tc.addToEstimate}
+          </button>
+        ) : !isStock && !previewState.loading && !previewState.error ? (
           <div className="space-y-4">
           {previewState.kind === 'dispatch' && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
           {previewState.kind === 'dispatch' && isToLoad ? (
