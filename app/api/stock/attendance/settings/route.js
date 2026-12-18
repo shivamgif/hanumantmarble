@@ -78,7 +78,7 @@ export const PUT = stockRoute(async function PUT(request) {
               full_day_minutes = $3, half_day_minutes = $4, grace_minutes = $5,
               weekly_off_dow = $6, overtime_multiplier = $7, geofence_radius_m = $8,
               require_selfie = $9, device_needs_card = $10, phone_punch = $11,
-              updated_by = $12, updated_at = ${IST_NOW}
+              require_recent_app = $12, updated_by = $13, updated_at = ${IST_NOW}
         WHERE id = 1
         RETURNING *`,
       [
@@ -93,6 +93,7 @@ export const PUT = stockRoute(async function PUT(request) {
         next.require_selfie,
         next.device_needs_card,
         next.phone_punch,
+        next.require_recent_app,
         appUser.id,
       ]
     );
