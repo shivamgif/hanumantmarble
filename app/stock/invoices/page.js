@@ -472,6 +472,8 @@ export default function InvoicesPage() {
   const wantsNewEstimate = searchParams.get('new') === 'estimate';
   const customerParam = searchParams.get('customer');
   const itemParam = searchParams.get('item');
+  // ?review=<id>, from an estimate's own page: its form, as the list's Review opens it.
+  const reviewParam = searchParams.get('review');
   // ?creditNote=<invoiceId>[&shipment=<id>], from a dispatch's "Raise credit note";
   // ?purchaseNote=<purchaseId>, from a purchase's "Raise debit note".
   const creditNoteParam = searchParams.get('creditNote');
@@ -492,6 +494,17 @@ export default function InvoicesPage() {
     router.replace('/stock/invoices');
     if (canRaise) openNewEstimate(customerParam, itemParam);
   }, [wantsNewEstimate, customerParam, itemParam, accessUser, canRaise, openNewEstimate, router]);
+
+  const handledReview = useRef(null);
+  useEffect(() => {
+    if (!reviewParam || handledReview.current === reviewParam) return;
+    handledReview.current = reviewParam;
+    router.replace('/stock/invoices');
+    fetch(`/api/stock/sales-invoices/${Number(reviewParam)}`, { cache: 'no-store' })
+      .then(readJson)
+      .then((json) => { if (json.canEdit) openEstimateForm(json.invoice); })
+      .catch((err) => setToast({ type: 'error', message: err.message }));
+  }, [reviewParam, router, openEstimateForm]);
 
   const act = useCallback(async (invoice, action, extra = {}) => {
     setBusyId(invoice.id);

@@ -67,7 +67,7 @@ export default function SettingsPage() {
       {tab === 'more' ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {[
-            { href: '/stock/admin', title: hi ? 'उपयोगकर्ता और भूमिकाएँ' : 'Users & roles', text: hi ? 'ईमेल से स्टाफ़ जोड़ें, उनकी भूमिका, डिवीज़न और शाखा तय करें।' : 'Add staff by email, set their role, divisions and home branch.' },
+            { href: '/stock/admin?focus=users', title: hi ? 'उपयोगकर्ता और भूमिकाएँ' : 'Users & roles', text: hi ? 'ईमेल से स्टाफ़ जोड़ें, उनकी भूमिका, डिवीज़न और शाखा तय करें।' : 'Add staff by email, set their role, divisions and home branch.' },
             { href: '/stock/attendance?view=settings', title: hi ? 'हाज़िरी के नियम' : 'Attendance rules', text: hi ? 'शिफ्ट का समय, साप्ताहिक अवकाश, छुट्टियाँ, सेल्फ़ी और कियोस्क।' : 'Shift timings, weekly off, holidays, selfies and kiosks.' },
           ].map(({ href, title, text }) => (
             <Link key={href} href={href} className={`${CLASSES.card} group block transition-colors hover:border-foreground/30`}>

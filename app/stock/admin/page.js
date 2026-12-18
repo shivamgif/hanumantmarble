@@ -157,7 +157,11 @@ export default function AdminDashboard() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
   const [showUserForm, setShowUserForm] = useState(false);
-  const [mobileSection, setMobileSection] = useState(searchParams.get('focus') === 'change-requests' ? 'changes' : 'approvals');
+  // ?focus=users|freight|duplicates|change-requests opens that section (links from Settings and notifications).
+  const [mobileSection, setMobileSection] = useState(() => {
+    const focus = searchParams.get('focus');
+    return focus === 'change-requests' ? 'changes' : ['users', 'freight', 'duplicates'].includes(focus) ? focus : 'approvals';
+  });
   const [showPrimaryPassword, setShowPrimaryPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');

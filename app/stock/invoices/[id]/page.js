@@ -4,7 +4,7 @@ import { backTo } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Pencil, Printer } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../components/invoice-document';
 import { InvoiceHistory } from '../../components/invoice-history';
@@ -53,6 +53,8 @@ export default function InvoicePrintPage() {
             <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
           </Link>
           <div className="flex flex-wrap gap-2">
+            {/* From a notification: straight to the review, not back through the list. */}
+            {data.canEdit ? <Link href={`/stock/invoices?review=${invoice.id}`} className={PILL_BUTTON_CLASS}><Pencil className="h-3.5 w-3.5" /> {t('review')}</Link> : null}
             {data.canShare ? <WhatsAppSendButton invoice={invoice} t={t} onSent={() => setSentKey((k) => k + 1)} /> : null}
             <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
               <Printer className="h-3.5 w-3.5" /> {t('print')}
