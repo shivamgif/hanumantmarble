@@ -25,9 +25,23 @@ The existing mobile disclosure shows a completed percentage and the amount to th
 - **Competition.** Compare percentages of individual monthly goals. Equal percentages share a place. Show a private rank, the seller's own gap and most-improved recognition. Suppress a one-person ranking. Target quality still matters, especially across divisions. Review goal differences with managers before attaching rewards.
 - **Next action.** Tap a suggested product to open its current stock sheet. Idle stock totals can include broken goods, so check the detailed breakdown before quoting. On Progress, a phone action is available for a follow-up with a usable Indian mobile number. Review recent activity before calling. The list measures inactivity with this seller and can include someone buying from a colleague.
 
-### Next experiment, pending team agreement
+### Progress → Competition
 
-Pilot a cooperative weekly goal in Progress. Let the team choose a target for the number of sellers reaching their personal weekly pace. Show one aggregate count and each seller's own next step. Keep named recognition opt-in. Avoid publishing individual sales, customer names or a bottom-ranked list. Exclude people without targets from the denominator and skip small groups where individual results would be obvious.
+Open **Progress → Competition** at `/stock/analytics?view=competition`. A manager or administrator who also sells can open **My Performance → Competition**. The existing personal view remains the default. Stock loads no extra data. Competition loads when opened and rechecks when the app returns to the foreground. The refresh control updates the view without leaving it.
+
+| Result | Calculation and visibility |
+|---|---|
+| Weekly standings | Monday through Sunday in India time. An active seller with dashboard access and a positive monthly target participates. Each day contributes the current monthly target divided by that calendar month's length. Sales use the shared Tally and app calculation, excluding GST and deducting returns. Equal ratios share a position. The next amount is in the viewer's own rupees. |
+| Team challenge | Reach 100% of the sum of weekly goals. The team sees aggregate progress and how many sellers met their own goal. At least three eligible sellers are needed to display aggregates. Individual ranking starts with two eligible sellers and positive net sales. |
+| Visibility | Off by default. **Show my name to the team** allows sellers at the same company to see a name, weekly position, percentage and awards. Private sellers still count toward team results and rank. Gaps in the visible ranks are intentional. A private winner keeps the award. Every seller can see their own results. |
+| Personal best | Compare this week's net sales with the best positive week in the previous eight completed weeks. Amounts are private in this view. A seller without a target can still compare past results. |
+| Monthly recognition | The previous completed month awards the highest percentage of today's target, highest positive growth over a positive prior month, most distinct days with a sale, most distinct products sold again after 90–180 days and most mobile-identified returning customers after 45–180 days. Return intervals use company-wide sales history. Only positive results qualify. Ties share recognition. |
+
+The server calculates results on demand. Changes to targets, staff eligibility or corrected transactions can change prior recognition. No award history or compensation decision is stored. The only new saved field is the account preference `ui_prefs.salesRecognition`. The server applies company and staff access checks and removes private names before returning a response. On opting out, other open views reflect the change on their next refresh.
+
+### Pilot checks
+
+Use test accounts to confirm opt-in, opt-out, a tied result, a credit note and a week spanning two months. Verify that another company cannot see the participants, that no peer amounts or customer details appear in the competition response, and that the current seller stays visible below the top five.
 
 Measure the median time to a correct quote, accidental duplicate estimates, customer follow-ups that lead to a sale and seller feedback. Test across busy and quiet divisions. Count completed business outcomes. Counting calls or drafts alone could encourage duplicate contact and unnecessary estimates.
 
@@ -57,7 +71,7 @@ Seven patterns from the [catalog's transition collection](https://shivamgif.gith
 | Carousel depth | Mobile project gallery |
 | Delete collapse | Estimate lines, charges, cart and wishlist |
 
-Text decode would slow down reading stock and prices. An avatar fan would conflict with anonymous ranking. Sales rows keep visible controls instead of swipe-only actions. No scroll-driven decorative sequence belongs in a repeated sales task.
+Text decode would slow down reading stock and prices. The standings use plain names with explicit consent. Sales rows keep visible controls instead of swipe-only actions. No scroll-driven decorative sequence belongs in a repeated sales task.
 
 ## Verification
 
