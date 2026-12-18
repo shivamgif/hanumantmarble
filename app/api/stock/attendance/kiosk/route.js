@@ -3,7 +3,17 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { normalizeCardUid, openEntryMinutes } from '@/lib/attendance.mjs';
-import { IST_NOW, closeStaleEntry, isoDate, kioskRoute, loadSettings, logTimeline, resolveDevice, serializeEntry } from '@/lib/attendance-db';
+import {
+  IST_NOW,
+  USED_APP_RECENTLY,
+  closeStaleEntry,
+  isoDate,
+  kioskRoute,
+  loadSettings,
+  logTimeline,
+  resolveDevice,
+  serializeEntry,
+} from '@/lib/attendance-db';
 
 /**
  * Shared-tablet punching. This is the ONE route in the stock app that runs
@@ -130,8 +140,8 @@ export const POST = kioskRoute(async function POST(request) {
         return NextResponse.json({ error: 'Too many tries. Ask a manager.' }, { status: 429 });
       }
       const rows = await sql(
-        `SELECT id, name, attendance_card_uid
-           FROM stock_app_users
+        `SELECT id, name, attendance_card_uid, ${USED_APP_RECENTLY} AS used_app
+           FROM stock_app_users u
           WHERE attendance_finger_slot = $1 AND status = 'active' AND tracks_attendance`,
         [fingerSlot]
       );
@@ -165,8 +175,8 @@ export const POST = kioskRoute(async function POST(request) {
       }
 
       const rows = await sql(
-        `SELECT id, name, attendance_pin_hash
-           FROM stock_app_users
+        `SELECT id, name, attendance_pin_hash, ${USED_APP_RECENTLY} AS used_app
+           FROM stock_app_users u
           WHERE id = $1 AND status = 'active' AND tracks_attendance`,
         [pinUserId]
       );
@@ -182,6 +192,15 @@ export const POST = kioskRoute(async function POST(request) {
       attemptState().delete(lockKey);
     }
     const userId = Number(user.id);
+
+    // "Use the app to punch": someone who has not opened the app for a week is
+    // turned away here, after proving who they are, so a stranger learns nothing.
+    if (settings.require_recent_app && !user.used_app) {
+      return NextResponse.json(
+        { error: 'Open the app first', name: user.name, needsCard: settings.device_needs_card },
+        { status: 403 }
+      );
+    }
 
     // Toggle: whichever state they are in, do the other. A kiosk user should
     // not have to choose "in" or "out" — the system knows.

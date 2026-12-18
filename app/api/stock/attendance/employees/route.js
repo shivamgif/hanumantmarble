@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { IST_NOW } from '@/lib/attendance-db';
+import { IST_NOW, USED_APP_RECENTLY } from '@/lib/attendance-db';
 import { normalizeCardUid } from '@/lib/attendance.mjs';
 
 /**
@@ -29,7 +29,7 @@ export const GET = stockRoute(async function GET(request) {
               u.tracks_attendance, u.salary, u.default_location_id, loc.name AS default_location_name,
               (u.attendance_pin_hash IS NOT NULL) AS has_pin,
               u.attendance_card_uid, u.attendance_finger_slot,
-              (e.id IS NOT NULL) AS is_clocked_in,
+              (e.id IS NOT NULL) AS is_clocked_in, ${USED_APP_RECENTLY} AS used_app,
               e.clock_in_at
          FROM stock_app_users u
          LEFT JOIN stock_locations loc ON loc.id = u.default_location_id
@@ -55,6 +55,7 @@ export const GET = stockRoute(async function GET(request) {
         hasCard: r.attendance_card_uid !== null,
         cardUid: flags.canManageAttendance ? r.attendance_card_uid : null,
         isClockedIn: Boolean(r.is_clocked_in),
+        usedAppRecently: Boolean(r.used_app),
         defaultLocationId: r.default_location_id === null ? null : Number(r.default_location_id),
         defaultLocationName: r.default_location_name,
         // Never expose a hash, and only expose pay to someone who manages pay.

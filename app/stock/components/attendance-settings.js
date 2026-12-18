@@ -195,11 +195,19 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
             missing: settings.phone_punch ? [] : tracked.filter((emp) => !emp.hasFinger),
             warning: 'No finger enrolled, so they cannot punch at all',
           },
-        ].map(({ key, title, text, missing, warning }) => (
+          {
+            key: 'require_recent_app',
+            title: 'Only if they used the app in the last 7 days',
+            text: 'The attendance device turns away anyone who has not opened the app for a week, so everyone keeps reading what is sent there.',
+            missing: tracked.filter((emp) => !emp.usedAppRecently),
+            warning: settings.require_recent_app ? 'Cannot punch until they open the app' : 'Would be turned away today',
+            off: true,
+          },
+        ].map(({ key, title, text, missing, warning, off }) => (
           <label key={key} className="mt-2 flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-4">
             <input
               type="checkbox"
-              checked={settings[key] !== false}
+              checked={off ? Boolean(settings[key]) : settings[key] !== false}
               onChange={(e) => setSettings((s) => ({ ...s, [key]: e.target.checked }))}
               className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
             />
