@@ -20,7 +20,7 @@ const shortDate = (iso) => (iso ? iso.split('-').reverse().join('-') : '');
 
 function List({ title, rows, empty, children }) {
   return (
-    <section className="glass-panel overflow-hidden rounded-lg">
+    <section className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
       <h2 className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">{title} <span className="font-normal text-muted-foreground">{rows.length}</span></h2>
       {rows.length ? <ul className="divide-y divide-border">{rows.map(children)}</ul> : <p className="px-4 py-6 text-sm text-muted-foreground">{empty}</p>}
     </section>

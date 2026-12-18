@@ -772,7 +772,7 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
-      <section className="glass-panel overflow-hidden rounded-lg" onClickCapture={keepList}>
+      <section className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" onClickCapture={keepList}>
         {(
           <div className="flex items-center gap-2 border-b border-border px-4 py-2">
             <div className="relative min-w-0 flex-1">
