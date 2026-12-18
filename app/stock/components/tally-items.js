@@ -274,7 +274,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
           return (
             <button key={groupKey(g)} type="button" data-group={groupKey(g)}
               onClick={() => openGroup(on ? null : groupKey(g))}
-              className={`rounded-lg border px-4 py-3 text-left transition hover:-translate-y-px hover:shadow-card-hover ${on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border bg-card'}`}>
+              className={`rounded-lg border px-4 py-3 text-left transition-[transform,box-shadow,border-color] duration-150 hover:shadow-card-hover active:scale-[0.99] active:duration-80 ${on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border bg-card'}`}>
               <span className="flex items-start justify-between gap-2">
                 <span className="min-w-0 truncate text-sm font-medium" title={g.group}>{spaces(g.group) || 'No group'}</span>
                 <Chip dot={false}>{g.unit}</Chip>
@@ -291,7 +291,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
         })}
       </div> : null}
       {open ? (
-        <div className={`${CLASSES.card} space-y-4`}>
+        <div key={open} className={`${CLASSES.card} animate-rise space-y-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button type="button" className={PILL_BUTTON_CLASS} data-all-groups onClick={() => setOpen(null)}><ChevronLeft /> All groups</button>
             <h4 className="order-last flex w-full items-center gap-2 text-sm font-semibold sm:order-none sm:w-auto sm:flex-1">{spaces(group?.group) || 'No group'} <Chip dot={false}>{group?.unit}</Chip></h4>
