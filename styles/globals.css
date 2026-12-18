@@ -62,6 +62,15 @@
   animation-delay: 80ms;
 }
 
+/* One small pop when a count or a saved state changes (cart badge, wishlist heart). */
+@keyframes count-pop {
+  40% { transform: scale(1.18); }
+}
+
+.count-pop {
+  animation: count-pop 250ms var(--ease-out);
+}
+
 /* Theme reveal (motion.jsx switchTheme): the new theme is clipped in by JS, so
    the default cross-fade is off. */
 ::view-transition-old(root),
@@ -138,6 +147,10 @@ details[open]::details-content {
   .draw-check > * {
     animation: none;
     stroke-dashoffset: 0;
+  }
+
+  .count-pop {
+    animation: none;
   }
 
   details::details-content,

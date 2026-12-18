@@ -121,7 +121,15 @@ export default function ProductPage() {
                   </div>
                   {/* Wishlist Button */}
                   <button
-                    onClick={() => wishlist.toggle(product.id)}
+                    onClick={(event) => {
+                      // A small pop on saving, from the press itself, so a reload never plays it.
+                      const heart = event.currentTarget.firstElementChild;
+                      if (!isWishlisted && heart) {
+                        heart.classList.add('count-pop');
+                        heart.addEventListener('animationend', () => heart.classList.remove('count-pop'), { once: true });
+                      }
+                      wishlist.toggle(product.id);
+                    }}
                     aria-pressed={isWishlisted}
                     aria-label={language === 'hi' ? 'विशलिस्ट' : 'Save to wishlist'}
                     className={cn(

@@ -1,7 +1,8 @@
 "use client";
 
 import { useAuthUser, withPageAuthRequiredCompat } from '@/lib/auth-client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { collapseOut, useFlip } from '@/components/ui/motion';
 import { useWishlist } from '@/lib/wishlist';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -33,14 +34,11 @@ function WishlistPage() {
       image: p.mainImage,
       category: language === 'hi' ? p.categoryHi : p.category
     }));
-  const [removingId, setRemovingId] = useState(null);
-
-  const removeFromWishlist = (id) => {
-    setRemovingId(id);
-    setTimeout(() => {
-      remove(id);
-      setRemovingId(null);
-    }, 300);
+  // The card fades and closes, then the rest of the grid slides into place.
+  const gridRef = useRef(null);
+  useFlip(gridRef, ids.join('|'));
+  const removeFromWishlist = (id, event) => {
+    collapseOut(event.currentTarget.closest('[data-flip]')).then(() => remove(id));
   };
 
   const handleAddToCart = (item) => {
@@ -127,14 +125,12 @@ function WishlistPage() {
           </Card>
         ) : (
           /* Wishlist Items Grid */
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div ref={gridRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {wishlistItems.map((item, index) => (
               <Card 
                 key={item.id} 
-                className={cn(
-                  "group bg-card border border-border shadow-card hover:shadow-card-hover transition-shadow duration-200 overflow-hidden",
-                  removingId === item.id ? "scale-[0.98] opacity-0" : "hover:-translate-y-1"
-                )}
+                data-flip={item.id}
+                className="group bg-card border border-border shadow-card hover:shadow-card-hover transition-shadow duration-200 overflow-hidden"
                 style={{ animationDelay: `${index * 100}ms` }}
               >
                 <CardContent className="p-0 relative">
@@ -207,7 +203,7 @@ function WishlistPage() {
                         variant="outline"
                         size="icon"
                         className="rounded-full hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors"
-                        onClick={() => removeFromWishlist(item.id)}
+                        onClick={(event) => removeFromWishlist(item.id, event)}
                         title="Remove from wishlist"
                       >
                         <Trash2 className="h-4 w-4" />
