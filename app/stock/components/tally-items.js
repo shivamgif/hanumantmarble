@@ -75,7 +75,12 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
     }
   }, [open]);
 
-  const loadGroup = useCallback((key) => {
+  const group = groups.find((g) => groupKey(g) === open);
+  // A group may be linked or remapped while this panel is hidden. Refresh the
+  // proposals, retaining the person's choices for rows they actually edited.
+  const mapping = JSON.stringify([group?.link?.brandId, group?.link?.typeId, group?.link?.divisionId]);
+  const defaults = useRef(null);
+  const loadGroup = useCallback((key, preserve = false) => {
     pending.current?.abort();
     const request = new AbortController();
     pending.current = request;
@@ -85,23 +90,29 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Could not load the items');
         if (request.signal.aborted) return;
-        setView(json);
-        setChoice(Object.fromEntries(json.rows.map((r) => [r.name, startChoice(r)])));
-        setTyped({});
-        setShown(PAGE);
+        const previous = preserve && defaults.current?.key === key ? defaults.current.rows : null;
+        const initial = Object.fromEntries(json.rows.map((r) => [r.name, startChoice(r)]));
+        defaults.current = { key, rows: initial };
+        setChoice((edits) => previous ? Object.fromEntries(json.rows.map(({ name, link }) => [
+          name, !link && edits[name] && edits[name] !== previous[name] ? edits[name] : initial[name],
+        ])) : initial);
+        if (!previous) {
+          setTyped({});
+          setShown(PAGE);
+        }
+        setView({ ...json, mapping });
         const counts = Object.fromEntries(STATES.map(([s]) => [s, json.rows.filter((r) => r.state === s).length]));
         setFilter((f) => (counts[f] ? f : STATES.find(([s]) => counts[s])?.[0] ?? 'linked'));
       })
       .catch((err) => { if (!request.signal.aborted) setError(err.message); });
-  }, []);
+  }, [mapping]);
   useEffect(() => {
-    if (open) loadGroup(open);
+    if (open) loadGroup(open, true);
     return () => pending.current?.abort();
   }, [open, loadGroup]);
 
   const products = useMemo(() => new Map((view?.products || []).map((p) => [p.id, p])), [view]);
   const byLabel = useMemo(() => new Map((view?.products || []).map((p) => [productLabel(p), p.id])), [view]);
-  const group = groups.find((g) => groupKey(g) === open);
   const tile = group ? unitKind(group.unit).category === 'tile' : false;
 
   const set = (name, patch) => setChoice((c) => ({ ...c, [name]: { ...c[name], ...patch } }));
@@ -224,6 +235,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
   const openGroup = (key) => {
     if (!open) origin.current = { key, y: window.scrollY };
     setError('');
+    defaults.current = null;
     setView(null);
     setFind('');
     setOpen(key);
@@ -244,7 +256,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
       </p>
       {wordsLeft ? (
         <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-          {plural(wordsLeft, 'spelling word is', 'spelling words are')} still to look at (above). Products made before then keep Tally&apos;s spelling.
+          {plural(wordsLeft, 'spelling word is', 'spelling words are')} left in Spelling. Products made before then keep Tally&apos;s spelling.
         </p>
       ) : null}
       {!open && groups.length > 6 ? (
@@ -288,12 +300,12 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
           {error ? (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-700 dark:text-rose-400">
               {error}
-              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => loadGroup(open)}>Retry</button>
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => loadGroup(open, true)}>Retry</button>
             </div>
-          ) : !view ? <p role="status" className={SUBTLE}>Loading…</p> : <>
+          ) : !view || view.mapping !== mapping ? <p role="status" className={SUBTLE}>Loading…</p> : <>
           {!view.groupLinked ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
-              First confirm this stock group (above): new products take its brand, type and division. Linking to existing products works already.
+              First confirm this stock group: new products take its brand, type and division. Linking to existing products works already.
               <button type="button" className={PILL_BUTTON_CLASS} onClick={() => onGoGroup?.(open)}>
                 Go to the group
               </button>

@@ -47,14 +47,21 @@ export function TallyProducts({ ask, send, run }) {
   const [pasted, setPasted] = useState('');
 
   // After a save only that part's own unsaved marks are cleared; the others keep theirs.
-  const load = useCallback((done) => {
+  const load = useCallback((done, savedGroups = []) => {
+    setError('');
     fetch(API, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Could not load Tally products');
         setData(json);
         if (!done || done === 'words') { setWords({}); setEdits({}); setPasted(''); setWsel(new Set()); }
-        if (!done || done === 'groups') { setChoice({}); setNewNames({}); setGsel(new Set()); }
+        if (done === 'groups') {
+          const committed = new Set(savedGroups);
+          const clearSaved = (values) => Object.fromEntries(Object.entries(values).filter(([k]) => !committed.has(k.slice(0, k.lastIndexOf('|')))));
+          setChoice(clearSaved);
+          setNewNames(clearSaved);
+          setGsel((old) => toggled(old, committed, false));
+        }
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -134,7 +141,7 @@ export function TallyProducts({ ask, send, run }) {
     const rows = tickedGroups;
     ask(`Confirm ${plural(rows.length, 'stock group', 'stock groups')}?`,
       `${rows.slice(0, 10).map((g) => `${label(g)} → ${FIELDS.map(([f, list]) => nameOf(g, f, list)).join(' · ')}`).join('; ')}${rows.length > 10 ? `; and ${rows.length - 10} more` : ''}.`,
-      () => run({ title: `Confirming ${plural(rows.length, 'stock group', 'stock groups')}`, finish: (n) => `${plural(n, 'group', 'groups')} linked.`, after: () => load('groups'),
+      () => run({ title: `Confirming ${plural(rows.length, 'stock group', 'stock groups')}`, finish: (n) => `${plural(n, 'group', 'groups')} linked.`, after: (sent) => load('groups', rows.slice(0, sent).map(gKey)),
         steps: [{ label: 'Confirming', rows, size: 50, url: API, body: (b) => ({
           action: 'link_groups',
           groups: b.map((g) => ({ group: g.group, unit: g.unit, ...Object.fromEntries(FIELDS.map(([f]) => [f, asChoice(valueOf(g, f), newNameOf(g, f))])) })),
@@ -169,6 +176,7 @@ export function TallyProducts({ ask, send, run }) {
         Before Tally&apos;s items become app products: fix the spelling in their names, and say what each Tally stock group is.
         Tally itself is never changed.
       </p>
+      {error ? <p role="alert" className="text-sm text-rose-700">{error} <button type="button" className={PILL_BUTTON_CLASS} onClick={() => load('retry')}>Retry</button></p> : null}
       <div className="mt-4"><TabTrack role="tablist" aria-label="Tally product jobs">
         {parts.map(([key, title, n]) => (
           <button key={key} type="button" role="tab" aria-selected={current === key} onClick={() => setPart(key)} className={tabButtonClass(current === key)}>

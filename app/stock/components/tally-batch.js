@@ -108,7 +108,7 @@ export function useBatchRun() {
       }
     }
     setJob((j) => ({ ...j, sent, running: false, error, stopped: stop.current && !error, message: sent ? finish(sent) : '' }));
-    after?.(); // the list behind the pop-up shows the result straight away
+    after?.(sent); // the list behind the pop-up shows the result straight away
   }, []);
 
   const close = useCallback(() => setJob(null), []);
