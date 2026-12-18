@@ -450,7 +450,13 @@ export function InvoiceFormContent({
             ) : null}
           </section>
         </fieldset>
-        <div className={`${FORM_FOOTER_CLASS} flex-col gap-2 sm:flex-row`}>
+        {/* Stays at the bottom of the form with the running total, so neither needs a scroll to the end. */}
+        <div className={`${FORM_FOOTER_CLASS} sticky -bottom-6 z-10 -mb-6 flex-col gap-2 bg-white pb-6 dark:bg-slate-950 sm:flex-row sm:items-center`}>
+          {totals ? (
+            <p className="mr-auto text-sm tabular-nums text-slate-500 dark:text-slate-400">
+              {t('grandTotal')} <b className="text-base font-semibold text-foreground">{formatRupees(totals.grandTotal)}</b>
+            </p>
+          ) : null}
           {onSubmitAndApprove ? (
             <button
               type="button"
