@@ -13,7 +13,7 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' };
   }
 
-  const shown = self.registration.showNotification(data.title || 'Nirnay', {
+  const shown = self.registration.showNotification(data.title || 'Nirnai', {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
