@@ -99,6 +99,8 @@ module.exports = {
       // tailwindcss-animate's animation duration, and Tailwind drops it.
       transitionDuration: {
         DEFAULT: "150ms",
+        80: "80ms",
+        180: "180ms",
         250: "250ms",
         400: "400ms",
       },
