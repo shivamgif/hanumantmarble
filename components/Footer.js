@@ -133,14 +133,7 @@ const Footer = () => {
           <p className="text-sm text-muted-foreground">
             &copy; {currentYear} Hanumant Marble. All rights reserved.
           </p>
-          <div className="flex items-center gap-6">
-            <Link href="/privacy" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Privacy Policy
-            </Link>
-            <Link href="/terms" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Terms of Service
-            </Link>
-          </div>
+          {/* ponytail: Privacy/Terms links removed until the owner supplies the wording; they were 404s. */}
         </div>
       </div>
     </footer>

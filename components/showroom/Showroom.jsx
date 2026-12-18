@@ -263,7 +263,10 @@ export default function Showroom() {
           {index === 0
             ? <h1>{hi ? 'लखनऊ में टाइल्स, मार्बल और सैनिटरीवेयर' : 'Tiles, marble and sanitaryware in Lucknow'}</h1>
             : <h2>{room[lang]}</h2>}
-          <a href="#finishes">{hi ? 'टाइल्स देखें' : 'Browse tiles'} <ArrowUpRight size={15}/></a>
+          <span className={styles.links}>
+            <a href="#finishes">{hi ? 'टाइल्स देखें' : 'Browse tiles'} <ArrowUpRight size={15}/></a>
+            <Link href="/quote">{hi ? 'कोटेशन लें' : 'Get a quote'} <ArrowUpRight size={15}/></Link>
+          </span>
           <div className={styles.finishes}>
             <label>{hi ? 'कमरा' : 'Room'}
               <select value={room.id} onChange={e => scrollToRoom(rooms.find(r => r.id === e.target.value))}>

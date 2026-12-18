@@ -14,6 +14,7 @@ function OrdersPage() {
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [expandedOrder, setExpandedOrder] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     const fetchOrders = async () => {
@@ -26,21 +27,22 @@ function OrdersPage() {
             // Format orders for display
             const formattedOrders = data.orders.map(order => ({
               id: order.id,
-              date: new Date(order.createdAt).toLocaleDateString('en-US', { 
+              date: new Date(order.createdAt).toLocaleDateString('en-IN', {
                 year: 'numeric', 
                 month: 'long', 
                 day: 'numeric' 
               }),
-              total: `$${order.total.toFixed(2)}`,
+              total: new Intl.NumberFormat('en-IN', { style: 'currency', currency: order.currency || 'INR' }).format(Number(order.total) || 0),
               status: order.status.charAt(0).toUpperCase() + order.status.slice(1),
               items: order.items,
             }));
             setOrders(formattedOrders);
           } else {
-            console.error('Failed to fetch orders');
+            setLoadFailed(true);
           }
         } catch (error) {
           console.error('Error fetching orders:', error);
+          setLoadFailed(true);
         } finally {
           setLoadingOrders(false);
         }
@@ -120,7 +122,15 @@ function OrdersPage() {
           </p>
         </div>
 
-        {orders.length === 0 ? (
+        {loadFailed ? (
+          <Card className="max-w-md mx-auto bg-card border border-border shadow-card">
+            <CardContent className="p-8 text-center">
+              <h3 className="text-xl font-semibold mb-2">Could not load your orders</h3>
+              <p className="text-muted-foreground mb-6">Check your connection and try again.</p>
+              <Button className="px-6" onClick={() => window.location.reload()}>Try again</Button>
+            </CardContent>
+          </Card>
+        ) : orders.length === 0 ? (
           /* Empty State */
           <Card className="max-w-md mx-auto bg-card border border-border shadow-card overflow-hidden">
             <CardContent className="p-12 text-center relative">

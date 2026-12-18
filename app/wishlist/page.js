@@ -2,6 +2,7 @@
 
 import { useAuthUser, withPageAuthRequiredCompat } from '@/lib/auth-client';
 import { useState } from 'react';
+import { useWishlist } from '@/lib/wishlist';
 import Link from 'next/link';
 import Image from 'next/image';
 import { SavedDesigns } from "@/components/showroom/Showroom";
@@ -20,23 +21,24 @@ function WishlistPage() {
   const { addItem } = useCart();
   const allProducts = getAllProducts();
   
-  // Initialize with some products from the actual catalog
-  const [wishlistItems, setWishlistItems] = useState(
-    allProducts.slice(0, 3).map(p => ({
+  const { ids, remove } = useWishlist();
+  const wishlistItems = ids
+    .map(id => allProducts.find(p => p.id === id))
+    .filter(Boolean)
+    .map(p => ({
       id: p.id,
       slug: p.slug,
       name: language === 'hi' ? p.nameHi : p.name,
       price: p.price,
       image: p.mainImage,
       category: language === 'hi' ? p.categoryHi : p.category
-    }))
-  );
+    }));
   const [removingId, setRemovingId] = useState(null);
 
   const removeFromWishlist = (id) => {
     setRemovingId(id);
     setTimeout(() => {
-      setWishlistItems(wishlistItems.filter(item => item.id !== id));
+      remove(id);
       setRemovingId(null);
     }, 300);
   };
@@ -190,7 +192,7 @@ function WishlistPage() {
                     <Link href={`/products/${item.slug}`}>
                       <h3 className="font-semibold text-lg mb-1 group-hover:text-primary transition-colors line-clamp-1">{item.name}</h3>
                     </Link>
-                    <p className="text-2xl font-semibold tabular-nums text-primary mb-4">₹{item.price.toLocaleString()}</p>
+                    <p className="text-2xl font-semibold tabular-nums text-primary mb-4">₹{Number(item.price || 0).toLocaleString('en-IN')}</p>
                     
                     <div className="flex gap-2">
                       <Button 
