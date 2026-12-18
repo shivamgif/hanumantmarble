@@ -6,6 +6,7 @@ import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { batchesOf } from '@/lib/batches.mjs';
 import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { Checkmark } from '@/components/ui/motion';
 
 /**
  * Shared pieces of the Settings → Tally lists: the grid list (header + rows, as
@@ -136,7 +137,8 @@ export function BatchDialog({ job, onClose, onStop }) {
           className="fixed inset-x-0 top-[18vh] z-[9999] mx-auto w-[min(30rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in">
           <Dialog.Title className="flex items-center gap-2 text-base font-bold tracking-tight">
             {job.running ? <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              : job.error ? <XCircle className="h-4 w-4 text-rose-700 dark:text-rose-400" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />}
+              : job.error ? <XCircle className="h-4 w-4 text-rose-700 dark:text-rose-400" />
+              : done ? <Checkmark className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />}
             {job.title}
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-muted-foreground">
@@ -145,8 +147,9 @@ export function BatchDialog({ job, onClose, onStop }) {
 
           <div role="progressbar" aria-label={job.title} aria-valuemin={0} aria-valuemax={job.total} aria-valuenow={job.sent}
             aria-valuetext={`${n(job.sent)} of ${n(job.total)}`} className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted">
-            <div className={`h-full rounded-full transition-[width] duration-500 ${job.error ? 'bg-rose-500' : job.running ? 'bg-primary' : 'bg-emerald-500'}`}
-              style={{ width: `${Math.max(pct, job.running ? 2 : 0)}%` }} />
+            {/* scaleX, not width: the bar moves on the compositor, not through layout. */}
+            <div className={`h-full w-full origin-left transition-transform duration-250 ease-out motion-reduce:transition-none ${job.error ? 'bg-rose-500' : job.running ? 'bg-primary' : 'bg-emerald-500'}`}
+              style={{ transform: `scaleX(${Math.max(pct, job.running ? 2 : 0) / 100})` }} />
           </div>
           <p className="mt-2 flex justify-between text-xs tabular-nums text-slate-500 dark:text-slate-400">
             <span>{n(job.sent)} of {n(job.total)}</span><span>{pct}%</span>

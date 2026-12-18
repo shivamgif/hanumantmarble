@@ -9,6 +9,7 @@ import { useAttendanceText } from '@/lib/attendance-i18n';
 import { clockTime } from './attendance-timesheet';
 import { haptic } from '@/lib/haptics';
 import { CLASSES, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { Checkmark } from '@/components/ui/motion';
 
 // Why a fix could not be read. These drive what the employee is TOLD to do,
 // and the three cases need different advice: a denied permission needs browser
@@ -491,7 +492,9 @@ export function AttendanceClock({ onPunched }) {
       />
 
       <p role="alert" className="mt-4 text-xs font-bold text-rose-500 empty:hidden">{error}</p>
-      <p role="status" aria-live="polite" className="mt-4 text-xs font-bold text-emerald-600 empty:hidden">{flash}</p>
+      <p role="status" aria-live="polite" className="mt-4 flex items-center gap-2 text-xs font-bold text-emerald-600 empty:hidden">
+        {flash ? <><Checkmark key={flash} className="h-4 w-4 shrink-0" />{flash}</> : null}
+      </p>
     </div>
   );
 }
