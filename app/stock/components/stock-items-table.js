@@ -197,8 +197,10 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
                 </button>
                 {onQuote && !mode ? (
                   <button type="button" onClick={() => onQuote(item)} aria-label={`${t('addToEstimate')}: ${item.name}`} title={t('addToEstimate')}
-                    className="flex w-12 shrink-0 items-center justify-center text-brand-primary active:bg-muted/60">
-                    <Plus className="h-5 w-5" />
+                    className="group/add flex w-12 shrink-0 items-center justify-center text-brand-primary focus-ring">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-primary/10 transition-transform duration-150 group-active/add:scale-90 group-active/add:duration-80 motion-reduce:transition-none">
+                      <Plus className="h-4 w-4" strokeWidth={2.5} />
+                    </span>
                   </button>
                 ) : null}
               </li>
@@ -318,7 +320,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
                       <td className="px-2 py-2 text-right">
                         <button type="button" onClick={(event) => { event.stopPropagation(); onQuote(item); }} onKeyDown={(event) => event.stopPropagation()}
                           aria-label={`${t('addToEstimate')}: ${item.name}`} title={t('addToEstimate')}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-brand-primary hover:bg-muted focus-ring">
+                          className="hit-area relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-brand-primary transition-[background-color,transform] duration-150 hover:bg-muted active:scale-95 active:duration-80 focus-ring">
                           <Plus className="h-4 w-4" />
                         </button>
                       </td>

@@ -1103,7 +1103,7 @@ export default function InvoicesPage() {
       </section>
 
       <Sheet open={sheetOpen} onOpenChange={(next) => { if (!next) closeEditor(); }}>
-        <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] md:max-w-[1100px]">
+        <SheetContent side="right" className="w-full max-w-none overflow-y-auto scroll-pb-36 bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] md:max-w-[1100px]">
           <SheetHeader className="border-b border-border pb-4">
             <SheetTitle className="text-base">
               {editing ? `${t('reviewEstimate')} · ${editing.proforma_number || `#${editing.id}`}` : t('newEstimate')}
