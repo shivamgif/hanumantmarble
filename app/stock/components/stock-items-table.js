@@ -117,7 +117,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
           <CountSheets t={t} onToast={onToast} allItems={allItems} onBack={() => setMode(null)} />
         </div>
       ) : (
-      <div id="current-stock" className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
+      <div id="current-stock" className="glass-panel overflow-clip rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
 
         {mode && mode !== 'sheets' ? (
           <ItemEditBar
@@ -129,7 +129,8 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
           />
         ) : null}
         {kpis && !mode && <div className="border-b border-border px-4 py-4 max-md:hidden">{kpis}</div>}
-        <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-2">
+        {/* Stays just under the app bar while the list scrolls. */}
+        <div className="sticky top-[var(--stock-header,0px)] z-10 border-b border-border bg-card px-4 py-2 transition-[top] duration-200 motion-reduce:transition-none">
           <div className="flex gap-2">
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />

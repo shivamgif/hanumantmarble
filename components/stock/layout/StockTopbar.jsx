@@ -8,11 +8,12 @@ import {
   Bell, Languages, MoonStar, SunMedium, LogOut, Search,
   PackageCheck, Truck, Boxes, FileText, Users, BarChart2,
   Home, PlusCircle, ArrowRight, X, Receipt, Clock, CalendarOff,
-  CheckCheck, Loader2, Plus, MoreHorizontal,
+  Check, CheckCheck, Loader2, Plus, MoreHorizontal,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { NavBadge } from '@/components/stock/layout/StockSidebar';
+import { TENANT_COOKIE } from '@/lib/tenant-cookie';
 
 // ─── Command catalogue ────────────────────────────────────────────────────────
 // `show` hides a command the viewer's role cannot use; it mirrors the nav
@@ -474,6 +475,7 @@ export default function StockTopbar({
   navigationItems,
   isActiveRoute,
   tenant,
+  tenants = [],
 }) {
   const mod = primaryModifierLabel.replace('+', '').trim();
   const hi = language === 'hi';
@@ -482,13 +484,30 @@ export default function StockTopbar({
   const mobileSearchRef = useRef(null);
   // How tall this bar is now (its phone search row opens and closes), for what sticks just under it.
   const headerRef = useRef(null);
+  // Phones: scrolling down tucks the company row (56px) away, scrolling up brings it back.
+  // A transform, not a height change, so the page under it never jumps.
+  const [tucked, setTucked] = useState(false);
+  const hidden = tucked && !searchOpen && !moreOpen;
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 8) return;
+      setTucked(y > last && y > 120);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   useEffect(() => {
     const el = headerRef.current;
     const root = document.documentElement.style;
-    const observer = new ResizeObserver(() => root.setProperty('--stock-header', `${el.offsetHeight}px`));
+    const measure = () => root.setProperty('--stock-header', `${el.offsetHeight - (hidden && window.innerWidth < 1024 ? 56 : 0)}px`);
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
+    measure();
     return () => { observer.disconnect(); root.removeProperty('--stock-header'); };
-  }, []);
+  }, [hidden]);
   const pathname = usePathname();
   useEffect(() => { setMoreOpen(false); setSearchOpen(false); }, [pathname]);
   const tabs = navigationItems.slice(0, MOBILE_TABS);
@@ -504,7 +523,7 @@ export default function StockTopbar({
     .map((c) => ({ label: hi ? QUICK_ACTIONS_HI[c.id] : c.label.replace(/^New /, ''), href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
 
   return (
-    <header ref={headerRef} className="glass-bar sticky top-0 z-20">
+    <header ref={headerRef} className={`glass-bar sticky top-0 z-20 transition-transform duration-200 motion-reduce:transition-none ${hidden ? 'max-lg:-translate-y-14' : ''}`}>
       <div className="mx-auto w-full max-w-[1600px]">
         {/* Desktop bar */}
         <div className="hidden h-14 items-center gap-4 px-6 lg:flex">
@@ -631,6 +650,25 @@ export default function StockTopbar({
                       </Link>
                     );
                   })}
+                </div>
+              ) : null}
+              {/* Someone on several companies' staff: the sidebar's switch, here for phones. */}
+              {tenants.length > 1 ? (
+                <div className="mt-4 divide-y divide-border rounded-lg border border-border">
+                  <p className="px-4 py-2 text-xs font-medium text-muted-foreground">{hi ? 'कंपनी बदलें' : 'Switch company'}</p>
+                  {tenants.map((option) => (
+                    <button key={option.id} type="button" aria-current={option.id === tenant?.id ? 'true' : undefined}
+                      onClick={() => {
+                        if (option.id === tenant?.id) return;
+                        document.cookie = `${TENANT_COOKIE}=${option.id}; Path=/; Max-Age=31536000; SameSite=Lax`;
+                        window.location.assign('/stock');
+                      }}
+                      className="flex min-h-[48px] w-full items-center gap-2 px-4 text-left text-sm font-medium text-slate-700 active:bg-muted dark:text-slate-200 focus-ring">
+                      <CompanyMark name={option.name} size={20} />
+                      <span className="flex-1 truncate">{option.name}</span>
+                      {option.id === tenant?.id ? <Check className="h-4 w-4 text-brand-primary" aria-hidden="true" /> : null}
+                    </button>
+                  ))}
                 </div>
               ) : null}
               <div className="mt-4 divide-y divide-border rounded-lg border border-border">

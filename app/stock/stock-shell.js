@@ -259,6 +259,7 @@ export default function StockShell({ children }) {
           navigationItems={visibleNav}
           isActiveRoute={isActiveRoute}
           tenant={accessTenant}
+          tenants={accessTenants}
         />
         </div>
         <OfflineBar language={language} />
