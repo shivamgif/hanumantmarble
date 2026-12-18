@@ -37,7 +37,7 @@ function stockQty(item, t) {
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, location = '', setLocation, onQuote = null, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
+export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, insightsLabel, restoreInsights, location = '', setLocation, onQuote = null, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
   // The godown being counted: this person's own unless they pick another. Kept by the
   // page beside the typed quantities, so a visit to another tab can't part them.
   const { from: picked = '', to: toPicked = '' } = entry;
@@ -136,6 +136,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
                 type="search"
+                aria-label={tc.searchItems}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder={tc.searchItems}
@@ -157,9 +158,9 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
         </div>
         {/* Phones: goal, sell-first and the totals wait behind one line, so stock rows come first. */}
         {!mode && (insights || kpis) ? (
-          <details className="group/insights border-b border-border md:hidden">
+          <details id="stock-insights" open={restoreInsights} className="group/insights border-b border-border md:hidden">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
-              {t('insights')}
+              <span className="tabular-nums">{insightsLabel || t('insights')}</span>
               <ChevronDown className="h-4 w-4 transition-transform group-open/insights:rotate-180" aria-hidden="true" />
             </summary>
             <div className="space-y-4 px-4 pb-4">{insights}{kpis}</div>
@@ -191,7 +192,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
                     {Number(item.current_broken_qty || 0) > 0 && item.unit_of_measure !== 'bag' && item.unit_of_measure !== 'sqft' ? (
                       <p className="text-xs tabular-nums text-amber-700 dark:text-amber-400">{item.current_broken_qty} {t('broken').toLowerCase()}</p>
                     ) : null}
-                    {item.promised_qty > 0 ? <p className="text-xs tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t('promised')}</p> : null}
+                    {item.promised_qty > 0 ? <p className="text-xs tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t(location ? 'promisedAll' : 'promised')}</p> : null}
                     {sr.total ? <p className="text-xs tabular-nums text-slate-500">{fmtQty(sr.total)} {tc.atShowroom ?? 'at showroom'}</p> : null}
                   </div>
                 </button>
@@ -282,7 +283,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
                         {q.value} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">{q.unit}</span>
                       </div>
                       {q.extra ? <div className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{q.extra}</div> : null}
-                      {item.promised_qty > 0 ? <div className="text-[11px] tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t('promised')}</div> : null}
+                      {item.promised_qty > 0 ? <div className="text-[11px] tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t(location ? 'promisedAll' : 'promised')}</div> : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       {!isTile ? (

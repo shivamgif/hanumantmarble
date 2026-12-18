@@ -91,6 +91,22 @@ export function streakTier(current) {
   return STREAK_TIERS.find((tier) => Number(current || 0) >= tier.min) ?? STREAK_TIERS[STREAK_TIERS.length - 1];
 }
 
+// Display only completed percentages. In particular a sale still short of
+// the target must never produce "100%" next to a remaining balance.
+export function goalPercent(value, target) {
+  return target > 0 ? Math.floor((Math.round(value * 100) * 100) / Math.round(target * 100)) : 0;
+}
+
+// Quarter-goal steps keep a distant monthly target within reach. Use paise
+// for boundaries so the amount shown always gets the seller to the step.
+export function nextGoalStep(value, target) {
+  const goal = Math.round(target * 100);
+  const sold = Math.round(value * 100);
+  if (!(goal > 0) || sold >= goal) return null;
+  const percent = [25, 50, 75, 100].find((p) => sold < Math.ceil(goal * p / 100));
+  return { percent, amount: (Math.ceil(goal * percent / 100) - sold) / 100 };
+}
+
 // Goal standing: same idea for the monthly target, judged against the
 // pace-adjusted expectation rather than the flat goal.
 export function goalTier(pct, expectedPct) {

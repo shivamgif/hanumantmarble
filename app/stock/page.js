@@ -18,7 +18,8 @@ import { useFormDraft } from '@/hooks/useFormDraft';
 import { attachPhotos } from '@/lib/stock-document-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
-import { goalTier } from './analytics/lib/streak.mjs';
+import { istToday } from '@/lib/attendance.mjs';
+import { goalTier, goalPercent, nextGoalStep } from './analytics/lib/streak.mjs';
 import { leftToSend } from '@/lib/delivery.mjs';
 import { useStockFormStore } from '@/lib/stores/stock-form-store';
 import {
@@ -572,12 +573,13 @@ export default function StockDashboard() {
     }
   }, [language, t]);
 
-  const openStockItemPreview = useCallback((item) => {
+  const openStockItemPreview = useCallback((item, locationName = null) => {
     setPreviewItemsPage(1);
     setPreviewState({
       open: true,
       loading: false,
       kind: 'stock',
+      locationName,
       title: `${item.sku} • ${item.name}`,
       description: t('currentStockDesc'),
       record: item,
@@ -585,7 +587,7 @@ export default function StockDashboard() {
       documents: [],
       error: null,
     });
-  }, []);
+  }, [t]);
 
   const autoPopulateArrivalItem = useCallback((index, matchedItem) => {
     const item = arrivalForm.getValues(`items.${index}`);
@@ -1233,6 +1235,7 @@ export default function StockDashboard() {
   // ＋ on a row: a new estimate with that product on its first line; Back returns here.
   const quoteItem = useMemo(() => (canSell(accessUser) ? (item) => {
     saveList(inventoryKey, {
+      insightsOpen: document.querySelector('#stock-insights')?.open,
       search: stockSearch, location: stockLocation, page: stockPage, sort: stockSort,
       tableScroll: document.querySelector('#current-stock table')?.parentElement?.scrollTop || 0,
     });
@@ -1298,6 +1301,15 @@ export default function StockDashboard() {
     const deepLinkKey = `${entityType}:${entityId}`;
     if (processedDeepLink === deepLinkKey) return;
 
+    if (entityType === 'stock_item') {
+      if (!dashboardReady) return;
+      const item = data.activeItems?.find((row) => Number(row.id) === entityId);
+      if (item) openStockItemPreview(item);
+      else setToast({ type: 'warning', message: t('stockUnavailable') });
+      setProcessedDeepLink(deepLinkKey);
+      return;
+    }
+
     if (entityType === 'inbound_shipment') {
       const target = arrivals.find((item) => Number(item.id) === entityId);
       setActiveTableView('purchases');
@@ -1314,7 +1326,7 @@ export default function StockDashboard() {
       openShipmentPreview('dispatch', target || { id: entityId, shipment_number: `OUT-${entityId}` });
       setProcessedDeepLink(deepLinkKey);
     }
-  }, [data, processedDeepLink, searchParams]);
+  }, [data, dashboardReady, processedDeepLink, searchParams, openStockItemPreview, t]);
 
   useEffect(() => {
     // ?order=new, from "Reorder now" in Analytics.
@@ -1501,60 +1513,38 @@ export default function StockDashboard() {
   if (error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
   if (!data) return <PageSkeleton />;
 
-  const goalCard = canSell(accessUser) && accessUser?.monthly_sales_goal != null ? (() => {
-    const goal = Number(accessUser.monthly_sales_goal);
-    const value = Number(data?.currentMonthDispatchValue ?? 0);
-    const pct = goal > 0 ? Math.round((value / goal) * 100) : 0;
-    const achieved = value >= goal && goal > 0;
-    const now = new Date();
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    // Same standing rule as the My Performance page, so the two never disagree.
-    const standing = goalTier(pct, (now.getDate() / daysInMonth) * 100);
-    const barColor = standing.bar;
-    const fmt = (v) => `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-    const label = `${fmt(value)} / ${fmt(goal)} — ${pct}%`;
-    // The sold figure rolls to a new value when a refresh brings one; both copies roll alike, so they stay aligned.
-    const figure = <><Odometer value={value} format={fmt} />&nbsp;/ {fmt(goal)} — {pct}%</>;
-    const fill = Math.min(pct, 100);
+  const goal = canSell(accessUser) ? Number(accessUser?.monthly_sales_goal) : 0;
+  const value = Number(data.currentMonthDispatchValue ?? 0);
+  const pct = goalPercent(value, goal);
+  const monthlyGoal = getTranslation('stock.analytics.me.monthlyGoal', language);
+  const fmt = (v) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const step = nextGoalStep(value, goal);
+  const goalCard = goal > 0 ? (() => {
+    const [year, month, day] = istToday().split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const standing = goalTier((value / goal) * 100, (day / daysInMonth) * 100);
+    const fill = Math.max(0, Math.min(value / goal, 1));
     return (
       <Link
         href="/stock/analytics"
-        className="glass-panel flex items-center gap-2 rounded-lg px-4 py-2 transition-shadow hover:shadow-card-hover"
+        className="glass-panel flex items-center gap-2 rounded-lg px-3 py-2 transition-shadow hover:shadow-card-hover focus-ring"
       >
-        <p className="w-16 shrink-0 text-xs font-medium leading-tight text-muted-foreground">{getTranslation('stock.analytics.me.monthlyGoal', language)}</p>
-        {/* The figure sits inside the bar, printed twice: dark over the empty
-            track, light over the fill. The light copy is as wide as the whole
-            track (100/fill of the fill's width), so the two line up exactly
-            and the text stays readable wherever the fill edge falls. */}
-        <div
-          role="progressbar"
-          aria-label="Monthly sales goal"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.min(pct, 100)}
-          aria-valuetext={label}
-          className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-        >
-          <span className="absolute inset-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums text-foreground">{figure}</span>
-          {fill > 0 && (
-            <div className={`absolute inset-y-0 left-0 overflow-hidden rounded-full ${barColor}`} style={{ width: `${fill}%` }}>
-              <span
-                aria-hidden="true"
-                className={`absolute inset-y-0 left-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums ${achieved ? 'text-slate-900' : 'text-white'}`}
-                style={{ width: `${10000 / fill}%` }}
-              >
-                {figure}
-              </span>
-            </div>
-          )}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
+            <span className="font-medium text-muted-foreground">{monthlyGoal} · {pct}%</span>
+            <span className="font-semibold tabular-nums"><Odometer value={value} format={fmt} /> / {fmt(goal)}</span>
+          </div>
+          <div aria-hidden="true" className="my-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className={`h-full origin-left transition-transform duration-200 ease-out motion-reduce:transition-none ${standing.bar}`} style={{ transform: `scaleX(${fill})` }} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs font-medium">
+            <span className={standing.color}>{value >= goal
+              ? getTranslation('stock.analytics.me.goal_smashed', language)
+              : t('goalGap').replace('{amount}', fmt(goal - value))}</span>
+            <span className="text-brand-primary">{t('performanceLink')}</span>
+          </div>
         </div>
-        {/* Quiet while on track; speaks up when the goal is hit or the month slips. */}
-        {(achieved || (goal > 0 && standing.behind)) && (
-          <span className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${standing.color} ${standing.bg}`}>
-            {getTranslation(`stock.analytics.me.${standing.key}`, language)}
-          </span>
-        )}
-        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
     );
   })() : null;
@@ -1574,26 +1564,27 @@ export default function StockDashboard() {
       </div>
       <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
         {data.sellFirst.items.map((item) => {
-          const unit = item.unitOfMeasure === 'sqft' ? 'sqft' : item.unitOfMeasure === 'bag' ? t('bagsUnit') : t('boxes');
+          const stock = data.activeItems?.find((row) => Number(row.id) === Number(item.id));
+          if (!stock) return null;
           const details = [item.brandName, item.sizeLabel, item.divisionName].filter(Boolean).join(' · ');
           const soldLine = item.lastSoldOn
             ? `${t('lastSoldOn')} ${item.lastSoldOn.split('-').reverse().join('/')}`
             : t('neverSold');
           return (
-            <li
-              key={item.id}
-              title={[item.name, details, soldLine].filter(Boolean).join('\n')}
-              className="min-w-[10rem] flex-1 snap-start rounded-lg border border-border px-3 py-2"
-            >
-              <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
-              <p className="mt-0.5 flex items-baseline justify-between gap-2 text-xs tabular-nums">
-                <span className="text-foreground">
-                  {Number(item.availableQty).toLocaleString('en-IN', { maximumFractionDigits: 3 })} <span className="text-muted-foreground">{unit}</span>
+            <li key={item.id} className="min-w-[11rem] flex-1 snap-start">
+              <button
+                type="button"
+                title={[item.name, details, soldLine].filter(Boolean).join(' · ')}
+                onClick={() => openStockItemPreview(stock)}
+                className="group w-full rounded-lg border border-border px-3 py-2 text-left transition-colors hover:bg-muted active:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <span className="block truncate text-sm font-medium">{item.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{item.sizeLabel || item.brandName || stock.sku}</span>
+                <span className="mt-1 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-muted-foreground">{item.daysIdle} {t('daysIdle')}</span>
+                  <span className="inline-flex items-center font-medium text-brand-primary">{t('checkStock')}<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></span>
                 </span>
-                <span className={`whitespace-nowrap ${item.daysIdle >= 120 ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                  {item.daysIdle} {t('daysIdle')}
-                </span>
-              </p>
+              </button>
             </li>
           );
         })}
@@ -1626,6 +1617,15 @@ export default function StockDashboard() {
             tabs={tabsBar}
             allItems={data?.activeItems || []}
             kpis={<StockStatsGrid {...stockStats} />}
+            insightsLabel={goalCard ? (
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-foreground">{monthlyGoal} · {pct}%</span>
+                <span className="text-xs font-medium text-brand-primary">
+                  {step ? t('goalStep').replace('{amount}', fmt(step.amount)).replace('{pct}', step.percent) : getTranslation('stock.analytics.me.goal_smashed', language)}
+                </span>
+              </span>
+            ) : sellFirstCard ? t('sellFirstTitle') : null}
+            restoreInsights={stockBack.insightsOpen}
             insights={goalCard || sellFirstCard ? <>{goalCard}{sellFirstCard}</> : null}
             location={stockLocation}
             setLocation={setStockLocation}
@@ -1635,7 +1635,7 @@ export default function StockDashboard() {
             setSort={setStockSort}
             search={stockSearch}
             setSearch={setStockSearch}
-            openPreview={openStockItemPreview}
+            openPreview={(item) => openStockItemPreview(item, suggestions.godowns?.find((g) => String(g.id) === stockLocation)?.name)}
             t={t}
             tc={tc}
             pageSize={pageSize}
@@ -1795,6 +1795,7 @@ export default function StockDashboard() {
         onLoad={(rec) => handleLoadDraft(toLoad.items.find((x) => x.id === Number(rec.id)) || rec)}
         onCloseDraft={onCloseDraft}
         onShowroomChanged={handleShowroomChanged}
+        onQuote={quoteItem}
         onEditItem={editItemInList}
         onAddPhoto={addPhoto}
       />

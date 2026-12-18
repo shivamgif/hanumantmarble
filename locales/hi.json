@@ -667,8 +667,16 @@
       "pickToMove": "जो आइटम भेजना है उसे खोलें, फिर शोरूम में मात्रा चुनें।",
       "addPhoto": "फ़ोटो जोड़ें",
       "allLocations": "सभी जगह",
+      "checkStock": "स्टॉक देखें",
+      "stockUnavailable": "यह सामान अब आपकी स्टॉक सूची में नहीं है।",
+      "loosePieces": "खुले पीस",
+      "promisedAll": "कुल बुक",
+      "promisedHint": "सभी जगह मिलाकर {qty} {unit} पहले से बुक हैं। भाव देने से पहले बचा स्टॉक जाँचें।",
+      "goalGap": "लक्ष्य तक {amount} बाकी",
+      "goalStep": "{pct}% तक {amount} बाकी",
+      "performanceLink": "मेरा प्रदर्शन",
       "insights": "लक्ष्य और जानकारी",
-      "addToEstimate": "नए एस्टिमेट में जोड़ें"
+      "addToEstimate": "एस्टिमेट में जोड़ें"
     },
     "admin": {
       "loading": "लोड हो रहा है...",

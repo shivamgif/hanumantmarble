@@ -109,7 +109,7 @@ export default function EntryPreviewSheet({
         </div>
 
         {/* empty:hidden: a footer component that renders nothing leaves no bare bar. */}
-        {footer ? <div className="border-t border-border bg-card px-6 py-4 empty:hidden">{footer}</div> : null}
+        {footer ? <div className="border-t border-border bg-card px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] empty:hidden">{footer}</div> : null}
       </SheetContent>
     </Sheet>
   );
