@@ -9,6 +9,7 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
 import { Ban, Check, Clock, Copy, Download, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
+import { unitRate } from '@/lib/price-list.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useFormDraft } from '@/hooks/useFormDraft';
@@ -56,6 +57,16 @@ const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, dispatched: Truck, al
 const FILTER_LABELS = { pending: 'estimates' };
 
 const invoiceItemRow = () => ({ ...createDispatchItemRow(), hsnCode: '', gstRate: '18' });
+
+/** A line for one stock item, filled the way picking it in the form fills it (dispatch-form.js). */
+const productLine = (item) => (item ? {
+  ...invoiceItemRow(),
+  itemId: String(item.id),
+  itemLabel: item.name || '',
+  itemCategory: item.unit_of_measure === 'bag' ? 'bag' : item.unit_of_measure === 'sqft' ? 'stone' : 'tile',
+  hsnCode: item.hsn_code || '',
+  ratePerUnit: Number(item.list_rate) > 0 ? String(unitRate(item.list_rate, 'box', item.pieces_per_box)) : '',
+} : null);
 
 /** A new estimate: place of supply defaults to the business's own state and city; the seller to whoever raises it. */
 const blankInvoice = ({ branch = null, stateCode = '', city = '', seller = null } = {}) => ({
@@ -325,6 +336,22 @@ export default function InvoicesPage() {
   // True once the form is reset for a brand-new estimate: what may come back as a draft.
   const [blankReady, setBlankReady] = useState(false);
   const draft = useFormDraft(form, 'estimate', { userId: accessUser?.id, active: sheetOpen && blankReady });
+  // A product sent from the stock list. Runs after the draft above is brought
+  // back, so a resumed estimate gains this line instead of losing it.
+  const pendingLine = useRef(null);
+  useEffect(() => {
+    const line = pendingLine.current;
+    if (!line || !sheetOpen || !blankReady) return;
+    pendingLine.current = null;
+    // Next tick: the field array settles the draft's reset first, or it would undo this.
+    const timer = setTimeout(() => {
+      const items = form.getValues('items') || [];
+      if (items.some((row) => String(row.itemId) === line.itemId)) return;
+      const empty = items.length && !items[items.length - 1].itemId;
+      form.setValue('items', [...(empty ? items.slice(0, -1) : items), line], { shouldDirty: true });
+    });
+    return () => clearTimeout(timer);
+  }, [sheetOpen, blankReady, form]);
 
   /** The list's own query, shared with its CSV export. */
   const listUrl = useCallback((params) => {
@@ -397,7 +424,7 @@ export default function InvoicesPage() {
   }, [canRaise, loadFormSetup]);
 
   /** Opens the estimate form: blank for a new one, prefilled to review `invoice`, or to `copy` it into a new one. */
-  const openEstimateForm = useCallback(async (invoice = null, { copy = false, customerId = null } = {}) => {
+  const openEstimateForm = useCallback(async (invoice = null, { copy = false, customerId = null, itemId = null } = {}) => {
     setNotice(null);
     setBlankReady(false);
     setEditing(copy ? null : invoice);
@@ -425,6 +452,10 @@ export default function InvoicesPage() {
         });
         // From a customer's page: theirs from the start, so no older draft belongs here.
         const { customer } = customerId ? await fetch(`/api/stock/customers/${customerId}`).then(readJson) : {};
+        // From a stock row's ＋: that product on the first line, priced from the list like a picked one.
+        const line = itemId ? productLine(setup.items.find((item) => Number(item.id) === itemId)) : null;
+        if (line) blank.items = [line];
+        pendingLine.current = line;
         form.reset(customer ? { ...blank, customerId: String(customer.id), customerName: customer.name, customerPhoneNumber: customer.phone || '' } : blank);
         setBlankReady(!customer);
       }
@@ -433,13 +464,14 @@ export default function InvoicesPage() {
       setNotice({ type: 'error', message: err.message });
     }
   }, [form, formSetup, loadFormSetup, t, accessUser?.id]);
-  const openNewEstimate = useCallback((customerId) => openEstimateForm(null, { customerId: Number(customerId) || null }), [openEstimateForm]);
+  const openNewEstimate = useCallback((customerId, itemId) => openEstimateForm(null, { customerId: Number(customerId) || null, itemId: Number(itemId) || null }), [openEstimateForm]);
 
   // ?new=estimate, from the topbar's "New estimate" command. Waits for the
   // access user so a viewer who cannot raise one just lands on the list.
   const router = useRouter();
   const wantsNewEstimate = searchParams.get('new') === 'estimate';
   const customerParam = searchParams.get('customer');
+  const itemParam = searchParams.get('item');
   // ?creditNote=<invoiceId>[&shipment=<id>], from a dispatch's "Raise credit note";
   // ?purchaseNote=<purchaseId>, from a purchase's "Raise debit note".
   const creditNoteParam = searchParams.get('creditNote');
@@ -458,8 +490,8 @@ export default function InvoicesPage() {
     if (!accessUser || handledNewRef.current) return;
     handledNewRef.current = true;
     router.replace('/stock/invoices');
-    if (canRaise) openNewEstimate(customerParam);
-  }, [wantsNewEstimate, customerParam, accessUser, canRaise, openNewEstimate, router]);
+    if (canRaise) openNewEstimate(customerParam, itemParam);
+  }, [wantsNewEstimate, customerParam, itemParam, accessUser, canRaise, openNewEstimate, router]);
 
   const act = useCallback(async (invoice, action, extra = {}) => {
     setBusyId(invoice.id);
@@ -536,7 +568,9 @@ export default function InvoicesPage() {
       if (approve) {
         await act(editing, 'approve');
       } else {
-        setToast({ type: 'success', message: editing ? json.message : t('saved') });
+        // A new estimate: one tap to it, for its status and, once approved, sharing.
+        const id = !editing && json.invoice?.id;
+        setToast({ type: 'success', message: editing ? json.message : t('saved'), action: id ? { label: t('open'), onClick: () => router.push(`/stock/invoices/${id}`) } : undefined });
         if (!editing) setFilter('pending');
         setRefreshKey((k) => k + 1);
       }
@@ -545,7 +579,7 @@ export default function InvoicesPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [t, editing, act, blankReady, draft]);
+  }, [t, editing, act, blankReady, draft, router]);
 
   const exportInvoices = useCallback(async () => {
     setExporting(true);
