@@ -31,9 +31,7 @@ import {
   EyeOff,
   ShieldAlert,
   UsersRound,
-  Activity,
   ArrowLeft,
-  RefreshCw,
   ShieldCheck,
   AlertCircle,
   Package,
@@ -181,7 +179,6 @@ export default function AdminDashboard() {
   const [cancelledArrivalPage, setCancelledArrivalPage] = useState(1);
   const [changeRequestPage, setChangeRequestPage] = useState(1);
   const [userPage, setUserPage] = useState(1);
-  const [showInsights, setShowInsights] = useState(false);
   const [changeRequests, setChangeRequests] = useState([]);
   const [highlightedChangeRequestId, setHighlightedChangeRequestId] = useState(null);
   const [processedDeepLink, setProcessedDeepLink] = useState('');
@@ -810,23 +807,6 @@ export default function AdminDashboard() {
         icon={UsersRound}
         crumbs={[{ label: language === 'hi' ? 'स्टॉक' : 'Stock', href: '/stock' }, { label: t('adminTitle') }]}
         title={t('adminTitle')}
-        actions={(
-          <>
-            <button
-              type="button"
-              onClick={() => setShowInsights(!showInsights)}
-              className={`${PILL_BUTTON_CLASS} ${showInsights ? '!text-brand-primary' : ''}`}
-              aria-pressed={showInsights}
-            >
-              <Activity />
-              {t('toggleInsights')}
-            </button>
-            <button type="button" onClick={() => refreshDashboard()} className={PILL_BUTTON_CLASS}>
-              <RefreshCw />
-              {t('syncLogs')}
-            </button>
-          </>
-        )}
       />
 
 
@@ -865,7 +845,6 @@ export default function AdminDashboard() {
               title={t('pendingArrivals')}
               subtitle={t('inboundQueueSubtitle')}
               insight={t('inboundQueueInsight')}
-              showInsight={showInsights}
             >
               <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
                 <table className="w-full text-left text-sm whitespace-nowrap">
@@ -1162,7 +1141,6 @@ export default function AdminDashboard() {
               title={t('pendingDispatches')}
               subtitle={t('outboundQueueSubtitle')}
               insight={t('outboundQueueInsight')}
-              showInsight={showInsights}
             >
               <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
                 <table className="w-full text-left text-sm whitespace-nowrap">
@@ -1340,7 +1318,6 @@ export default function AdminDashboard() {
             title={t('changeRequests')}
             subtitle={t('changeRequestsSubtitle')}
             insight={t('changeRequestsInsight')}
-            showInsight={showInsights}
           >
             {waitingMerges.length > 1 ? (
               <div className="mb-3 flex justify-end">
@@ -1483,7 +1460,6 @@ export default function AdminDashboard() {
             title={t('usersSalespersons')}
             subtitle={t('userManagementSubtitle')}
             insight={t('userManagementInsight')}
-            showInsight={showInsights}
             topRight={
               canManageUsers && (
                 <button

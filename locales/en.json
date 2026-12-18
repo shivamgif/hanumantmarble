@@ -735,8 +735,6 @@
       "governanceIdentified": "System governance and administrative logic identified",
       "requiringOversight": "pending items requiring oversight. System stability is currently",
       "activeStatus": "Active",
-      "toggleInsights": "Explain",
-      "syncLogs": "Refresh",
       "systemMetric": "System Metric",
       "units": "Units",
       "deepLogic": "Deep Logic:",
