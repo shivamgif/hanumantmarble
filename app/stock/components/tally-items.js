@@ -60,20 +60,31 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
   const [findGroup, setFindGroup] = useState('');
   const [find, setFind] = useState('');
   const top = useRef(null);
-  // A group just opened: its top into view once its items are in (not after each save).
-  const jump = useRef(false);
+  const origin = useRef(null);
+  const pending = useRef(null);
   useEffect(() => {
-    if (!view || !jump.current) return;
-    jump.current = false;
-    top.current?.scrollIntoView({ block: 'start' });
-  }, [view]);
+    if (open) {
+      top.current?.scrollIntoView({ block: 'start' });
+      top.current?.querySelector('[data-all-groups]')?.focus({ preventScroll: true });
+    } else if (origin.current) {
+      const { y, key } = origin.current;
+      origin.current = null;
+      window.scrollTo({ top: y, behavior: 'instant' });
+      const button = [...top.current.querySelectorAll('[data-group]')].find((el) => el.dataset.group === key);
+      button?.focus({ preventScroll: true });
+    }
+  }, [open]);
 
   const loadGroup = useCallback((key) => {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     setError('');
-    fetch(`${API}?group=${encodeURIComponent(key)}`, { cache: 'no-store' })
+    fetch(`${API}?group=${encodeURIComponent(key)}`, { cache: 'no-store', signal: request.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Could not load the items');
+        if (request.signal.aborted) return;
         setView(json);
         setChoice(Object.fromEntries(json.rows.map((r) => [r.name, startChoice(r)])));
         setTyped({});
@@ -81,9 +92,12 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
         const counts = Object.fromEntries(STATES.map(([s]) => [s, json.rows.filter((r) => r.state === s).length]));
         setFilter((f) => (counts[f] ? f : STATES.find(([s]) => counts[s])?.[0] ?? 'linked'));
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => { if (!request.signal.aborted) setError(err.message); });
   }, []);
-  useEffect(() => { if (open) loadGroup(open); }, [open, loadGroup]);
+  useEffect(() => {
+    if (open) loadGroup(open);
+    return () => pending.current?.abort();
+  }, [open, loadGroup]);
 
   const products = useMemo(() => new Map((view?.products || []).map((p) => [p.id, p])), [view]);
   const byLabel = useMemo(() => new Map((view?.products || []).map((p) => [productLabel(p), p.id])), [view]);
@@ -207,7 +221,13 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
   };
 
   const todoOf = (g) => { const p = g.products || {}; return (p.check || 0) + (p.pick || 0) + (p.create || 0) + (p.match || 0); };
-  const openGroup = (key) => { setView(null); setFind(''); setOpen(key); jump.current = true; };
+  const openGroup = (key) => {
+    if (!open) origin.current = { key, y: window.scrollY };
+    setError('');
+    setView(null);
+    setFind('');
+    setOpen(key);
+  };
   // After a group, the next one down the list that still has items to do (then from the top).
   const at = groups.findIndex((g) => groupKey(g) === open);
   const nextGroup = open ? [...groups.slice(at + 1), ...groups.slice(0, Math.max(at, 0))].find((g) => todoOf(g) > 0) : null;
@@ -240,7 +260,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
           const done = g.products?.linked || 0;
           const on = open === groupKey(g);
           return (
-            <button key={groupKey(g)} type="button" aria-pressed={on}
+            <button key={groupKey(g)} type="button" data-group={groupKey(g)}
               onClick={() => openGroup(on ? null : groupKey(g))}
               className={`rounded-lg border px-4 py-3 text-left transition hover:-translate-y-px hover:shadow-card-hover ${on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border bg-card'}`}>
               <span className="flex items-start justify-between gap-2">
@@ -258,14 +278,19 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
           );
         })}
       </div> : null}
-      {error ? <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p> : null}
-      {open && view ? (
+      {open ? (
         <div className={`${CLASSES.card} space-y-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setOpen(null)}><ChevronLeft /> All groups</button>
+            <button type="button" className={PILL_BUTTON_CLASS} data-all-groups onClick={() => setOpen(null)}><ChevronLeft /> All groups</button>
             <h4 className="order-last flex w-full items-center gap-2 text-sm font-semibold sm:order-none sm:w-auto sm:flex-1">{spaces(group?.group) || 'No group'} <Chip dot={false}>{group?.unit}</Chip></h4>
             {nextGroup ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => openGroup(groupKey(nextGroup))}>Next group with work <ChevronRight /></button> : null}
           </div>
+          {error ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-700 dark:text-rose-400">
+              {error}
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => loadGroup(open)}>Retry</button>
+            </div>
+          ) : !view ? <p role="status" className={SUBTLE}>Loading…</p> : <>
           {!view.groupLinked ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
               First confirm this stock group (above): new products take its brand, type and division. Linking to existing products works already.
@@ -309,8 +334,9 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
             {actionLabel ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={go}>{actionLabel}</button> : null}
             {toCreate.length && !view.groupLinked ? <Chip tone="amber">{plural(toCreate.length, 'new product waits', 'new products wait')} for the group</Chip> : null}
           </SelectBar>
+          </>}
         </div>
-      ) : open ? <p className={SUBTLE}>Loading…</p> : null}
+      ) : null}
 
     </div>
   );
