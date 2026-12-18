@@ -30,6 +30,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
   const [deviceForm, setDeviceForm] = useState({ label: '', locationId: '' });
   const [locations, setLocations] = useState([]);
   const [pinForm, setPinForm] = useState({ userId: '', pin: '' });
+  const [staffForm, setStaffForm] = useState({ name: '', phone: '', defaultLocationId: '' });
   const [enrollDeviceId, setEnrollDeviceId] = useState('');
 
   const load = useCallback(() => {
@@ -198,7 +199,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
           {
             key: 'require_recent_app',
             title: 'Only if they used the app in the last 7 days',
-            text: 'The attendance device turns away anyone who has not opened the app for a week, so everyone keeps reading what is sent there.',
+            text: 'The attendance device turns away anyone who has not opened the app for a week, so everyone keeps reading what is sent there. Staff without a login are not affected.',
             missing: tracked.filter((emp) => !emp.usedAppRecently),
             warning: settings.require_recent_app ? 'Cannot punch until they open the app' : 'Would be turned away today',
             off: true,
@@ -375,6 +376,78 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
           Attendance device: staff place a finger, then tap their card if the work rules ask for one. To link the first manager card, tap it on the
           device and type the UID it shows into the manager&apos;s row.
         </p>
+        {/* Loaders, drivers, helpers: no app login, only attendance under their name. */}
+        <form
+          className="mt-4 flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-border/60 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            post(
+              '/api/stock/users',
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  ...staffForm,
+                  defaultLocationId: staffForm.defaultLocationId || null,
+                  hasLogin: false,
+                  role: 'stock_maintainer',
+                }),
+              },
+              () => {
+                say('staff', `${staffForm.name} added. Enroll their finger below.`);
+                setStaffForm({ name: '', phone: '', defaultLocationId: '' });
+                onEmployeesChanged?.();
+              },
+              'staff'
+            );
+          }}
+        >
+          <p className="w-full text-xs font-bold">Add staff without a login</p>
+          <p className="-mt-1 w-full text-[11px] font-bold text-slate-500">
+            For people who only punch at the attendance device and never use the app. Their attendance is recorded under
+            this name.
+          </p>
+          <div className="flex-1">
+            <label className={FORM_LABEL_CLASS} htmlFor="staff-name">Name</label>
+            <input
+              id="staff-name"
+              required
+              value={staffForm.name}
+              onChange={(e) => setStaffForm((f) => ({ ...f, name: e.target.value }))}
+              className={FORM_INPUT_CLASS}
+            />
+          </div>
+          <div>
+            <label className={FORM_LABEL_CLASS} htmlFor="staff-phone">Phone</label>
+            <input
+              id="staff-phone"
+              required
+              type="tel"
+              inputMode="tel"
+              value={staffForm.phone}
+              onChange={(e) => setStaffForm((f) => ({ ...f, phone: e.target.value }))}
+              className={FORM_INPUT_CLASS}
+            />
+          </div>
+          <div>
+            <label className={FORM_LABEL_CLASS} htmlFor="staff-branch">Home branch</label>
+            <SelectField
+              id="staff-branch"
+              value={staffForm.defaultLocationId}
+              onChange={(e) => setStaffForm((f) => ({ ...f, defaultLocationId: e.target.value }))}
+              className={FORM_INPUT_CLASS}
+            >
+              <option value="">No home branch</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>{loc.name}</option>
+              ))}
+            </SelectField>
+          </div>
+          <button type="submit" className={PILL_BUTTON_CLASS}>
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </button>
+        </form>
+
         {devices.length > 1 ? (
           <SelectField
             value={enrollDevice}
