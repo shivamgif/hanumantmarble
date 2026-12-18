@@ -97,6 +97,14 @@ export function Toaster() {
     return () => listeners.delete(add);
   }, []);
   useEffect(() => { if (items.length < 2) setOpen(false); }, [items.length]);
+  // A tap anywhere else closes an opened stack (touch has no pointer-leave).
+  const stackRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (!stackRef.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
 
   // Newest in front. Closed, the older ones tuck behind it as thin edges;
   // open (hover, focus, or a tap on a phone), they fan out into a list. Phones
@@ -114,13 +122,14 @@ export function Toaster() {
 
   return (
     <section
+      ref={stackRef}
       aria-label="Notifications"
       className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[9999] [--dir:1] sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-auto sm:w-96 sm:[--dir:-1]"
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen(true); }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') setOpen(false); }}
       onFocus={() => setOpen(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
-      onClick={(e) => { if (!open && shown.length > 1 && !e.target.closest('button')) setOpen(true); }}
+      onPointerDown={(e) => { if (e.pointerType !== 'mouse' && shown.length > 1 && !e.target.closest('button')) setOpen((was) => !was); }}
     >
       <ol aria-live="polite" className="relative transition-[height] duration-200 ease-out motion-reduce:transition-none" style={{ height }}>
         {placed.map(({ item, i, y }) => (

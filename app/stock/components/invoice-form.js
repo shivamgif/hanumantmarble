@@ -204,9 +204,10 @@ function LineSummary({ row, index, label, onOpen, onRemove }) {
   return (
     <div className="flex items-center rounded-lg border border-border">
       <button type="button" onClick={onOpen} aria-expanded="false" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-4 py-2 text-left transition-colors duration-80 active:bg-muted focus-ring">
-        <span className="text-xs font-semibold text-muted-foreground">{label} {index + 1}</span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{row.itemLabel}</span>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{qty.toLocaleString('en-IN')} {lineUnit(row)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{row.itemLabel}</span>
+          <span className="block text-xs tabular-nums text-muted-foreground">{label} {index + 1} · {qty.toLocaleString('en-IN')} {lineUnit(row)}</span>
+        </span>
         <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{formatRupees(qty * Number(row.ratePerUnit))}</span>
         <Pencil className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
