@@ -76,7 +76,7 @@ export default function CustomerPage() {
         <List title={t('title')} rows={invoices} empty={t('noInvoices')}>
           {(row) => (
             <li key={`${row.source}-${row.id}`}>
-              <Link href={row.source === 'tally' ? `/stock/invoices/tally/${row.id}` : `/stock/invoices/${row.id}`} className={ROW}>
+              <Link href={`${row.source === 'tally' ? `/stock/invoices/tally/${row.id}` : `/stock/invoices/${row.id}`}?from=/stock/customers/${customer.id}`} className={ROW}>
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-foreground">{row.number || `${t('estimate')} #${row.id}`}{row.tallyNumber && row.tallyNumber !== row.number ? ` · Tally ${row.tallyNumber}` : ''}</span>
                   <span className="text-xs text-muted-foreground">{formatDateTime(row.date)}{row.source === 'tally' ? ` · ${t('billedInTally')}` : ''}</span>

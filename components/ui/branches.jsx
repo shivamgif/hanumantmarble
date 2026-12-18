@@ -47,7 +47,7 @@ export function Branches() {
                 )}
                 style={{ transitionDelay: `${Math.min(index, 3) * 90}ms` }}
               >
-                <div className="relative h-44 overflow-hidden">
+                <div className="relative h-28 overflow-hidden sm:h-44">
                   <Image
                     src={branch.image}
                     alt={name}
@@ -69,27 +69,30 @@ export function Branches() {
                     </p>
                   </div>
 
-                  <a
-                    href={`tel:${PHONE}`}
-                    className="flex items-center gap-3 text-sm text-muted-foreground hover:text-primary transition-colors"
-                  >
-                    <Phone className="h-4 w-4 flex-shrink-0" />
-                    +91 96961 03802
-                  </a>
-
                   <p className="text-sm font-medium text-foreground mt-auto pt-4 border-t border-border/60">
                     {getTranslation(`branches.locations.${branch.key}.stats`, language)}
                   </p>
 
-                  <a
-                    href={directions}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-border py-2.5 text-sm font-semibold hover:bg-primary hover:text-primary-foreground hover:border-primary transition duration-300"
-                  >
-                    <Navigation className="h-4 w-4" />
-                    Get Directions
-                  </a>
+                  {/* Call and directions side by side: the two things someone does with a branch. */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={`tel:${PHONE}`}
+                      aria-label={`${language === "hi" ? "कॉल करें" : "Call"} ${name}: +91 96961 03802`}
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border-2 border-border text-sm font-semibold hover:bg-primary hover:text-primary-foreground hover:border-primary transition duration-300"
+                    >
+                      <Phone className="h-4 w-4" />
+                      {language === "hi" ? "कॉल करें" : "Call"}
+                    </a>
+                    <a
+                      href={directions}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border-2 border-border text-sm font-semibold hover:bg-primary hover:text-primary-foreground hover:border-primary transition duration-300"
+                    >
+                      <Navigation className="h-4 w-4" />
+                      {language === "hi" ? "रास्ता देखें" : "Directions"}
+                    </a>
+                  </div>
                 </div>
               </div>
             )

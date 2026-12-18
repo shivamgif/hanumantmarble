@@ -7,6 +7,7 @@ import { Menu, Sun, Moon, Languages, ArrowRight, ShoppingCart, User, LogOut, Hea
 import { useTheme } from "next-themes"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { getTranslation } from "@/lib/translations"
+import { cn } from "@/lib/utils"
 import { getLogoutHref, useAuthUser } from '@/lib/auth-client'
 import { isAdmin } from '@/lib/admin-config'
 import { usePathname } from 'next/navigation'
@@ -91,7 +92,8 @@ export function Header() {
 
         {/* Right Side - Theme Toggle & Mobile Menu */}
         <div className="flex items-center gap-3">
-          <div className="hidden lg:flex items-center gap-1">
+          {/* Phones too, once there is something in it: the count without opening the menu. */}
+          <div className={cn(cartCount > 0 ? "flex" : "hidden lg:flex", "items-center gap-1")}>
             <CartSummary />
           </div>
           <div className="flex items-center gap-1">

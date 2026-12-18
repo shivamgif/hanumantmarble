@@ -12,8 +12,8 @@ import { SectionHeading } from "./section-heading";
 // Asymmetric mosaic — deliberately uneven so this band doesn't read as
 // another equal-card grid like the sections below it.
 const shots = [
-  { src: "/gallery1.jpeg", span: "md:col-span-7", height: "h-[280px] md:h-[420px]" },
-  { src: "/gallery2.jpeg", span: "md:col-span-5", height: "h-[280px] md:h-[420px]" },
+  { src: "/gallery1.jpeg", span: "md:col-span-7", height: "h-[240px] md:h-[420px]" },
+  { src: "/gallery2.jpeg", span: "md:col-span-5", height: "h-[240px] md:h-[420px]" },
   { src: "/gallery3.jpeg", span: "md:col-span-4", height: "h-[240px] md:h-[300px]" },
   { src: "/gallery4.jpeg", span: "md:col-span-4", height: "h-[240px] md:h-[300px]" },
   { src: "/gallery5.jpeg", span: "md:col-span-4", height: "h-[240px] md:h-[300px]" },
@@ -62,12 +62,13 @@ export function WorkGallery() {
           </Link>
         </div>
 
-        <div ref={gridRef} className="grid grid-cols-1 md:grid-cols-12 gap-4">
+        {/* Phones: one swipeable row instead of five photos stacked a screen and a half tall. */}
+        <div ref={gridRef} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 scrollbar-none md:mx-0 md:grid md:grid-cols-12 md:gap-4 md:overflow-visible md:px-0">
           {shots.map((shot, index) => (
             <div
               key={shot.src}
               className={cn(
-                "group relative overflow-hidden rounded-xl fade-on-scroll",
+                "group relative w-[82%] shrink-0 snap-start overflow-hidden rounded-xl fade-on-scroll md:w-auto",
                 shot.span,
                 shot.height,
                 isGridInView && "in-view"
@@ -78,7 +79,7 @@ export function WorkGallery() {
                 src={shot.src}
                 alt={`Hanumant Marble project ${index + 1}`}
                 fill
-                sizes="(max-width: 768px) 100vw, 50vw"
+                sizes="(max-width: 768px) 82vw, 50vw"
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-70 group-hover:opacity-40 transition-opacity duration-500" />

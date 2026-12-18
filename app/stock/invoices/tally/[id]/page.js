@@ -1,9 +1,9 @@
 'use client';
 
-import { backTo } from '@/lib/list-return';
+import { backFrom } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../../components/invoice-document';
@@ -16,6 +16,7 @@ const NOTE = 'rounded-lg px-4 py-2 text-sm font-medium print:hidden';
 /** An invoice billed in Tally, on the same page as the app's own: the paper, then its dispatches. */
 export default function TallyInvoicePage() {
   const { id } = useParams();
+  const searchParams = useSearchParams();
   const t = useInvoiceText();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -47,7 +48,7 @@ export default function TallyInvoicePage() {
   const toolbar = (
     <div className="space-y-2 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href={backTo('/stock/invoices')} className={PILL_BUTTON_CLASS}>
+        <Link href={backFrom(searchParams, '/stock/invoices')} className={PILL_BUTTON_CLASS}>
           <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">

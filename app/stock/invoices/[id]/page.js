@@ -1,9 +1,9 @@
 'use client';
 
-import { backTo } from '@/lib/list-return';
+import { backFrom } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Pencil, Printer } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../components/invoice-document';
@@ -14,6 +14,7 @@ import { CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib
 /** An invoice as staff see it: the printable document, WhatsApp sends and its history. */
 export default function InvoicePrintPage() {
   const { id } = useParams();
+  const searchParams = useSearchParams();
   const t = useInvoiceText();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -49,7 +50,7 @@ export default function InvoicePrintPage() {
       company={company}
       toolbar={(
         <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <Link href={backTo('/stock/invoices')} className={PILL_BUTTON_CLASS}>
+          <Link href={backFrom(searchParams, '/stock/invoices')} className={PILL_BUTTON_CLASS}>
             <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
           </Link>
           <div className="flex flex-wrap gap-2">
