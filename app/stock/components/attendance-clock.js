@@ -389,7 +389,7 @@ export function AttendanceClock({ onPunched }) {
               {t('useDevice')}
             </p>
           ) : null}
-          {phonePunch && requireSelfie && !busy ? (
+          {phonePunch && requireSelfie && !busy && !loading ? (
             <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
               <Camera className="h-3.5 w-3.5" />
               {isIn ? t('photoOut') : t('photoIn')}
@@ -414,6 +414,10 @@ export function AttendanceClock({ onPunched }) {
         <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:gap-2">
           {unknown ? (
             <button type="button" onClick={() => setRetry((n) => n + 1)} className={PILL_BUTTON_CLASS}>{t('tryAgain')}</button>
+          ) : loading ? (
+            // Not known yet whether they are in or out: a grey button, not a
+            // green Clock in that turns into Clock out a moment later.
+            <Skeleton className="h-[52px] w-full rounded-lg sm:w-40" />
           ) : isIn ? (
             <>
               <button

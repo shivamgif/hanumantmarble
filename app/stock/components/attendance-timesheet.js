@@ -62,7 +62,7 @@ export function AttendanceTimesheet({ scope = 'self', employees = [], canManage 
   const [month, setMonth] = useState(istMonth);
   const [userId, setUserId] = useState(scope === 'all' ? 'all' : '');
   const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {

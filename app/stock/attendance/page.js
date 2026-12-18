@@ -18,7 +18,7 @@ import { AttendanceMonth } from '../components/attendance-month';
 import { CLASSES, tabButtonClass } from '../lib/stock-utils';
 import { PageHeader } from '../components/page-header';
 import { useAttendanceText } from '@/lib/attendance-i18n';
-import { PageSkeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // Plain pill buttons rather than a Tabs primitive — components/ui has no
 // tabs.jsx, and the dashboard uses this same pattern at app/stock/page.js.
@@ -30,6 +30,23 @@ const TABS = [
   { id: 'payroll', labelKey: 'tabPayroll', needs: 'canViewAllAttendance', icon: Wallet },
   { id: 'settings', labelKey: 'tabSettings', needs: 'canManageAttendance', icon: Settings },
 ];
+
+// The shape of the "me" view (header, tabs, clock card, month, timesheet), so
+// the page does not jump from dashboard tiles into a clock card.
+function AttendanceSkeleton() {
+  return (
+    <div className={CLASSES.contentWrap} role="status" aria-busy="true" aria-label="Loading attendance">
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-8 w-48" />
+      </div>
+      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-32 w-full sm:h-24" />
+      <Skeleton className="h-80 w-full" />
+      <Skeleton className="h-48 w-full" />
+    </div>
+  );
+}
 
 function AttendancePageInner() {
   const router = useRouter();
@@ -65,7 +82,7 @@ function AttendancePageInner() {
   }
 
   if (accessLoading) {
-    return <PageSkeleton label="Loading attendance" />;
+    return <AttendanceSkeleton />;
   }
 
   return (
@@ -149,7 +166,7 @@ function AttendancePageInner() {
 export default function AttendancePage() {
   // useSearchParams needs a Suspense boundary in the app router.
   return (
-    <Suspense fallback={<PageSkeleton label="Loading attendance" />}>
+    <Suspense fallback={<AttendanceSkeleton />}>
       <AttendancePageInner />
     </Suspense>
   );
