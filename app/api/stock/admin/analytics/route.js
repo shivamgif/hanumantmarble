@@ -221,6 +221,7 @@ async function loadReview(schemaCaps, startDate, endDate) {
          i.sku,
          i.name,
          i.grade,
+         i.finish,
          i.is_active,
          b.brand_id,
          b.type_id,

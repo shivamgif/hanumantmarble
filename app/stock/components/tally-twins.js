@@ -19,7 +19,7 @@ const SECTION = 'text-sm font-semibold text-slate-900 dark:text-slate-100';
 const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${Number(n) === 1 ? one : many}`;
 const GROUPS = [
   ['ready', 'Ready', 'green', 'Same unit and pieces a box: the product made from Tally goes into the one staff use, which keeps its stock.'],
-  ['check', 'Check', 'amber', 'Matt and polished, another size, or a code letter on each name (J / KV2, M/C / M/S): merge only if they are the same tile. If a detail is just saved wrong, correct it on the Stock page first: the kept product keeps its own details.'],
+  ['check', 'Check', 'amber', 'Matt and polished, another size, grade or brand, or a code letter on each name (J / KV2, M/C / M/S): merge only if they are the same tile. If a detail is just saved wrong, correct it on the Stock page first: the kept product keeps its own details.'],
   ['unit', 'Fix unit first', 'red', 'The unit or pieces a box differ. Pieces a box: tap the right count under the pair to save it on both, and the pair moves on. A different unit (box, sqft, bag) is still corrected on the Stock page.'],
 ];
 const COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_4.5rem]';
