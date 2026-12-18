@@ -20,7 +20,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import StockSidebar from '@/components/stock/layout/StockSidebar';
 import StockTopbar, { ShortcutsSheet } from '@/components/stock/layout/StockTopbar';
 import StockNotificationsSheet from '@/components/stock/layout/StockNotificationsSheet';
-import ClockInReminder from '@/components/stock/layout/ClockInReminder';
+import { useClockInReminder } from '@/components/stock/layout/ClockInReminder';
 import OfflineBar from '@/components/stock/layout/OfflineBar';
 import { Toaster } from '@/app/stock/components/stock-toast';
 import { CompanyMark } from '@/components/ui/brand-mark';
@@ -167,6 +167,13 @@ export default function StockShell({ children }) {
     return pathname?.startsWith(cleanHref);
   };
 
+  const reminder = useClockInReminder({
+    t,
+    enabled: accessApproved && accessRole === 'salesperson' && !isActiveRoute('/stock/attendance'),
+    tenantId: accessTenant?.id,
+    userId: accessUser?.id,
+  });
+
   if (isLoading) {
     return <FullScreenLoading label="Loading…" />;
   }
@@ -263,15 +270,10 @@ export default function StockShell({ children }) {
         />
         </div>
         <OfflineBar language={language} />
-        <Toaster />
+        <Toaster reminder={reminder} />
 
         <main className="flex-1">
           <div className="mx-auto w-full max-w-[1600px]">
-            {accessRole === 'salesperson' ? (
-              <div className="print:hidden">
-                <ClockInReminder t={t} onAttendancePage={isActiveRoute('/stock/attendance')} />
-              </div>
-            ) : null}
             {children}
           </div>
         </main>
