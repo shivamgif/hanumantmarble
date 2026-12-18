@@ -3,6 +3,7 @@
 import { TabTrack } from './components/tab-track';
 import Link from 'next/link';
 import { PageSkeleton } from '@/components/ui/skeleton';
+import { Odometer } from '@/components/ui/motion';
 import { useContext, useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
@@ -1512,6 +1513,8 @@ export default function StockDashboard() {
     const barColor = standing.bar;
     const fmt = (v) => `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
     const label = `${fmt(value)} / ${fmt(goal)} — ${pct}%`;
+    // The sold figure rolls to a new value when a refresh brings one; both copies roll alike, so they stay aligned.
+    const figure = <><Odometer value={value} format={fmt} />&nbsp;/ {fmt(goal)} — {pct}%</>;
     const fill = Math.min(pct, 100);
     return (
       <Link
@@ -1532,7 +1535,7 @@ export default function StockDashboard() {
           aria-valuetext={label}
           className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
         >
-          <span className="absolute inset-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums text-foreground">{label}</span>
+          <span className="absolute inset-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums text-foreground">{figure}</span>
           {fill > 0 && (
             <div className={`absolute inset-y-0 left-0 overflow-hidden rounded-full ${barColor}`} style={{ width: `${fill}%` }}>
               <span
@@ -1540,7 +1543,7 @@ export default function StockDashboard() {
                 className={`absolute inset-y-0 left-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums ${achieved ? 'text-slate-900' : 'text-white'}`}
                 style={{ width: `${10000 / fill}%` }}
               >
-                {label}
+                {figure}
               </span>
             </div>
           )}

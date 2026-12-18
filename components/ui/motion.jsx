@@ -40,7 +40,7 @@ function Digit({ value }) {
  * never for a total that changes while someone types.
  */
 export function Odometer({ value, format = (n) => Number(n || 0).toLocaleString('en-IN'), className }) {
-  const text = format(value);
+  const text = typeof value === 'string' ? value : format(value); // a string is shown as already formatted
   return (
     <span className={cn('inline-flex tabular-nums', className)}>
       <span className="sr-only">{text}</span>
