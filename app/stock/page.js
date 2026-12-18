@@ -126,6 +126,7 @@ export default function StockDashboard() {
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [dashboardReady, setDashboardReady] = useState(false);
   const [error, setError] = useState(null);
   // The shell already knows the role, so the first paint is the right one; the dashboard's answer wins once it arrives.
   // (It used to start as stock_maintainer, so managers saw the loaders' strip for a moment.)
@@ -141,7 +142,8 @@ export default function StockDashboard() {
   const [arrivalSearch, setArrivalSearch] = useState('');
   const [dispatchSearch, setDispatchSearch] = useState('');
   // Back from an estimate opened with a row's ＋: the list as it was left.
-  const [stockBack] = useState(() => savedList('/stock', searchParams));
+  const inventoryKey = `/stock/${accessTenant?.id}/${accessUser?.id}/items`;
+  const [stockBack] = useState(() => savedList(inventoryKey, searchParams));
   const [stockSearch, setStockSearch] = useState(stockBack.search || '');
   const [stockLocation, setStockLocation] = useState(stockBack.location || '');
   // Typing into the inventory list: 'rates' or 'count', and what was typed so far.
@@ -153,10 +155,10 @@ export default function StockDashboard() {
   const [receivingOrder, setReceivingOrder] = useState(null); // the purchase form is for this order
   const [arrivalSort, setArrivalSort] = useState({ key: 'datetime', direction: 'desc' });
   const [dispatchSort, setDispatchSort] = useState({ key: 'datetime', direction: 'desc' });
-  const [stockSort, setStockSort] = useState({ key: 'sku', direction: 'asc' });
+  const [stockSort, setStockSort] = useState(stockBack.sort || { key: 'sku', direction: 'asc' });
   // Null until the user picks a tab, so the role-based default can win once the
   // dashboard tells us who is looking.
-  const [pickedTableView, setActiveTableView] = useState(null);
+  const [pickedTableView, setActiveTableView] = useState(stockBack.page ? 'items' : null);
   const [processedDeepLink, setProcessedDeepLink] = useState('');
   const [highlightedShipmentKey, setHighlightedShipmentKey] = useState(null);
   const [arrivalExpandedId, setArrivalExpandedId] = useState(null);
@@ -290,6 +292,7 @@ export default function StockDashboard() {
         });
         if (mounted) {
           setData(json);
+          setDashboardReady(true);
           if (json.role) setAccessRole(json.role);
           if (json.suggestions) setSuggestions(json.suggestions);
         }
@@ -1215,20 +1218,27 @@ export default function StockDashboard() {
     if (key !== stockFilterKey.current) { stockFilterKey.current = key; setStockPage(1); }
   }, [stockSearch, stockLocation]);
   // Back where the list was scrolled to, once its rows are there.
-  const stockScroll = useRef(stockBack.scroll || 0);
+  const restoreStock = useRef(Boolean(stockBack.page));
   useEffect(() => {
-    if (!data || !stockScroll.current) return;
-    const top = stockScroll.current;
-    stockScroll.current = 0;
-    requestAnimationFrame(() => window.scrollTo(0, top));
-  }, [data]);
+    if (!dashboardReady || loading || !restoreStock.current || activeTableView !== 'items') return;
+    const frame = requestAnimationFrame(() => {
+      restoreStock.current = false;
+      const table = document.querySelector('#current-stock table')?.parentElement;
+      if (table) table.scrollTop = stockBack.tableScroll || 0;
+      window.scrollTo({ top: stockBack.scroll || 0, behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dashboardReady, loading, activeTableView, stockBack]);
   // ＋ on a row: a new estimate with that product on its first line; Back returns here.
   const quoteItem = useMemo(() => (canSell(accessUser) ? (item) => {
-    saveList('/stock', { search: stockSearch, location: stockLocation, page: stockPage });
+    saveList(inventoryKey, {
+      search: stockSearch, location: stockLocation, page: stockPage, sort: stockSort,
+      tableScroll: document.querySelector('#current-stock table')?.parentElement?.scrollTop || 0,
+    });
     // Like markReturn, plus the Stock tab, whatever this role opens on.
     window.history.replaceState(null, '', '/stock?view=items&back=1');
     router.push(`/stock/invoices?new=estimate&item=${item.id}`);
-  } : null), [accessUser, stockSearch, stockLocation, stockPage, router]);
+  } : null), [accessUser, inventoryKey, stockSearch, stockLocation, stockPage, stockSort, router]);
 
   const stockPagination = useMemo(() => paginateRows(stockRows, stockPage, pageSize), [stockRows, stockPage, pageSize]);
   const arrivalPagination = useMemo(() => {
@@ -1257,7 +1267,10 @@ export default function StockDashboard() {
   }, [dispatches, dispatchTotal, dispatchPage, pageSize]);
   const previewItemPagination = useMemo(() => paginateRows(previewState.items || [], previewItemsPage, pageSize), [previewState.items, previewItemsPage, pageSize]);
 
-  useEffect(() => { setStockPage((p) => Math.min(p, stockPagination.pageCount)); }, [stockPagination.pageCount]);
+  // The empty skeleton and a stale cached dashboard must not clamp a restored page.
+  useEffect(() => {
+    if (dashboardReady) setStockPage((p) => Math.min(p, stockPagination.pageCount));
+  }, [dashboardReady, stockPagination.pageCount]);
   useEffect(() => { setArrivalPage((p) => Math.min(p, arrivalPagination.pageCount)); }, [arrivalPagination.pageCount]);
   useEffect(() => { setDispatchPage((p) => Math.min(p, dispatchPagination.pageCount)); }, [dispatchPagination.pageCount]);
   useEffect(() => { setPreviewItemsPage((p) => Math.min(p, previewItemPagination.pageCount)); }, [previewItemPagination.pageCount]);
