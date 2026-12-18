@@ -96,7 +96,7 @@ export function DayBookPanel({ business, role, me, isApprover, refreshKey, onCha
 
   const vouchers = state.data?.vouchers || [];
   return (
-    <section className="glass-panel overflow-hidden rounded-lg">
+    <section className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
       <div className="flex flex-wrap items-end gap-2 border-b border-border p-4">
         {['from', 'to'].map((key) => (
           <label key={key} className="text-xs">
@@ -237,7 +237,7 @@ export function OutstandingPanel({ business, refreshKey, t }) {
           ))}
         </div>
       ) : null}
-      <div className="glass-panel overflow-hidden rounded-lg">
+      <div className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
         {!data?.parties.length ? <Empty state={state} t={t} /> : (
           <ul className="divide-y divide-border">
             {data.parties.map((party) => (
@@ -325,7 +325,7 @@ export function LedgersPanel({ business, isApprover, refreshKey, onChanged, noti
           <div className="flex items-end"><button type="submit" className={PILL_PRIMARY_BUTTON_CLASS}>{t('save')}</button></div>
         </form>
       ) : null}
-      <div className="glass-panel overflow-x-auto rounded-lg">
+      <div className="glass-panel overflow-x-auto rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
         {!ledgers.length ? <Empty state={state} t={t} /> : (
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-muted/60 text-left text-xs text-slate-500">
@@ -651,7 +651,7 @@ export function GstReturnsPanel({ business, isApprover, refreshKey, onChanged, n
 
       {!data ? <Empty state={state} t={t} /> : (
         <>
-          <div className="glass-panel overflow-x-auto rounded-lg p-4">
+          <div className="glass-panel overflow-x-auto rounded-lg p-4 max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
             <h3 className="mb-2 font-semibold">GSTR-1 · {data.business.gstin}</h3>
             <table className="w-full min-w-[40rem] text-sm">
               <thead className="text-xs text-slate-500">
@@ -710,7 +710,7 @@ export function GstReturnsPanel({ business, isApprover, refreshKey, onChanged, n
             ) : null}
           </div>
 
-          <div className="glass-panel overflow-x-auto rounded-lg p-4">
+          <div className="glass-panel overflow-x-auto rounded-lg p-4 max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
             <h3 className="mb-2 font-semibold">GSTR-3B</h3>
             {data.gstr3b.purchasesWithoutGstin.count ? (
               <p className="mb-2 rounded-lg bg-muted px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
@@ -866,7 +866,7 @@ export function ReportsPanel({ business, refreshKey, t }) {
   const state = useJson(`/api/stock/accounts/reports?${query}`, refreshKey);
   const data = state.data;
   const file = `${kind}-${business.id}-${ranged ? `${range.from}-to-` : ''}${range.to}.csv`;
-  const card = 'glass-panel overflow-x-auto rounded-lg p-4';
+  const card = 'glass-panel overflow-x-auto rounded-lg p-4 max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0';
   const totalRow = (label, amount, strong = true) => (
     <tr className={`border-t border-border ${strong ? 'font-semibold' : ''}`}><td className="px-2 py-2">{label}</td><td className="px-2 py-2 text-right tabular-nums">{money2(amount)}</td></tr>
   );
