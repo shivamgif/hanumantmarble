@@ -112,6 +112,13 @@ export default function BrandedLoginPage({ returnTo = '/', isInline = false }) {
         return;
       }
 
+      // Inline (inside StockShell): the shell read "signed out" once on mount and
+      // a client-side replace keeps it mounted, so the page needed a manual
+      // refresh. A real reload re-reads the session and keeps the page they were on.
+      if (isInline) {
+        window.location.reload();
+        return;
+      }
       router.replace(returnTo || '/');
     } catch (authFailure) {
       setSignInError('An unexpected authentication error occurred.');

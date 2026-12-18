@@ -111,7 +111,9 @@ export const POST = stockRoute(async function POST(request) {
     if (existing) {
       await db
         .updateTable('account')
-        .set({ password: hashed, updatedAt: new Date() })
+        // Better Auth 1.7 only accepts a credential login whose accountId is the
+        // user id; old imported logins held the email there and were locked out.
+        .set({ password: hashed, accountId: baUser.id, updatedAt: new Date() })
         .where('id', '=', existing.id)
         .execute();
     } else {
