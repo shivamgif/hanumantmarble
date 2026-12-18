@@ -9,8 +9,10 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
 import { Ban, Check, Clock, Copy, Download, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
 import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
+import { unitRate } from '@/lib/price-list.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
+import { addEstimateLine } from '@/lib/form-draft.mjs';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -56,6 +58,16 @@ const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, dispatched: Truck, al
 const FILTER_LABELS = { pending: 'estimates' };
 
 const invoiceItemRow = () => ({ ...createDispatchItemRow(), hsnCode: '', gstRate: '18' });
+
+/** A line for one stock item, filled the way picking it in the form fills it (dispatch-form.js). */
+const productLine = (item) => (item ? {
+  ...invoiceItemRow(),
+  itemId: String(item.id),
+  itemLabel: item.name || '',
+  itemCategory: item.unit_of_measure === 'bag' ? 'bag' : item.unit_of_measure === 'sqft' ? 'stone' : 'tile',
+  hsnCode: item.hsn_code || '',
+  ratePerUnit: Number(item.list_rate) > 0 ? String(unitRate(item.list_rate, 'box', item.pieces_per_box)) : '',
+} : null);
 
 /** A new estimate: place of supply defaults to the business's own state and city; the seller to whoever raises it. */
 const blankInvoice = ({ branch = null, stateCode = '', city = '', seller = null } = {}) => ({
@@ -325,6 +337,21 @@ export default function InvoicesPage() {
   // True once the form is reset for a brand-new estimate: what may come back as a draft.
   const [blankReady, setBlankReady] = useState(false);
   const draft = useFormDraft(form, 'estimate', { userId: accessUser?.id, active: sheetOpen && blankReady });
+  // Wait for a decision before changing the restored customer's estimate.
+  const [draftChoice, setDraftChoice] = useState(null);
+  const [preparing, setPreparing] = useState(false);
+  const opening = useRef(0);
+  const closeEditor = () => {
+    opening.current += 1;
+    setDraftChoice(null);
+    setSheetOpen(false);
+  };
+  const resumeWithItem = () => {
+    const items = form.getValues('items') || [];
+    const next = addEstimateLine(items, draftChoice.line, invoiceItemRow());
+    if (next !== items) form.setValue('items', next, { shouldDirty: true });
+    setDraftChoice(null);
+  };
 
   /** The list's own query, shared with its CSV export. */
   const listUrl = useCallback((params) => {
@@ -397,13 +424,17 @@ export default function InvoicesPage() {
   }, [canRaise, loadFormSetup]);
 
   /** Opens the estimate form: blank for a new one, prefilled to review `invoice`, or to `copy` it into a new one. */
-  const openEstimateForm = useCallback(async (invoice = null, { copy = false, customerId = null } = {}) => {
+  const openEstimateForm = useCallback(async (invoice = null, { copy = false, customerId = null, itemId = null } = {}) => {
     setNotice(null);
+    const request = ++opening.current;
+    setDraftChoice(null);
+    setPreparing(true);
     setBlankReady(false);
     setEditing(copy ? null : invoice);
     setSheetOpen(true);
     try {
       const setup = formSetup || await loadFormSetup();
+      if (request !== opening.current) return;
       setFormSetup(setup);
       if (invoice) {
         form.reset(copy ? copyToForm(invoice) : estimateToForm(invoice));
@@ -425,21 +456,35 @@ export default function InvoicesPage() {
         });
         // From a customer's page: theirs from the start, so no older draft belongs here.
         const { customer } = customerId ? await fetch(`/api/stock/customers/${customerId}`).then(readJson) : {};
+        // From a stock row's ＋: that product on the first line, priced from the list like a picked one.
+        const line = itemId ? productLine(setup.items.find((item) => Number(item.id) === itemId)) : null;
+        if (line) blank.items = [line];
+        if (request !== opening.current) return;
+        const saved = !customer && line && draft.read();
+        if (saved) setDraftChoice({ line, customer: saved.customerName, exists: saved.items?.some((row) => String(row.itemId) === line.itemId) });
         form.reset(customer ? { ...blank, customerId: String(customer.id), customerName: customer.name, customerPhoneNumber: customer.phone || '' } : blank);
         setBlankReady(!customer);
       }
       if (!setup.branches.length) setNotice({ type: 'warning', message: t('branchHint') });
     } catch (err) {
-      setNotice({ type: 'error', message: err.message });
+      if (request === opening.current) {
+        setNotice({ type: 'error', message: err.message });
+        setSheetOpen(false);
+      }
+    } finally {
+      if (request === opening.current) setPreparing(false);
     }
-  }, [form, formSetup, loadFormSetup, t, accessUser?.id]);
-  const openNewEstimate = useCallback((customerId) => openEstimateForm(null, { customerId: Number(customerId) || null }), [openEstimateForm]);
+  }, [form, formSetup, loadFormSetup, t, accessUser?.id, draft.read]);
+  const openNewEstimate = useCallback((customerId, itemId) => openEstimateForm(null, { customerId: Number(customerId) || null, itemId: Number(itemId) || null }), [openEstimateForm]);
 
   // ?new=estimate, from the topbar's "New estimate" command. Waits for the
   // access user so a viewer who cannot raise one just lands on the list.
   const router = useRouter();
   const wantsNewEstimate = searchParams.get('new') === 'estimate';
   const customerParam = searchParams.get('customer');
+  const itemParam = searchParams.get('item');
+  // ?review=<id>, from an estimate's own page: its form, as the list's Review opens it.
+  const reviewParam = searchParams.get('review');
   // ?creditNote=<invoiceId>[&shipment=<id>], from a dispatch's "Raise credit note";
   // ?purchaseNote=<purchaseId>, from a purchase's "Raise debit note".
   const creditNoteParam = searchParams.get('creditNote');
@@ -458,8 +503,19 @@ export default function InvoicesPage() {
     if (!accessUser || handledNewRef.current) return;
     handledNewRef.current = true;
     router.replace('/stock/invoices');
-    if (canRaise) openNewEstimate(customerParam);
-  }, [wantsNewEstimate, customerParam, accessUser, canRaise, openNewEstimate, router]);
+    if (canRaise) openNewEstimate(customerParam, itemParam);
+  }, [wantsNewEstimate, customerParam, itemParam, accessUser, canRaise, openNewEstimate, router]);
+
+  const handledReview = useRef(null);
+  useEffect(() => {
+    if (!reviewParam || handledReview.current === reviewParam) return;
+    handledReview.current = reviewParam;
+    router.replace('/stock/invoices');
+    fetch(`/api/stock/sales-invoices/${Number(reviewParam)}`, { cache: 'no-store' })
+      .then(readJson)
+      .then((json) => { if (json.canEdit) openEstimateForm(json.invoice); })
+      .catch((err) => setToast({ type: 'error', message: err.message }));
+  }, [reviewParam, router, openEstimateForm]);
 
   const act = useCallback(async (invoice, action, extra = {}) => {
     setBusyId(invoice.id);
@@ -536,7 +592,9 @@ export default function InvoicesPage() {
       if (approve) {
         await act(editing, 'approve');
       } else {
-        setToast({ type: 'success', message: editing ? json.message : t('saved') });
+        // A new estimate: one tap to it, for its status and, once approved, sharing.
+        const id = !editing && json.invoice?.id;
+        setToast({ type: 'success', message: editing ? json.message : t('saved'), action: id ? { label: t('open'), onClick: () => router.push(`/stock/invoices/${id}`) } : undefined });
         if (!editing) setFilter('pending');
         setRefreshKey((k) => k + 1);
       }
@@ -545,7 +603,7 @@ export default function InvoicesPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [t, editing, act, blankReady, draft]);
+  }, [t, editing, act, blankReady, draft, router]);
 
   const exportInvoices = useCallback(async () => {
     setExporting(true);
@@ -1044,16 +1102,37 @@ export default function InvoicesPage() {
         ) : null}
       </section>
 
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] md:max-w-[1100px]">
+      <Sheet open={sheetOpen} onOpenChange={(next) => { if (!next) closeEditor(); }}>
+        <SheetContent side="right" className="w-full max-w-none overflow-y-auto scroll-pb-36 bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] md:max-w-[1100px]">
           <SheetHeader className="border-b border-border pb-4">
             <SheetTitle className="text-base">
               {editing ? `${t('reviewEstimate')} · ${editing.proforma_number || `#${editing.id}`}` : t('newEstimate')}
             </SheetTitle>
             <SheetDescription className="text-xs">{editing ? t('reviewEstimateDesc') : t('newEstimateDesc')}</SheetDescription>
           </SheetHeader>
-          <DraftNotice draft={draft} />
-          {formSetup ? (
+          {!preparing && !draftChoice && <DraftNotice draft={draft} />}
+          {preparing ? <ListSkeleton rows={6} /> : draftChoice ? (
+            <section className="mt-5 space-y-3" aria-labelledby="estimate-draft-title">
+              <h3 id="estimate-draft-title" className="font-semibold">
+                {language === 'hi' ? 'अधूरा एस्टिमेट' : 'Unsaved estimate'}{draftChoice.customer ? ` · ${draftChoice.customer}` : ''}
+              </h3>
+              <p className="text-sm">{draftChoice.line.itemLabel}</p>
+              <p className="text-sm text-muted-foreground">
+                {language === 'hi' ? 'नया शुरू करने पर पुराना ड्राफ़्ट हट जाएगा।' : 'Starting fresh discards the previous draft.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={resumeWithItem}>
+                  {draftChoice.exists ? (language === 'hi' ? 'जारी रखें' : 'Resume') : (language === 'hi' ? 'जारी रखें और जोड़ें' : 'Resume & add')}
+                </button>
+                <button type="button" className={PILL_BUTTON_CLASS} onClick={() => { draft.startFresh(); setDraftChoice(null); }}>
+                  {language === 'hi' ? 'नया शुरू करें' : 'Start fresh'}
+                </button>
+                <button type="button" className={PILL_BUTTON_CLASS} onClick={closeEditor}>
+                  {language === 'hi' ? 'रद्द करें' : 'Cancel'}
+                </button>
+              </div>
+            </section>
+          ) : formSetup ? (
             <InvoiceFormContent
               form={form}
               itemsFieldArray={itemsFieldArray}

@@ -43,6 +43,7 @@ import {
   formatCompactINR,
   formatHours,
 } from '../../components/dashboard-ui';
+import { Odometer } from '@/components/ui/motion';
 import { deriveSpotlight } from '../lib/spotlight.mjs';
 import { deriveStreak, streakTier, goalTier, projectMonth } from '../lib/streak.mjs';
 import { ACTIVE_DOT, BAR, BAR_CURSOR, CHART_MARGIN, DataTable, GRID, KitTooltip, LINE_CURSOR, Legend, OTHER, RankedBars, SERIES, ScopeTag, Sparkline, X_AXIS, Y_AXIS, useTableView } from './chart-kit';
@@ -196,7 +197,7 @@ function StatTile({ label, value, sub, change, spark }) {
   return (
     <div className={`${TILE} ${NARROW}`}>
       <TileHead label={label} right={change == null ? null : <TrendCapsule value={change} isPositive={change >= 0} />} />
-      <div className={`mt-2 ${FIGURE}`}>{value}</div>
+      <div className={`mt-2 ${FIGURE}`}>{typeof value === 'string' ? <Odometer value={value} /> : value}</div>
       <div className="mt-1 truncate text-xs text-muted-foreground">{sub}</div>
       <div className="mt-auto pt-3">{spark}</div>
     </div>
@@ -246,7 +247,7 @@ export function MyPerformanceHero({ data, target, targetKind, pct, expectedPct, 
               right={<TierChip tier={standing}>{t(standing.key)}</TierChip>}
             />
             <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
-              <span className={FIGURE}>{formatCompactINR(value)}</span>
+              <span className={FIGURE}><Odometer value={formatCompactINR(value)} /></span>
               <span className="text-sm tabular-nums text-muted-foreground">/ {formatCompactINR(target)}</span>
               <span className={`text-sm font-semibold tabular-nums ${standing.color}`}>{Math.round(pct)}%</span>
             </div>

@@ -43,7 +43,10 @@ export const GET = stockRoute(async function GET(request, context) {
     }
     // canShare: may send it to the customer on WhatsApp (everyone who can open it, bar a read-only admin).
     const canShare = normalizeStockRole(gate.appUser.role) !== 'read_only_admin';
-    return NextResponse.json({ invoice, seller: await sellerFor(invoice), canShare });
+    // canEdit: may open it in the estimate form (the list's own rule): approvers review, a seller edits their own un-issued one.
+    const canEdit = invoice.status === 'pending' && !invoice.dispatch_id && (getRoleFlags(gate.appUser.role).canApprove
+      || (Number(invoice.created_by_user_id) === Number(gate.appUser.id) && !invoice.proforma_number));
+    return NextResponse.json({ invoice, seller: await sellerFor(invoice), canShare, canEdit });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to load invoice', detail: error.message }, { status: 500 });
   }

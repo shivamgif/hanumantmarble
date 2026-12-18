@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
+import { useRef } from 'react';
 import { Bell, Check, ChevronsUpDown, Eye, EyeOff, GripVertical, Languages, MoonStar, RotateCcw, SlidersHorizontal, SunMedium, LogOut, ChevronLeft, ChevronRight } from 'lucide-react';
-import { DragGhost, usePointerSort } from '@/hooks/usePointerSort';
+import { DRAG_EASE, DRAG_LIFT, DragGhost, usePointerSort } from '@/hooks/usePointerSort';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { TENANT_COOKIE } from '@/lib/tenant-cookie';
+import { switchTheme, useFlip } from '@/components/ui/motion';
 
 // Dashboard is always the first link: no grip, and nothing drops above it.
 const PINNED_NAV = new Set(['/stock']);
@@ -82,6 +84,9 @@ export default function StockSidebar({
     pinned: PINNED_NAV,
   });
   const shownNav = collapsed ? navigationItems : sort.list.filter((item) => !item.hidden);
+  // Neighbours slide out of the dragged link's way instead of jumping.
+  const navRef = useRef(null);
+  useFlip(navRef, shownNav.map(navId).join('|'));
   const hiddenNav = allNavItems.filter((item) => item.hidden);
   const setHidden = (href, hidden) => onNavChange(allNavItems.map((item) => (item.href === href ? { ...item, hidden } : item)));
 
@@ -143,7 +148,7 @@ export default function StockSidebar({
 
       {/* Nav */}
       <div className={`flex-1 overflow-y-auto py-2 custom-scrollbar ${collapsed ? 'px-4' : 'px-4'}`}>
-        <nav className="space-y-1">
+        <nav ref={navRef} className="space-y-1">
           {shownNav.map((item) => {
             const pinned = PINNED_NAV.has(item.href);
             const dragging = sort.dragId === item.href;
@@ -152,7 +157,8 @@ export default function StockSidebar({
                 key={item.href}
                 data-sort-scope="nav"
                 data-sort-id={item.href}
-                className={`group/nav relative rounded-lg ${dragging ? 'opacity-60 outline-dashed outline-1 outline-border' : ''}`}
+                data-flip={item.href}
+                className={`group/nav relative rounded-lg ${DRAG_EASE} ${dragging ? DRAG_LIFT : ''}`}
               >
                 <SidebarNavItem
                   Icon={item.icon}
@@ -267,7 +273,7 @@ export default function StockSidebar({
             ) : null}
             <button
               type="button"
-              onClick={() => setTheme(isDarkTheme ? 'light' : 'dark')}
+              onClick={(event) => switchTheme(setTheme, isDarkTheme ? 'light' : 'dark', event)}
               aria-label={isDarkTheme ? 'Switch to light mode' : 'Switch to dark mode'}
               className={iconButtonClass}
             >

@@ -47,6 +47,77 @@
   }
 }
 
+/* Success tick (components/ui/motion.jsx Checkmark): ring, then check, 220ms. */
+@keyframes draw-stroke {
+  to { stroke-dashoffset: 0; }
+}
+
+.draw-check > * {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-stroke 140ms var(--ease-out) forwards;
+}
+
+.draw-check > path {
+  animation-delay: 80ms;
+}
+
+/* One small pop when a count or a saved state changes (cart badge, wishlist heart). */
+@keyframes count-pop {
+  40% { transform: scale(1.18); }
+}
+
+.count-pop {
+  animation: count-pop 250ms var(--ease-out);
+}
+
+/* Theme reveal (motion.jsx switchTheme): the new theme is clipped in by JS, so
+   the default cross-fade is off. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* <details> opens and closes on its natural height, where the browser can
+   (interpolate-size); elsewhere it snaps open as before. */
+details {
+  interpolate-size: allow-keywords;
+}
+
+details::details-content {
+  height: 0;
+  overflow: clip;
+  transition: height 200ms var(--ease-out), content-visibility 200ms allow-discrete;
+}
+
+details[open]::details-content {
+  height: auto;
+}
+
+/* The tab strip's selected chip slides between tabs (tab-track.js): the tabs
+   drop their own chip while the strip draws one under them. */
+.tab-scroll[data-slide] > .glass-chip:not([data-tab-indicator]) {
+  background: none;
+  box-shadow: none;
+}
+
+[data-tab-indicator] {
+  transition: transform 180ms var(--ease-out), width 180ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+
+/* A 44px tap area around a smaller visible control, centred on it. The
+   control must be positioned (relative/absolute), which this leaves to it. */
+.hit-area::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
 /* Reduced motion means a gentler equivalent, not no feedback: keep the opacity
    cross-fade so reveals still read as arriving, drop every translate, scale and
    loop. Unlayered, so it outranks the @layer components rules below. */
@@ -71,6 +142,20 @@
 
   .animate-rise {
     animation: fade-in 200ms ease-out both;
+  }
+
+  .draw-check > * {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .count-pop {
+    animation: none;
+  }
+
+  details::details-content,
+  [data-tab-indicator] {
+    transition: none;
   }
 
   .skeleton::after {

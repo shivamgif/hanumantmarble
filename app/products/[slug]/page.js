@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useWishlist } from '@/lib/wishlist';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -34,7 +35,8 @@ export default function ProductPage() {
   const [selectedVariant, setSelectedVariant] = useState(product?.variants?.[0] || null);
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState('description');
-  const [isWishlisted, setIsWishlisted] = useState(false);
+  const wishlist = useWishlist();
+  const isWishlisted = !!product && wishlist.ids.includes(product.id);
   const [addedToCart, setAddedToCart] = useState(false);
 
   if (!product) {
@@ -119,7 +121,17 @@ export default function ProductPage() {
                   </div>
                   {/* Wishlist Button */}
                   <button
-                    onClick={() => setIsWishlisted(!isWishlisted)}
+                    onClick={(event) => {
+                      // A small pop on saving, from the press itself, so a reload never plays it.
+                      const heart = event.currentTarget.firstElementChild;
+                      if (!isWishlisted && heart) {
+                        heart.classList.add('count-pop');
+                        heart.addEventListener('animationend', () => heart.classList.remove('count-pop'), { once: true });
+                      }
+                      wishlist.toggle(product.id);
+                    }}
+                    aria-pressed={isWishlisted}
+                    aria-label={language === 'hi' ? 'विशलिस्ट' : 'Save to wishlist'}
                     className={cn(
                       "absolute top-4 right-4 h-10 w-10 rounded-full flex items-center justify-center transition duration-300 shadow-lg",
                       isWishlisted 

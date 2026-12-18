@@ -13,10 +13,13 @@ export function useFormDraft(form, name, { userId, active }) {
   const typed = useRef(false);
   const key = userId ? `${DRAFT_PREFIX}${name}:${userId}` : '';
 
+  const read = useCallback(() => {
+    try { return key ? unpackDraft(localStorage.getItem(key)) : null; } catch { return null; }
+  }, [key]);
+
   useEffect(() => {
     if (!active || !key) return undefined;
-    let saved = null;
-    try { saved = unpackDraft(localStorage.getItem(key)); } catch { /* storage blocked */ }
+    const saved = read();
     // Blank stays the form's default, so "Start fresh" is a plain reset.
     if (saved) form.reset({ ...form.getValues(), ...saved }, { keepDefaultValues: true });
     typed.current = Boolean(saved);
@@ -28,7 +31,7 @@ export function useFormDraft(form, name, { userId, active }) {
       try { localStorage.setItem(key, packDraft(values)); } catch { /* full or blocked: the form still works */ }
     });
     return () => subscription.unsubscribe();
-  }, [active, key, form]);
+  }, [active, key, form, read]);
 
   const clear = useCallback(() => {
     typed.current = false;
@@ -41,5 +44,5 @@ export function useFormDraft(form, name, { userId, active }) {
     form.reset();
   }, [clear, form]);
 
-  return { restored: active && restored, clear, startFresh };
+  return { restored: active && restored, read, clear, startFresh };
 }

@@ -3,6 +3,7 @@
 import { TabTrack } from './components/tab-track';
 import Link from 'next/link';
 import { PageSkeleton } from '@/components/ui/skeleton';
+import { Odometer } from '@/components/ui/motion';
 import { useContext, useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
@@ -57,6 +58,8 @@ import { ShipmentPreviewSheet } from './components/shipment-preview-sheet';
 import { ShowroomPanel } from './components/showroom-panel';
 import { WRITE_ROLES } from './components/showroom-section';
 import { showroomSplit } from '@/lib/stock-showroom';
+import { inventoryAt } from '@/lib/location-stock.mjs';
+import { saveList, savedList } from '@/lib/list-return';
 import { StockToast, useToastNotice } from './components/stock-toast';
 import { useInvoiceText } from './components/invoice-form';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
@@ -124,6 +127,7 @@ export default function StockDashboard() {
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [dashboardReady, setDashboardReady] = useState(false);
   const [error, setError] = useState(null);
   // The shell already knows the role, so the first paint is the right one; the dashboard's answer wins once it arrives.
   // (It used to start as stock_maintainer, so managers saw the loaders' strip for a moment.)
@@ -138,7 +142,11 @@ export default function StockDashboard() {
   useToastNotice(dispatchNotice);
   const [arrivalSearch, setArrivalSearch] = useState('');
   const [dispatchSearch, setDispatchSearch] = useState('');
-  const [stockSearch, setStockSearch] = useState('');
+  // Back from an estimate opened with a row's ＋: the list as it was left.
+  const inventoryKey = `/stock/${accessTenant?.id}/${accessUser?.id}/items`;
+  const [stockBack] = useState(() => savedList(inventoryKey, searchParams));
+  const [stockSearch, setStockSearch] = useState(stockBack.search || '');
+  const [stockLocation, setStockLocation] = useState(stockBack.location || '');
   // Typing into the inventory list: 'rates' or 'count', and what was typed so far.
   const [stockMode, setStockModeState] = useState(null);
   const [stockEdits, setStockEdits] = useState({});
@@ -148,15 +156,15 @@ export default function StockDashboard() {
   const [receivingOrder, setReceivingOrder] = useState(null); // the purchase form is for this order
   const [arrivalSort, setArrivalSort] = useState({ key: 'datetime', direction: 'desc' });
   const [dispatchSort, setDispatchSort] = useState({ key: 'datetime', direction: 'desc' });
-  const [stockSort, setStockSort] = useState({ key: 'sku', direction: 'asc' });
+  const [stockSort, setStockSort] = useState(stockBack.sort || { key: 'sku', direction: 'asc' });
   // Null until the user picks a tab, so the role-based default can win once the
   // dashboard tells us who is looking.
-  const [pickedTableView, setActiveTableView] = useState(null);
+  const [pickedTableView, setActiveTableView] = useState(stockBack.page ? 'items' : null);
   const [processedDeepLink, setProcessedDeepLink] = useState('');
   const [highlightedShipmentKey, setHighlightedShipmentKey] = useState(null);
   const [arrivalExpandedId, setArrivalExpandedId] = useState(null);
   const [dispatchExpandedId, setDispatchExpandedId] = useState(null);
-  const [stockPage, setStockPage] = useState(1);
+  const [stockPage, setStockPage] = useState(stockBack.page || 1);
   const [arrivalPage, setArrivalPage] = useState(1);
   const [dispatchPage, setDispatchPage] = useState(1);
   const [arrivals, setArrivals] = useState([]);
@@ -285,6 +293,7 @@ export default function StockDashboard() {
         });
         if (mounted) {
           setData(json);
+          setDashboardReady(true);
           if (json.role) setAccessRole(json.role);
           if (json.suggestions) setSuggestions(json.suggestions);
         }
@@ -1181,11 +1190,12 @@ export default function StockDashboard() {
   // dispatch rows come from server — no client-side filtering or sorting needed
 
   const stockRows = useMemo(() => getSortedRows(
-    (data?.activeItems || []).filter((item) => {
-      const query = normalizeSearchValue(stockSearch);
-      if (!query) return true;
-      return [item.sku, item.name, item.size_label, item.last_slab_size_label, item.current_whole_qty, item.current_sqft, item.current_broken_qty, item.showroom_whole_qty, item.showroom_sqft, item.reorder_level].some((value) => matchesQuery(value, query));
-    }),
+    inventoryAt(data?.activeItems || [], stockLocation, stockMode)
+      .filter((item) => {
+        const query = normalizeSearchValue(stockSearch);
+        if (!query) return true;
+        return [item.sku, item.name, item.brand_name, item.division_name, item.type_name, item.finish, item.size_label, item.last_slab_size_label, item.current_whole_qty, item.current_sqft, item.current_broken_qty, item.showroom_whole_qty, item.showroom_sqft, item.reorder_level].some((value) => matchesQuery(value, query));
+      }),
     stockSort,
     {
       sku: (item) => item.sku || '',
@@ -1201,7 +1211,35 @@ export default function StockDashboard() {
       showroom: (item) => showroomSplit(item).total,
       reorder: (item) => Number(item.reorder_level || 0),
     }
-  ), [data?.activeItems, stockSearch, stockSort]);
+  ), [data?.activeItems, stockSearch, stockSort, stockLocation, stockMode]);
+  // A new search or godown starts at its first page (not on the first render, which may be a return).
+  const stockFilterKey = useRef(`${stockSearch}|${stockLocation}`);
+  useEffect(() => {
+    const key = `${stockSearch}|${stockLocation}`;
+    if (key !== stockFilterKey.current) { stockFilterKey.current = key; setStockPage(1); }
+  }, [stockSearch, stockLocation]);
+  // Back where the list was scrolled to, once its rows are there.
+  const restoreStock = useRef(Boolean(stockBack.page));
+  useEffect(() => {
+    if (!dashboardReady || loading || !restoreStock.current || activeTableView !== 'items') return;
+    const frame = requestAnimationFrame(() => {
+      restoreStock.current = false;
+      const table = document.querySelector('#current-stock table')?.parentElement;
+      if (table) table.scrollTop = stockBack.tableScroll || 0;
+      window.scrollTo({ top: stockBack.scroll || 0, behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dashboardReady, loading, activeTableView, stockBack]);
+  // ＋ on a row: a new estimate with that product on its first line; Back returns here.
+  const quoteItem = useMemo(() => (canSell(accessUser) ? (item) => {
+    saveList(inventoryKey, {
+      search: stockSearch, location: stockLocation, page: stockPage, sort: stockSort,
+      tableScroll: document.querySelector('#current-stock table')?.parentElement?.scrollTop || 0,
+    });
+    // Like markReturn, plus the Stock tab, whatever this role opens on.
+    window.history.replaceState(null, '', '/stock?view=items&back=1');
+    router.push(`/stock/invoices?new=estimate&item=${item.id}`);
+  } : null), [accessUser, inventoryKey, stockSearch, stockLocation, stockPage, stockSort, router]);
 
   const stockPagination = useMemo(() => paginateRows(stockRows, stockPage, pageSize), [stockRows, stockPage, pageSize]);
   const arrivalPagination = useMemo(() => {
@@ -1230,7 +1268,10 @@ export default function StockDashboard() {
   }, [dispatches, dispatchTotal, dispatchPage, pageSize]);
   const previewItemPagination = useMemo(() => paginateRows(previewState.items || [], previewItemsPage, pageSize), [previewState.items, previewItemsPage, pageSize]);
 
-  useEffect(() => { setStockPage((p) => Math.min(p, stockPagination.pageCount)); }, [stockPagination.pageCount]);
+  // The empty skeleton and a stale cached dashboard must not clamp a restored page.
+  useEffect(() => {
+    if (dashboardReady) setStockPage((p) => Math.min(p, stockPagination.pageCount));
+  }, [dashboardReady, stockPagination.pageCount]);
   useEffect(() => { setArrivalPage((p) => Math.min(p, arrivalPagination.pageCount)); }, [arrivalPagination.pageCount]);
   useEffect(() => { setDispatchPage((p) => Math.min(p, dispatchPagination.pageCount)); }, [dispatchPagination.pageCount]);
   useEffect(() => { setPreviewItemsPage((p) => Math.min(p, previewItemPagination.pageCount)); }, [previewItemPagination.pageCount]);
@@ -1460,9 +1501,110 @@ export default function StockDashboard() {
   if (error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
   if (!data) return <PageSkeleton />;
 
+  const goalCard = canSell(accessUser) && accessUser?.monthly_sales_goal != null ? (() => {
+    const goal = Number(accessUser.monthly_sales_goal);
+    const value = Number(data?.currentMonthDispatchValue ?? 0);
+    const pct = goal > 0 ? Math.round((value / goal) * 100) : 0;
+    const achieved = value >= goal && goal > 0;
+    const now = new Date();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    // Same standing rule as the My Performance page, so the two never disagree.
+    const standing = goalTier(pct, (now.getDate() / daysInMonth) * 100);
+    const barColor = standing.bar;
+    const fmt = (v) => `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    const label = `${fmt(value)} / ${fmt(goal)} — ${pct}%`;
+    // The sold figure rolls to a new value when a refresh brings one; both copies roll alike, so they stay aligned.
+    const figure = <><Odometer value={value} format={fmt} />&nbsp;/ {fmt(goal)} — {pct}%</>;
+    const fill = Math.min(pct, 100);
+    return (
+      <Link
+        href="/stock/analytics"
+        className="glass-panel flex items-center gap-2 rounded-lg px-4 py-2 transition-shadow hover:shadow-card-hover"
+      >
+        <p className="w-16 shrink-0 text-xs font-medium leading-tight text-muted-foreground">{getTranslation('stock.analytics.me.monthlyGoal', language)}</p>
+        {/* The figure sits inside the bar, printed twice: dark over the empty
+            track, light over the fill. The light copy is as wide as the whole
+            track (100/fill of the fill's width), so the two line up exactly
+            and the text stays readable wherever the fill edge falls. */}
+        <div
+          role="progressbar"
+          aria-label="Monthly sales goal"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.min(pct, 100)}
+          aria-valuetext={label}
+          className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+        >
+          <span className="absolute inset-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums text-foreground">{figure}</span>
+          {fill > 0 && (
+            <div className={`absolute inset-y-0 left-0 overflow-hidden rounded-full ${barColor}`} style={{ width: `${fill}%` }}>
+              <span
+                aria-hidden="true"
+                className={`absolute inset-y-0 left-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums ${achieved ? 'text-slate-900' : 'text-white'}`}
+                style={{ width: `${10000 / fill}%` }}
+              >
+                {figure}
+              </span>
+            </div>
+          )}
+        </div>
+        {/* Quiet while on track; speaks up when the goal is hit or the month slips. */}
+        {(achieved || (goal > 0 && standing.behind)) && (
+          <span className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${standing.color} ${standing.bg}`}>
+            {getTranslation(`stock.analytics.me.${standing.key}`, language)}
+          </span>
+        )}
+        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </Link>
+    );
+  })() : null;
+
+  // Salespeople only: the five dead items in their divisions most worth a
+  // sales call, biggest money first. The API never sends cost, so this
+  // can't leak purchase prices. One row at every width; on a phone the
+  // row scrolls sideways instead of stacking.
+  const sellFirstCard = accessRole === 'salesperson' && (data?.sellFirst?.items?.length ?? 0) > 0 ? (
+    <section aria-label={t('sellFirstTitle')} className="glass-panel rounded-lg p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-sm font-semibold text-foreground">
+          {t('sellFirstTitle')}
+          <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{t('sellFirstEyebrow')}</span>
+        </h2>
+        <p className="text-xs text-muted-foreground">{t('sellFirstSubtitle')}</p>
+      </div>
+      <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
+        {data.sellFirst.items.map((item) => {
+          const unit = item.unitOfMeasure === 'sqft' ? 'sqft' : item.unitOfMeasure === 'bag' ? t('bagsUnit') : t('boxes');
+          const details = [item.brandName, item.sizeLabel, item.divisionName].filter(Boolean).join(' · ');
+          const soldLine = item.lastSoldOn
+            ? `${t('lastSoldOn')} ${item.lastSoldOn.split('-').reverse().join('/')}`
+            : t('neverSold');
+          return (
+            <li
+              key={item.id}
+              title={[item.name, details, soldLine].filter(Boolean).join('\n')}
+              className="min-w-[10rem] flex-1 snap-start rounded-lg border border-border px-3 py-2"
+            >
+              <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+              <p className="mt-0.5 flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                <span className="text-foreground">
+                  {Number(item.availableQty).toLocaleString('en-IN', { maximumFractionDigits: 3 })} <span className="text-muted-foreground">{unit}</span>
+                </span>
+                <span className={`whitespace-nowrap ${item.daysIdle >= 120 ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                  {item.daysIdle} {t('daysIdle')}
+                </span>
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ) : null;
+
   return (
     <div className={`${CLASSES.contentWrap} overflow-x-clip`}>
-      <PageHeader icon={Boxes} title={t('stockControl')} />
+      {/* Phones: the tabs already say where you are; the stock search comes first. */}
+      <div className="max-md:hidden"><PageHeader icon={Boxes} title={t('stockControl')} /></div>
 
       <NeedsYou
         waiting={waiting}
@@ -1473,102 +1615,9 @@ export default function StockDashboard() {
         t={t}
       />
 
-      {canSell(accessUser) && accessUser?.monthly_sales_goal != null && (() => {
-        const goal = Number(accessUser.monthly_sales_goal);
-        const value = Number(data?.currentMonthDispatchValue ?? 0);
-        const pct = goal > 0 ? Math.round((value / goal) * 100) : 0;
-        const achieved = value >= goal && goal > 0;
-        const now = new Date();
-        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        // Same standing rule as the My Performance page, so the two never disagree.
-        const standing = goalTier(pct, (now.getDate() / daysInMonth) * 100);
-        const barColor = standing.bar;
-        const fmt = (v) => `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-        const label = `${fmt(value)} / ${fmt(goal)} — ${pct}%`;
-        const fill = Math.min(pct, 100);
-        return (
-          <Link
-            href="/stock/analytics"
-            className="glass-panel flex items-center gap-2 rounded-lg px-4 py-2 transition-shadow hover:shadow-card-hover"
-          >
-            <p className="w-16 shrink-0 text-xs font-medium leading-tight text-muted-foreground">{getTranslation('stock.analytics.me.monthlyGoal', language)}</p>
-            {/* The figure sits inside the bar, printed twice: dark over the empty
-                track, light over the fill. The light copy is as wide as the whole
-                track (100/fill of the fill's width), so the two line up exactly
-                and the text stays readable wherever the fill edge falls. */}
-            <div
-              role="progressbar"
-              aria-label="Monthly sales goal"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.min(pct, 100)}
-              aria-valuetext={label}
-              className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-            >
-              <span className="absolute inset-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums text-foreground">{label}</span>
-              {fill > 0 && (
-                <div className={`absolute inset-y-0 left-0 overflow-hidden rounded-full ${barColor}`} style={{ width: `${fill}%` }}>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-y-0 left-0 flex items-center justify-center whitespace-nowrap px-4 text-[11px] font-semibold tabular-nums ${achieved ? 'text-slate-900' : 'text-white'}`}
-                    style={{ width: `${10000 / fill}%` }}
-                  >
-                    {label}
-                  </span>
-                </div>
-              )}
-            </div>
-            {/* Quiet while on track; speaks up when the goal is hit or the month slips. */}
-            {(achieved || (goal > 0 && standing.behind)) && (
-              <span className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${standing.color} ${standing.bg}`}>
-                {getTranslation(`stock.analytics.me.${standing.key}`, language)}
-              </span>
-            )}
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-          </Link>
-        );
-      })()}
-
-      {/* Salespeople only: the five dead items in their divisions most worth a
-          sales call, biggest money first. The API never sends cost, so this
-          can't leak purchase prices. One row at every width; on a phone the
-          row scrolls sideways instead of stacking. */}
-      {accessRole === 'salesperson' && (data?.sellFirst?.items?.length ?? 0) > 0 && (
-        <section aria-labelledby="sell-first-title" className="glass-panel rounded-lg p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 id="sell-first-title" className="text-sm font-semibold text-foreground">
-              {t('sellFirstTitle')}
-              <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">{t('sellFirstEyebrow')}</span>
-            </h2>
-            <p className="text-xs text-muted-foreground">{t('sellFirstSubtitle')}</p>
-          </div>
-          <ul className="mt-3 flex gap-2 overflow-x-auto scrollbar-none snap-x">
-            {data.sellFirst.items.map((item) => {
-              const unit = item.unitOfMeasure === 'sqft' ? 'sqft' : item.unitOfMeasure === 'bag' ? t('bagsUnit') : t('boxes');
-              const details = [item.brandName, item.sizeLabel, item.divisionName].filter(Boolean).join(' · ');
-              const soldLine = item.lastSoldOn
-                ? `${t('lastSoldOn')} ${item.lastSoldOn.split('-').reverse().join('/')}`
-                : t('neverSold');
-              return (
-                <li
-                  key={item.id}
-                  title={[item.name, details, soldLine].filter(Boolean).join('\n')}
-                  className="min-w-[10rem] flex-1 snap-start rounded-lg border border-border px-3 py-2"
-                >
-                  <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
-                  <p className="mt-0.5 flex items-baseline justify-between gap-2 text-xs tabular-nums">
-                    <span className="text-foreground">
-                      {Number(item.availableQty).toLocaleString('en-IN', { maximumFractionDigits: 3 })} <span className="text-muted-foreground">{unit}</span>
-                    </span>
-                    <span className={`whitespace-nowrap ${item.daysIdle >= 120 ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                      {item.daysIdle} {t('daysIdle')}
-                    </span>
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+      {(goalCard || sellFirstCard) && (
+        // Phones fold these into Insights under the stock search (StockItemsTable).
+        <div className="space-y-4 max-md:hidden sm:space-y-6">{goalCard}{sellFirstCard}</div>
       )}
 
       {activeTableView === 'items' && (
@@ -1577,6 +1626,10 @@ export default function StockDashboard() {
             tabs={tabsBar}
             allItems={data?.activeItems || []}
             kpis={<StockStatsGrid {...stockStats} />}
+            insights={goalCard || sellFirstCard ? <>{goalCard}{sellFirstCard}</> : null}
+            location={stockLocation}
+            setLocation={setStockLocation}
+            onQuote={quoteItem}
             pagination={stockPaginationWithPage}
             sort={stockSort}
             setSort={setStockSort}

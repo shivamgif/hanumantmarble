@@ -84,7 +84,7 @@ export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
       )}
       {canApprove && toLoad.waiting > 0 ? (
         <p className="border-t border-border px-4 py-3 text-xs text-amber-700 dark:text-amber-400">
-          <Link href="/stock/settings?tab=tally" className="hover:underline">{fill(tc.toLoadWaiting, { n: toLoad.waiting })}</Link>
+          <Link href="/stock/settings?tab=tally&tally=products&part=items" className="hover:underline">{fill(tc.toLoadWaiting, { n: toLoad.waiting })}</Link>
         </p>
       ) : null}
     </section>

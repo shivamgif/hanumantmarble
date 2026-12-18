@@ -1,7 +1,9 @@
 "use client";
 
 import { useAuthUser, withPageAuthRequiredCompat } from '@/lib/auth-client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { collapseOut, useFlip } from '@/components/ui/motion';
+import { useWishlist } from '@/lib/wishlist';
 import Link from 'next/link';
 import Image from 'next/image';
 import { SavedDesigns } from "@/components/showroom/Showroom";
@@ -20,25 +22,23 @@ function WishlistPage() {
   const { addItem } = useCart();
   const allProducts = getAllProducts();
   
-  // Initialize with some products from the actual catalog
-  const [wishlistItems, setWishlistItems] = useState(
-    allProducts.slice(0, 3).map(p => ({
+  const { ids, remove } = useWishlist();
+  const wishlistItems = ids
+    .map(id => allProducts.find(p => p.id === id))
+    .filter(Boolean)
+    .map(p => ({
       id: p.id,
       slug: p.slug,
       name: language === 'hi' ? p.nameHi : p.name,
       price: p.price,
       image: p.mainImage,
       category: language === 'hi' ? p.categoryHi : p.category
-    }))
-  );
-  const [removingId, setRemovingId] = useState(null);
-
-  const removeFromWishlist = (id) => {
-    setRemovingId(id);
-    setTimeout(() => {
-      setWishlistItems(wishlistItems.filter(item => item.id !== id));
-      setRemovingId(null);
-    }, 300);
+    }));
+  // The card fades and closes, then the rest of the grid slides into place.
+  const gridRef = useRef(null);
+  useFlip(gridRef, ids.join('|'));
+  const removeFromWishlist = (id, event) => {
+    collapseOut(event.currentTarget.closest('[data-flip]')).then(() => remove(id));
   };
 
   const handleAddToCart = (item) => {
@@ -125,14 +125,12 @@ function WishlistPage() {
           </Card>
         ) : (
           /* Wishlist Items Grid */
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div ref={gridRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {wishlistItems.map((item, index) => (
               <Card 
                 key={item.id} 
-                className={cn(
-                  "group bg-card border border-border shadow-card hover:shadow-card-hover transition-shadow duration-200 overflow-hidden",
-                  removingId === item.id ? "scale-[0.98] opacity-0" : "hover:-translate-y-1"
-                )}
+                data-flip={item.id}
+                className="group bg-card border border-border shadow-card hover:shadow-card-hover transition-shadow duration-200 overflow-hidden"
                 style={{ animationDelay: `${index * 100}ms` }}
               >
                 <CardContent className="p-0 relative">
@@ -190,7 +188,7 @@ function WishlistPage() {
                     <Link href={`/products/${item.slug}`}>
                       <h3 className="font-semibold text-lg mb-1 group-hover:text-primary transition-colors line-clamp-1">{item.name}</h3>
                     </Link>
-                    <p className="text-2xl font-semibold tabular-nums text-primary mb-4">₹{item.price.toLocaleString()}</p>
+                    <p className="text-2xl font-semibold tabular-nums text-primary mb-4">₹{Number(item.price || 0).toLocaleString('en-IN')}</p>
                     
                     <div className="flex gap-2">
                       <Button 
@@ -205,7 +203,7 @@ function WishlistPage() {
                         variant="outline"
                         size="icon"
                         className="rounded-full hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors"
-                        onClick={() => removeFromWishlist(item.id)}
+                        onClick={(event) => removeFromWishlist(item.id, event)}
                         title="Remove from wishlist"
                       >
                         <Trash2 className="h-4 w-4" />

@@ -3,10 +3,11 @@
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
-import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { parseWordList, unitKind } from '@/lib/tally-products.mjs';
-import { TallyItems } from './tally-items';
+import { TallyDivisionGaps, TallyItems } from './tally-items';
+import { TabTrack } from './tab-track';
 import { TallyTwins } from './tally-twins';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
@@ -45,23 +46,32 @@ export function TallyProducts({ ask, send, run }) {
   const [newNames, setNewNames] = useState({}); // same key → typed name
   const [pasted, setPasted] = useState('');
 
-  const load = useCallback(() => {
+  // After a save only that part's own unsaved marks are cleared; the others keep theirs.
+  const load = useCallback((done, savedGroups = []) => {
+    setError('');
     fetch(API, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Could not load Tally products');
         setData(json);
-        setWords({});
-        setEdits({});
-        setChoice({});
-        setNewNames({});
-        setPasted('');
-        setWsel(new Set());
-        setGsel(new Set());
+        if (!done || done === 'words') { setWords({}); setEdits({}); setPasted(''); setWsel(new Set()); }
+        if (done === 'groups') {
+          const committed = new Set(savedGroups);
+          const clearSaved = (values) => Object.fromEntries(Object.entries(values).filter(([k]) => !committed.has(k.slice(0, k.lastIndexOf('|')))));
+          setChoice(clearSaved);
+          setNewNames(clearSaved);
+          setGsel((old) => toggled(old, committed, false));
+        }
       })
       .catch((err) => setError(err.message));
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
+  const [part, setPart] = useState(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('part')));
+  // Missing group from the Items part: over to Groups, at that group.
+  const goToGroup = useCallback((key) => {
+    setPart('groups');
+    requestAnimationFrame(() => document.getElementById(`tally-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }, []);
 
   if (!data) return <div className={CLASSES.card}><p className={SUBTLE}>{error || 'Loading Tally products…'}</p></div>;
 
@@ -72,7 +82,7 @@ export function TallyProducts({ ask, send, run }) {
     const rows = decidedWords.map(([word, d]) => ({ word, fix: d.keep ? null : d.fix }));
     ask(`Save ${plural(rows.length, 'word', 'words')}?`,
       `${rows.slice(0, 15).map((r) => (r.fix ? `${r.word} → ${r.fix}` : `${r.word} is right`)).join('; ')}${rows.length > 15 ? `; and ${rows.length - 15} more` : ''}. Fixes apply to every product name the app makes from Tally, now and later.`,
-      () => run({ title: `Saving ${plural(rows.length, 'word', 'words')}`, finish: (n) => `${plural(n, 'word', 'words')} saved.`, after: load,
+      () => run({ title: `Saving ${plural(rows.length, 'word', 'words')}`, finish: (n) => `${plural(n, 'word', 'words')} saved.`, after: () => load('words'),
         steps: [{ label: 'Saving', rows, size: 500, url: API, body: (b) => ({ action: 'fix_words', words: b }) }] }));
   };
   // Marks every ticked word at once: with its correction, or as right as it is.
@@ -131,7 +141,7 @@ export function TallyProducts({ ask, send, run }) {
     const rows = tickedGroups;
     ask(`Confirm ${plural(rows.length, 'stock group', 'stock groups')}?`,
       `${rows.slice(0, 10).map((g) => `${label(g)} → ${FIELDS.map(([f, list]) => nameOf(g, f, list)).join(' · ')}`).join('; ')}${rows.length > 10 ? `; and ${rows.length - 10} more` : ''}.`,
-      () => run({ title: `Confirming ${plural(rows.length, 'stock group', 'stock groups')}`, finish: (n) => `${plural(n, 'group', 'groups')} linked.`, after: load,
+      () => run({ title: `Confirming ${plural(rows.length, 'stock group', 'stock groups')}`, finish: (n) => `${plural(n, 'group', 'groups')} linked.`, after: (sent) => load('groups', rows.slice(0, sent).map(gKey)),
         steps: [{ label: 'Confirming', rows, size: 50, url: API, body: (b) => ({
           action: 'link_groups',
           groups: b.map((g) => ({ group: g.group, unit: g.unit, ...Object.fromEntries(FIELDS.map(([f]) => [f, asChoice(valueOf(g, f), newNameOf(g, f))])) })),
@@ -147,6 +157,18 @@ export function TallyProducts({ ask, send, run }) {
   const GROUP_COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]';
   const shownWords = data.words.slice(0, shown);
 
+  // Five separate jobs, one shown at a time; each keeps its unsaved work while another is open.
+  const itemsToDo = data.groups.reduce((n, g) => n + ['check', 'pick', 'create', 'match'].reduce((m, k) => m + (g.products?.[k] || 0), 0), 0);
+  const parts = [
+    ['spelling', 'Spelling', data.words.length],
+    ['groups', 'Stock groups', data.groups.filter((g) => !g.link).length],
+    ['items', 'Products', itemsToDo],
+    ['twins', 'Duplicates', null],
+    ['divisions', 'Divisions', data.gaps.length],
+  ];
+  // Opens on the first job with work, in the order they are best done.
+  const current = parts.some(([k]) => k === part) ? part : (parts.slice(0, 3).find(([, , n]) => n)?.[0] ?? 'items');
+
   return (
     <div className={CLASSES.card}>
       <h2 className={`${CLASSES.title} flex items-center gap-2`}><Package className="h-4 w-4" /> Tally products</h2>
@@ -154,8 +176,17 @@ export function TallyProducts({ ask, send, run }) {
         Before Tally&apos;s items become app products: fix the spelling in their names, and say what each Tally stock group is.
         Tally itself is never changed.
       </p>
+      {error ? <p role="alert" className="text-sm text-rose-700">{error} <button type="button" className={PILL_BUTTON_CLASS} onClick={() => load('retry')}>Retry</button></p> : null}
+      <div className="mt-4"><TabTrack role="tablist" aria-label="Tally product jobs">
+        {parts.map(([key, title, n]) => (
+          <button key={key} type="button" role="tab" aria-selected={current === key} onClick={() => setPart(key)} className={tabButtonClass(current === key)}>
+            {title}
+            {n ? <span className="rounded-full bg-muted px-2 text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-400">{n.toLocaleString('en-IN')}</span> : null}
+          </button>
+        ))}
+      </TabTrack></div>
 
-      <div className="mt-4 space-y-2">
+      <div className="mt-4 space-y-2" hidden={current !== 'spelling'}>
         <h3 className={SECTION}>Spelling ({data.words.length} to look at)</h3>
         <p className={SUBTLE}>
           Words that look like a slip of a more common word. Many are real design names: keep those as they are.
@@ -233,7 +264,7 @@ export function TallyProducts({ ask, send, run }) {
                     <span className={SUBTLE}> · {d.confirmed_by || 'someone'} {day(d.confirmed_at)}</span></span>
                   <button type="button" className={PILL_BUTTON_CLASS} onClick={() => ask(`Undo ${d.word}?`,
                     'The word goes back on the list to look at. Product names already made are not changed.',
-                    () => send('PATCH', { action: 'undo_word', word: d.word }, `${d.word} is back on the list.`, API).then((json) => { if (json) load(); }))}>Undo</button>
+                    () => send('PATCH', { action: 'undo_word', word: d.word }, `${d.word} is back on the list.`, API).then((json) => { if (json) load('undo'); }))}>Undo</button>
                 </div>
               ))}
             </div>
@@ -241,7 +272,7 @@ export function TallyProducts({ ask, send, run }) {
         ) : null}
       </div>
 
-      <div className="mt-6 space-y-2">
+      <div className="mt-4 space-y-2" hidden={current !== 'groups'}>
         <h3 className={SECTION}>Stock groups ({data.groups.length})</h3>
         <p className={SUBTLE}>
           Each Tally stock group and unit, with the items that have stock or moved this year. The brand, type and division
@@ -250,11 +281,11 @@ export function TallyProducts({ ask, send, run }) {
         {data.groups.length ? (
           <div className={LIST_CLASS}>
             <div className={`${HEAD_CLASS} ${GROUP_COLS}`}><span /><span>Tally stock group</span>{FIELDS.map(([, , title]) => <span key={title}>{title}</span>)}</div>
-            {data.groups.map((g, i) => {
+            {data.groups.map((g) => {
               const category = unitKind(g.unit).category;
               const can = pendingGroups.includes(g);
               return (
-                <div key={gKey(g)} id={`tally-group-${i}`} className={`${rowClass(can && gsel.has(gKey(g)))} ${GROUP_COLS} scroll-mt-24`}>
+                <div key={gKey(g)} id={`tally-group-${gKey(g)}`} className={`${rowClass(can && gsel.has(gKey(g)))} ${GROUP_COLS} scroll-mt-24`}>
                   <RowCheck label={`Select ${label(g)}`} checked={can && gsel.has(gKey(g))} disabled={!can} onChange={(on) => setGsel((x) => toggled(x, [gKey(g)], on))} />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2"><b className="font-medium">{spaces(g.group) || 'No group'}</b><Chip dot={false}>{g.unit || 'no unit'}</Chip>{groupStatus(g)}</div>
@@ -296,8 +327,11 @@ export function TallyProducts({ ask, send, run }) {
         ) : null}
       </div>
 
-      <TallyItems groups={data.groups} gaps={data.gaps} wordsLeft={data.words.length} ask={ask} send={send} run={run} reload={load} />
-      <TallyTwins ask={ask} run={run} />
+      <div hidden={current !== 'items'}>
+        <TallyItems groups={data.groups} wordsLeft={data.words.length} ask={ask} send={send} run={run} reload={() => load('items')} onGoGroup={goToGroup} />
+      </div>
+      {current === 'twins' ? <TallyTwins ask={ask} run={run} /> : null}
+      {current === 'divisions' ? <TallyDivisionGaps gaps={data.gaps} ask={ask} send={send} reload={() => load('divisions')} /> : null}
     </div>
   );
 }

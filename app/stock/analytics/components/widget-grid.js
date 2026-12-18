@@ -4,7 +4,8 @@ import { useRef, useState } from 'react';
 import { EyeOff, GripHorizontal, LayoutGrid, RotateCcw, Eye } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SPANS, snapSpan } from '@/lib/layout-prefs.mjs';
-import { DragGhost, usePointerSort } from '@/hooks/usePointerSort';
+import { DRAG_EASE, DRAG_LIFT, DragGhost, usePointerSort } from '@/hooks/usePointerSort';
+import { useFlip } from '@/components/ui/motion';
 
 // Static strings so Tailwind keeps them.
 const SPAN_CLASS = { 4: 'lg:col-span-4', 6: 'lg:col-span-6', 8: 'lg:col-span-8', 12: 'lg:col-span-12' };
@@ -29,6 +30,8 @@ export function WidgetGrid({ items, widgets, onChange, t }) {
     isVisible: (item) => widgets[item.id] && !item.hidden,
   });
   const shown = sort.list.filter((item) => widgets[item.id] && !item.hidden);
+  // Widgets slide out of the dragged one's way, and to their new place on a keyboard move.
+  useFlip(gridRef, shown.map((item) => item.id).join('|'));
   const update = (id, patch) => onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
 
   const resizeProps = (item, title) => ({
@@ -77,7 +80,8 @@ export function WidgetGrid({ items, widgets, onChange, t }) {
               id={`widget-${item.id}`}
               data-sort-scope="widgets"
               data-sort-id={item.id}
-              className={`group/widget relative flex min-w-0 flex-col ${SPAN_CLASS[span]} ${dragging ? 'rounded-lg opacity-60 outline-dashed outline-2 outline-offset-2 outline-border' : ''}`}
+              data-flip={item.id}
+              className={`group/widget relative flex min-w-0 flex-col rounded-lg ${SPAN_CLASS[span]} ${DRAG_EASE} ${dragging ? DRAG_LIFT : ''}`}
             >
               {/* Move + hide, on the card's top edge, outside its content. */}
               <div className={`absolute -top-3 left-1/2 z-10 flex h-6 -translate-x-1/2 items-center rounded-full border border-border bg-card px-0.5 shadow-sm ${dragging || resize?.id === item.id ? 'opacity-100' : REVEAL}`}>

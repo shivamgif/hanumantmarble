@@ -95,6 +95,11 @@ export function usePointerSort(items, onCommit, { scope, getId = (item) => item.
   return { list: drag?.list ?? items, dragId: drag?.id ?? null, ghost: drag, gripProps };
 }
 
+/** The item being dragged: lifted where it will land (the drop position), not faded. */
+export const DRAG_LIFT = 'z-10 scale-[1.02] bg-card shadow-float ring-1 ring-primary/40';
+/** On every sortable item, so lifting and settling ease rather than snap. */
+export const DRAG_EASE = 'transition-[transform,box-shadow] duration-150 motion-reduce:transition-none';
+
 /** The name chip that follows the pointer during a drag. */
 export function DragGhost({ ghost }) {
   if (!ghost) return null;

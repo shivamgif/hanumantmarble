@@ -666,7 +666,10 @@
       "needsYou": "Needs attention",
       "moveToShowroom": "Move to showroom",
       "pickToMove": "Open the item you want to move, then choose the quantity under Showroom.",
-      "addPhoto": "Add photo"
+      "addPhoto": "Add photo",
+      "allLocations": "All locations",
+      "insights": "Goal and insights",
+      "addToEstimate": "Add to a new estimate"
     },
     "admin": {
       "loading": "Loading admin dashboard...",
@@ -732,8 +735,6 @@
       "governanceIdentified": "System governance and administrative logic identified",
       "requiringOversight": "pending items requiring oversight. System stability is currently",
       "activeStatus": "Active",
-      "toggleInsights": "Explain",
-      "syncLogs": "Refresh",
       "systemMetric": "System Metric",
       "units": "Units",
       "deepLogic": "Deep Logic:",

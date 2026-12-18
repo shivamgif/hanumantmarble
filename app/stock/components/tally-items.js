@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { sameProductKey, unitKind } from '@/lib/tally-products.mjs';
@@ -49,7 +49,7 @@ function startChoice(row) {
   return { to: 'create', ...row.create, pieces: row.create.pieces ?? '', on: !row.create.doubtful };
 }
 
-export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) {
+export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGroup }) {
   const [open, setOpen] = useState(null); // group key
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
@@ -59,27 +59,60 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
   const [typed, setTyped] = useState({}); // Tally name → text in "other product"
   const [findGroup, setFindGroup] = useState('');
   const [find, setFind] = useState('');
+  const top = useRef(null);
+  const origin = useRef(null);
+  const pending = useRef(null);
+  useEffect(() => {
+    if (open) {
+      top.current?.scrollIntoView({ block: 'start' });
+      top.current?.querySelector('[data-all-groups]')?.focus({ preventScroll: true });
+    } else if (origin.current) {
+      const { y, key } = origin.current;
+      origin.current = null;
+      window.scrollTo({ top: y, behavior: 'instant' });
+      const button = [...top.current.querySelectorAll('[data-group]')].find((el) => el.dataset.group === key);
+      button?.focus({ preventScroll: true });
+    }
+  }, [open]);
 
-  const loadGroup = useCallback((key) => {
+  const group = groups.find((g) => groupKey(g) === open);
+  // A group may be linked or remapped while this panel is hidden. Refresh the
+  // proposals, retaining the person's choices for rows they actually edited.
+  const mapping = JSON.stringify([group?.link?.brandId, group?.link?.typeId, group?.link?.divisionId]);
+  const defaults = useRef(null);
+  const loadGroup = useCallback((key, preserve = false) => {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     setError('');
-    fetch(`${API}?group=${encodeURIComponent(key)}`, { cache: 'no-store' })
+    fetch(`${API}?group=${encodeURIComponent(key)}`, { cache: 'no-store', signal: request.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Could not load the items');
-        setView(json);
-        setChoice(Object.fromEntries(json.rows.map((r) => [r.name, startChoice(r)])));
-        setTyped({});
-        setShown(PAGE);
+        if (request.signal.aborted) return;
+        const previous = preserve && defaults.current?.key === key ? defaults.current.rows : null;
+        const initial = Object.fromEntries(json.rows.map((r) => [r.name, startChoice(r)]));
+        defaults.current = { key, rows: initial };
+        setChoice((edits) => previous ? Object.fromEntries(json.rows.map(({ name, link }) => [
+          name, !link && edits[name] && edits[name] !== previous[name] ? edits[name] : initial[name],
+        ])) : initial);
+        if (!previous) {
+          setTyped({});
+          setShown(PAGE);
+        }
+        setView({ ...json, mapping });
         const counts = Object.fromEntries(STATES.map(([s]) => [s, json.rows.filter((r) => r.state === s).length]));
         setFilter((f) => (counts[f] ? f : STATES.find(([s]) => counts[s])?.[0] ?? 'linked'));
       })
-      .catch((err) => setError(err.message));
-  }, []);
-  useEffect(() => { if (open) loadGroup(open); }, [open, loadGroup]);
+      .catch((err) => { if (!request.signal.aborted) setError(err.message); });
+  }, [mapping]);
+  useEffect(() => {
+    if (open) loadGroup(open, true);
+    return () => pending.current?.abort();
+  }, [open, loadGroup]);
 
   const products = useMemo(() => new Map((view?.products || []).map((p) => [p.id, p])), [view]);
   const byLabel = useMemo(() => new Map((view?.products || []).map((p) => [productLabel(p), p.id])), [view]);
-  const group = groups.find((g) => groupKey(g) === open);
   const tile = group ? unitKind(group.unit).category === 'tile' : false;
 
   const set = (name, patch) => setChoice((c) => ({ ...c, [name]: { ...c[name], ...patch } }));
@@ -198,12 +231,24 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
     );
   };
 
+  const todoOf = (g) => { const p = g.products || {}; return (p.check || 0) + (p.pick || 0) + (p.create || 0) + (p.match || 0); };
+  const openGroup = (key) => {
+    if (!open) origin.current = { key, y: window.scrollY };
+    setError('');
+    defaults.current = null;
+    setView(null);
+    setFind('');
+    setOpen(key);
+  };
+  // After a group, the next one down the list that still has items to do (then from the top).
+  const at = groups.findIndex((g) => groupKey(g) === open);
+  const nextGroup = open ? [...groups.slice(at + 1), ...groups.slice(0, Math.max(at, 0))].find((g) => todoOf(g) > 0) : null;
   const gq = spaces(findGroup).toUpperCase();
   const shownGroups = groups.filter((g) => !gq || `${spaces(g.group)} ${g.unit}`.toUpperCase().includes(gq));
   const actionLabel = [toLink.length ? `Link ${plural(toLink.length, 'item', 'items')}` : '', makes.length ? `Make ${plural(makes.length, 'product', 'products')}` : ''].filter(Boolean).join(' · ');
 
   return (
-    <div className="mt-6 space-y-2">
+    <div ref={top} className="mt-6 scroll-mt-32 space-y-2">
       <h3 className={SECTION}>Products</h3>
       <p className={SUBTLE}>
         Which app product each Tally item is. Open a stock group, tick the rows (or select all), then link or make them together.
@@ -211,25 +256,25 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
       </p>
       {wordsLeft ? (
         <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-          {plural(wordsLeft, 'spelling word is', 'spelling words are')} still to look at (above). Products made before then keep Tally&apos;s spelling.
+          {plural(wordsLeft, 'spelling word is', 'spelling words are')} left in Spelling. Products made before then keep Tally&apos;s spelling.
         </p>
       ) : null}
-      {groups.length > 6 ? (
+      {!open && groups.length > 6 ? (
         <div className="relative max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input aria-label="Find a stock group" placeholder="Find a stock group" value={findGroup} onChange={(e) => setFindGroup(e.target.value)} className={SEARCH_CLASS} />
         </div>
       ) : null}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {/* One group at a time: opening one replaces the list, so its items are never below every other group. */}
+      {!open ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {shownGroups.map((g) => {
-          const p = g.products || {};
-          const todo = (p.check || 0) + (p.pick || 0) + (p.create || 0) + (p.match || 0);
-          const done = p.linked || 0;
+          const todo = todoOf(g);
+          const done = g.products?.linked || 0;
           const on = open === groupKey(g);
           return (
-            <button key={groupKey(g)} type="button" aria-pressed={on}
-              onClick={() => { setView(null); setFind(''); setOpen(on ? null : groupKey(g)); }}
-              className={`rounded-lg border px-4 py-3 text-left transition hover:-translate-y-px hover:shadow-card-hover ${on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border bg-card'}`}>
+            <button key={groupKey(g)} type="button" data-group={groupKey(g)}
+              onClick={() => openGroup(on ? null : groupKey(g))}
+              className={`rounded-lg border px-4 py-3 text-left transition-[transform,box-shadow,border-color] duration-150 hover:shadow-card-hover active:scale-[0.99] active:duration-80 ${on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border bg-card'}`}>
               <span className="flex items-start justify-between gap-2">
                 <span className="min-w-0 truncate text-sm font-medium" title={g.group}>{spaces(g.group) || 'No group'}</span>
                 <Chip dot={false}>{g.unit}</Chip>
@@ -244,19 +289,24 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
             </button>
           );
         })}
-      </div>
-      {error ? <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p> : null}
-      {open && view ? (
-        <div className={`${CLASSES.card} space-y-4`}>
+      </div> : null}
+      {open ? (
+        <div key={open} className={`${CLASSES.card} animate-rise space-y-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="flex items-center gap-2 text-sm font-semibold">{spaces(group?.group) || 'No group'} <Chip dot={false}>{group?.unit}</Chip></h4>
-            <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setOpen(null)}><X /> Close</button>
+            <button type="button" className={PILL_BUTTON_CLASS} data-all-groups onClick={() => setOpen(null)}><ChevronLeft /> All groups</button>
+            <h4 className="order-last flex w-full items-center gap-2 text-sm font-semibold sm:order-none sm:w-auto sm:flex-1">{spaces(group?.group) || 'No group'} <Chip dot={false}>{group?.unit}</Chip></h4>
+            {nextGroup ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => openGroup(groupKey(nextGroup))}>Next group with work <ChevronRight /></button> : null}
           </div>
+          {error ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-700 dark:text-rose-400">
+              {error}
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => loadGroup(open, true)}>Retry</button>
+            </div>
+          ) : !view || view.mapping !== mapping ? <p role="status" className={SUBTLE}>Loading…</p> : <>
           {!view.groupLinked ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
-              First confirm this stock group (above): new products take its brand, type and division. Linking to existing products works already.
-              <button type="button" className={PILL_BUTTON_CLASS}
-                onClick={() => document.getElementById(`tally-group-${groups.findIndex((g) => groupKey(g) === open)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+              First confirm this stock group: new products take its brand, type and division. Linking to existing products works already.
+              <button type="button" className={PILL_BUTTON_CLASS} onClick={() => onGoGroup?.(open)}>
                 Go to the group
               </button>
             </div>
@@ -296,10 +346,19 @@ export function TallyItems({ groups, gaps, wordsLeft, ask, send, run, reload }) 
             {actionLabel ? <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={go}>{actionLabel}</button> : null}
             {toCreate.length && !view.groupLinked ? <Chip tone="amber">{plural(toCreate.length, 'new product waits', 'new products wait')} for the group</Chip> : null}
           </SelectBar>
+          </>}
         </div>
-      ) : open ? <p className={SUBTLE}>Loading…</p> : null}
+      ) : null}
 
-      <h3 className={`${SECTION} pt-4`}>Salespeople&apos;s divisions ({gaps.length})</h3>
+    </div>
+  );
+}
+
+/** Salespeople who sold, in Tally, products of a division they don't have here. */
+export function TallyDivisionGaps({ gaps, ask, send, reload }) {
+  return (
+    <div className="mt-4 space-y-2">
+      <h3 className={SECTION}>Salespeople&apos;s divisions ({gaps.length})</h3>
       <p className={SUBTLE}>
         A dispatch is refused when its products are in a division the salesperson doesn&apos;t have. These salespeople sold such
         products in Tally this year (counted once their items are linked).

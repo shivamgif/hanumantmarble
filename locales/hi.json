@@ -665,7 +665,10 @@
       "needsYou": "ध्यान दें",
       "moveToShowroom": "शोरूम भेजें",
       "pickToMove": "जो आइटम भेजना है उसे खोलें, फिर शोरूम में मात्रा चुनें।",
-      "addPhoto": "फ़ोटो जोड़ें"
+      "addPhoto": "फ़ोटो जोड़ें",
+      "allLocations": "सभी जगह",
+      "insights": "लक्ष्य और जानकारी",
+      "addToEstimate": "नए एस्टिमेट में जोड़ें"
     },
     "admin": {
       "loading": "लोड हो रहा है...",
@@ -731,8 +734,6 @@
       "governanceIdentified": "सिस्टम शासन और प्रशासनिक तर्क ने",
       "requiringOversight": "लंबित आइटमों की पहचान की है जिनके लिए निरीक्षण आवश्यक है। सिस्टम स्थिरता वर्तमान में",
       "activeStatus": "सक्रिय",
-      "toggleInsights": "समझाएँ",
-      "syncLogs": "रीफ़्रेश करें",
       "systemMetric": "सिस्टम मेट्रिक्स",
       "units": "इकाइयां",
       "deepLogic": "डीप लॉजिक:",

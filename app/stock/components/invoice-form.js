@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useWatch } from 'react-hook-form';
-import { Check, FileText, MapPin, Package, Plus, Send, Truck, Wallet, X } from 'lucide-react';
+import { Check, ChevronDown, FileText, MapPin, Package, Pencil, Plus, Send, Truck, Wallet, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import { SelectField } from '@/components/ui/select';
-import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, saleGstRate } from '@/lib/gst-invoice.mjs';
+import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, lineQty, lineUnit, saleGstRate } from '@/lib/gst-invoice.mjs';
+import { collapseOut } from '@/components/ui/motion';
 import { customerFill } from '@/lib/customer-fill.mjs';
 import { useInvoiceText } from './invoice-document';
 import { CustomerPhoneNameFields, FormSectionTitle, StockDateField, StockFormField, SuggestComboboxField, SaveKey } from './stock-form-fields';
@@ -180,6 +181,45 @@ function TextareaFormField({ control, name, label }) {
  * on approval. Editing (an approver's review) passes `submitLabel`, and
  * `onSubmitAndApprove` when they may approve it in the same step.
  */
+// An optional part of the form, folded to its title until it is wanted. It
+// opens by itself when it already holds something or has a mistake to fix.
+function FormFold({ open, onToggle, icon, title, description, children }) {
+  return (
+    <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className={`group ${FORM_SECTION_CLASS}`}>
+      <summary className="flex cursor-pointer list-none items-start justify-between gap-2 rounded-lg focus-ring [&::-webkit-details-marker]:hidden">
+        <FormSectionTitle icon={icon} title={title} description={description} />
+        <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+const lineDone = (row) => Boolean(row?.itemId) && lineQty(row) > 0 && Number(row.ratePerUnit) > 0;
+
+// A finished product line, folded to one row: what, how much, for how much.
+// A tap opens it again for editing.
+function LineSummary({ row, index, label, onOpen, onRemove }) {
+  const qty = lineQty(row);
+  return (
+    <div className="flex items-center rounded-lg border border-border">
+      <button type="button" onClick={onOpen} aria-expanded="false" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-4 py-2 text-left transition-colors duration-80 active:bg-muted focus-ring">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{row.itemLabel}</span>
+          <span className="block text-xs tabular-nums text-muted-foreground">{label} {index + 1} · {qty.toLocaleString('en-IN')} {lineUnit(row)}</span>
+        </span>
+        <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{formatRupees(qty * Number(row.ratePerUnit))}</span>
+        <Pencil className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+      {onRemove ? (
+        <button type="button" onClick={onRemove} aria-label="Remove item" title="Remove item" className="mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-muted dark:text-red-400">
+          <X className="h-4 w-4" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function InvoiceFormContent({
   form,
   itemsFieldArray,
@@ -261,6 +301,33 @@ export function InvoiceFormContent({
       : null),
     [items, charges, sellerState, billToStateCode, gstById]
   );
+
+  // Lines: every finished line but the last folds to a summary; one opened by
+  // hand stays open until the next line is added. Lines added after the form
+  // opened rise in; a removed one collapses and the rest settle.
+  const linesRef = useRef(null);
+  const [openLines, setOpenLines] = useState(() => new Set());
+  const firstLines = useRef(null);
+  if (!firstLines.current) firstLines.current = new Set(itemsFieldArray.fields.map((f) => f.id));
+  const lastLineId = itemsFieldArray.fields.at(-1)?.id;
+  const addLine = () => { setOpenLines(new Set()); onAddItem(); };
+  const removeLine = (index) => {
+    const id = itemsFieldArray.fields[index]?.id;
+    const el = linesRef.current?.querySelector(`[data-line="${id}"]`);
+    collapseOut(el).then(() => {
+      const at = itemsFieldArray.fields.findIndex((f) => f.id === id);
+      if (at >= 0) itemsFieldArray.remove(at);
+    });
+  };
+  // Optional sections: open when filled or wrong, or when opened by hand.
+  const notes = useWatch({ control: form.control, name: 'notes' });
+  const [folds, setFolds] = useState({});
+  const foldOpen = {
+    charges: folds.charges || (charges || []).length > 0 || Boolean(errors.charges),
+    advance: folds.advance || Number(advanceAmount) > 0 || Boolean(errors.advanceAmount || errors.advanceDate || errors.advanceMode || errors.advanceIdProof),
+    notes: folds.notes || Boolean(String(notes || '').trim()) || Boolean(errors.notes),
+  };
+  const fold = (name) => (open) => setFolds((all) => (all[name] === open ? all : { ...all, [name]: open }));
 
   const salespersonOptions = useMemo(() => {
     const people = Array.isArray(suggestions?.salespersons) ? suggestions.salespersons : [];
@@ -361,41 +428,55 @@ export function InvoiceFormContent({
 
           <section className={FORM_SECTION_CLASS}>
             <FormSectionTitle icon={Package} title={td('items')} />
-            <div className="mt-4 space-y-4">
-              {itemsFieldArray.fields.map((fieldRow, index) => (
-                <DispatchItemRow
-                  key={fieldRow.id}
-                  index={index}
-                  fieldRow={fieldRow}
-                  control={form.control}
-                  allItems={allItems}
-                  t={td}
-                  tc={{ hsnCode: t('hsn'), inclGst: t('inclGst'), lastPaid: t('lastPaid') }}
-                  userRole={userRole}
-                  totalItems={itemsFieldArray.fields.length}
-                  onRemoveItem={(i) => itemsFieldArray.remove(i)}
-                  lastRates={lastRates}
-                  invoice
-                />
-              ))}
+            <div ref={linesRef} className="mt-4 space-y-4">
+              {itemsFieldArray.fields.map((fieldRow, index) => {
+                const row = items?.[index];
+                const folded = fieldRow.id !== lastLineId && lineDone(row) && !openLines.has(fieldRow.id) && !errors.items?.[index];
+                return (
+                  <div key={fieldRow.id} data-line={fieldRow.id} className={firstLines.current.has(fieldRow.id) ? '' : 'animate-rise'}>
+                    {folded ? (
+                      <LineSummary
+                        row={row}
+                        index={index}
+                        label={td('itemLabel')}
+                        onOpen={() => setOpenLines((open) => new Set(open).add(fieldRow.id))}
+                        onRemove={itemsFieldArray.fields.length > 1 ? () => removeLine(index) : null}
+                      />
+                    ) : (
+                      <DispatchItemRow
+                        index={index}
+                        fieldRow={fieldRow}
+                        control={form.control}
+                        allItems={allItems}
+                        t={td}
+                        tc={{ hsnCode: t('hsn'), inclGst: t('inclGst'), lastPaid: t('lastPaid') }}
+                        userRole={userRole}
+                        totalItems={itemsFieldArray.fields.length}
+                        onRemoveItem={removeLine}
+                        lastRates={lastRates}
+                        invoice
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            <button type="button" onClick={onAddItem} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-[13px] font-semibold text-foreground transition hover:bg-border active:scale-[0.96] [&>svg]:text-brand-primary">
+            <button type="button" onClick={addLine} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-[13px] font-semibold text-foreground transition hover:bg-border active:scale-[0.96] [&>svg]:text-brand-primary">
               <Plus className="h-3.5 w-3.5" />
               {td('addItem')}
             </button>
           </section>
 
           {/* Optional: cartage or loading billed to the customer. Taxed and booked, never dispatched. */}
-          <section className={FORM_SECTION_CLASS}>
-            <FormSectionTitle icon={Truck} title={t('otherCharges')} description={t('otherChargesHint')} />
+          <FormFold open={foldOpen.charges} onToggle={fold('charges')} icon={Truck} title={t('otherCharges')} description={t('otherChargesHint')}>
               {chargesFieldArray.fields.map((fieldRow, index) => (
-                <div key={fieldRow.id} className="mt-4 grid grid-cols-2 items-start gap-4 sm:grid-cols-[2fr_1fr_1fr_auto]">
+                <div key={fieldRow.id} data-charge={fieldRow.id} className="mt-4 grid grid-cols-2 items-start gap-4 sm:grid-cols-[2fr_1fr_1fr_auto]">
                   <SuggestComboboxField control={form.control} name={`charges.${index}.label`} label={t('charge')} options={CHARGE_NAMES} />
                   <StockFormField control={form.control} name={`charges.${index}.sacCode`} label="SAC" inputMode="numeric" digitsOnly maxLength={6} />
                   <StockFormField control={form.control} name={`charges.${index}.amount`} label={`${t('amount')} (₹, ${t('inclGst')})`} inputMode="decimal" placeholder="600" />
                   <button
                     type="button"
-                    onClick={() => chargesFieldArray.remove(index)}
+                    onClick={(e) => collapseOut(e.currentTarget.closest('[data-charge]')).then(() => chargesFieldArray.remove(index))}
                     aria-label={t('removeCharge')}
                     className="mt-8 inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-muted hover:text-rose-600"
                   >
@@ -407,11 +488,10 @@ export function InvoiceFormContent({
               <Plus className="h-3.5 w-3.5" />
               {t('addCharge')}
             </button>
-          </section>
+          </FormFold>
 
           {/* Advance the customer paid: printed as "Less: Advance" and the balance due. */}
-          <section className={FORM_SECTION_CLASS}>
-            <FormSectionTitle icon={Wallet} title={t('advanceReceived')} description={t('advanceHint')} />
+          <FormFold open={foldOpen.advance} onToggle={fold('advance')} icon={Wallet} title={t('advanceReceived')} description={t('advanceHint')}>
             <div className={FORM_GRID_CLASS}>
               <StockFormField control={form.control} name="advanceAmount" label={`${t('amount')} (₹)`} inputMode="decimal" placeholder="0" />
               <StockDateField control={form.control} name="advanceDate" label={t('advanceDate')} placeholder={t('advanceDate')} />
@@ -422,12 +502,15 @@ export function InvoiceFormContent({
                 <StockFormField control={form.control} name="advanceIdProof" label={t('advanceIdProof')} placeholder="ABCDE1234F / 1234 5678 9012" autoCapitalize="characters" />
               ) : null}
             </div>
-          </section>
+          </FormFold>
 
+          <FormFold open={foldOpen.notes} onToggle={fold('notes')} icon={FileText} title={t('notes')}>
+            <div className="mt-4"><TextareaFormField control={form.control} name="notes" label={t('notes')} /></div>
+          </FormFold>
+
+          {totals ? (
           <section className={FORM_SECTION_CLASS}>
-            <TextareaFormField control={form.control} name="notes" label={t('notes')} />
-            {totals ? (
-              <dl className="mt-4 ml-auto grid max-w-xs grid-cols-2 gap-y-1 text-sm tabular-nums">
+              <dl className="ml-auto grid max-w-xs grid-cols-2 gap-y-1 text-sm tabular-nums">
                 <dt className="text-slate-500">{t('taxable')}</dt><dd className="text-right">{formatRupees(totals.taxableTotal)}</dd>
                 {totals.interState ? (
                   <><dt className="text-slate-500">{t('igst')}</dt><dd className="text-right">{formatRupees(totals.igst)}</dd></>
@@ -447,10 +530,16 @@ export function InvoiceFormContent({
                   </>
                 ) : null}
               </dl>
-            ) : null}
           </section>
+          ) : null}
         </fieldset>
-        <div className={`${FORM_FOOTER_CLASS} flex-col gap-2 sm:flex-row`}>
+        {/* Stays at the bottom of the form with the running total, so neither needs a scroll to the end. */}
+        <div className={`${FORM_FOOTER_CLASS} sticky -bottom-6 z-10 -mb-6 flex-col gap-2 bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] dark:bg-slate-950 sm:flex-row sm:items-center`}>
+          {totals ? (
+            <p className="mr-auto text-sm tabular-nums text-slate-500 dark:text-slate-400">
+              {t('grandTotal')} <b className="text-base font-semibold text-foreground">{formatRupees(totals.grandTotal)}</b>
+            </p>
+          ) : null}
           {onSubmitAndApprove ? (
             <button
               type="button"

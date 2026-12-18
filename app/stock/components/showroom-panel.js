@@ -129,7 +129,31 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
         </div>
 
         {error ? <div className="p-4"><ErrorBox error={error} onRetry={load} /></div> : null}
-        <div className={`overflow-x-auto overflow-y-auto max-h-[60vh] ${error ? 'hidden' : ''}`}>
+        {/* Phones: one row a move, item and action left, quantity right, so nothing scrolls sideways. */}
+        <ul className={`divide-y divide-border md:hidden ${error ? 'hidden' : ''}`}>
+          {pagination.rows.map((movement) => {
+            const action = showroomActionOf(movement);
+            return (
+              <li key={movement.id} className="flex items-start justify-between gap-2 px-4 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{movement.name}</p>
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    <span className={`font-semibold ${action ? SHOWROOM_ACTIONS[action].tone : ''}`}>{action ? SHOWROOM_ACTIONS[action].short : movement.movement_type}</span>
+                    {' · '}{formatDateTime(movement.created_at)}{movement.created_by ? ` · ${movement.created_by}` : ''}
+                  </p>
+                  {movement.notes ? <p className="truncate text-xs italic text-slate-500">{movement.notes}</p> : null}
+                </div>
+                <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatShowroomQty(movement)}</p>
+              </li>
+            );
+          })}
+          {pagination.total === 0 ? (
+            <li className="px-4 py-8 text-center text-xs font-medium text-slate-400">
+              {loading ? 'Loading…' : search ? 'No matching movements' : 'Nothing has moved to the showroom yet'}
+            </li>
+          ) : null}
+        </ul>
+        <div className={`hidden overflow-x-auto overflow-y-auto max-h-[60vh] md:block ${error ? '!hidden' : ''}`}>
           <table className="w-full text-left whitespace-nowrap border-collapse">
             <thead className="sticky top-0 z-20 bg-muted">
               <tr className="border-b border-border/60">

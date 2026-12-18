@@ -232,6 +232,15 @@ export default function Showroom() {
   const shown = useMemo(() => compare && editing ? { ...design, [room.id]:defaults[room.id] } : withLook(design,tour.demo),
     [compare, editing, design, room.id, tour.demo])
   const upcoming = useMemo(() => withLook(design,tour.look), [design, tour.look])
+  // Original ↔ my design: the room dims for a moment and the swap happens in
+  // the dip, so the change reads as one look giving way to the other.
+  const scene = useRef(null)
+  const compareTo = useCallback(next => {
+    const el = scene.current
+    if (reduced || !el?.animate) { setCompare(next); return }
+    el.animate([{ opacity:1 }, { opacity:0.4, offset:0.4 }, { opacity:1 }], { duration:320, easing:'cubic-bezier(0.22, 1, 0.36, 1)' })
+    setTimeout(() => setCompare(next), 120)
+  }, [reduced])
   const laid = Object.entries(tour.demo?.[room.id] || {})
   const kept = laid.every(([key, choice]) => design[room.id][key].id === choice.id && design[room.id][key].pattern === choice.pattern)
   const index = rooms.indexOf(room)
@@ -246,7 +255,7 @@ export default function Showroom() {
   return <>
     <div ref={track} id="showroom" className={styles.track}>
       <section className={[styles.stage,editing && styles.preview].filter(Boolean).join(' ')} aria-label={hi ? 'विला का भ्रमण' : 'Villa walkthrough'}>
-        <div className={styles.scene}>
+        <div ref={scene} className={styles.scene}>
           {status !== 'ready' && <div className={styles.poster} style={{
             '--day':'url(/showroom/'+room.id+'-day.webp)',
             '--night':'url(/showroom/'+room.id+'-night.webp)',
@@ -263,7 +272,10 @@ export default function Showroom() {
           {index === 0
             ? <h1>{hi ? 'लखनऊ में टाइल्स, मार्बल और सैनिटरीवेयर' : 'Tiles, marble and sanitaryware in Lucknow'}</h1>
             : <h2>{room[lang]}</h2>}
-          <a href="#finishes">{hi ? 'टाइल्स देखें' : 'Browse tiles'} <ArrowUpRight size={15}/></a>
+          <span className={styles.links}>
+            <a href="#finishes">{hi ? 'टाइल्स देखें' : 'Browse tiles'} <ArrowUpRight size={15}/></a>
+            <Link href="/quote">{hi ? 'कोटेशन लें' : 'Get a quote'} <ArrowUpRight size={15}/></Link>
+          </span>
           <div className={styles.finishes}>
             <label>{hi ? 'कमरा' : 'Room'}
               <select value={room.id} onChange={e => scrollToRoom(rooms.find(r => r.id === e.target.value))}>
@@ -308,7 +320,7 @@ export default function Showroom() {
           {summary ? (hi ? 'फ़िनिश और उपलब्धता की पुष्टि करें।' : 'Illustrative finishes and fixtures. Confirm sizes, suitability and availability in store.')
             : (hi ? 'सतह चुनें और बदलें।' : 'Choose a surface and try a finish.')}
         </SheetDescription>
-        {editing && <Editor room={room} surface={panel} hi={hi} select={edit} comparison={compare} toggle={setCompare} />}
+        {editing && <Editor room={room} surface={panel} hi={hi} select={edit} comparison={compare} toggle={compareTo} />}
         {editing && <Link className="block text-center text-sm underline mt-5 mb-2" href={'/quote?design=villa&room='+room.id}>
           {hi ? 'इस कमरे का कोटेशन' : 'Quote this room'}
         </Link>}
