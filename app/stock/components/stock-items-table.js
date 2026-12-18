@@ -270,7 +270,8 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, lo
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
                         <span className="">{item.sku}</span>
-                        {[stockSpec(item), item.division_name || item.brand_name, Number(item.list_rate) > 0 && `₹${fmtQty(item.list_rate)}`].filter(Boolean).map((bit) => (
+                        {/* Set: the type and the division can both be "Sanitaryware" — say it once (and keep keys unique). */}
+                        {[...new Set([stockSpec(item), item.division_name || item.brand_name, Number(item.list_rate) > 0 && `₹${fmtQty(item.list_rate)}`].filter(Boolean))].map((bit) => (
                           <span key={bit} className="contents"><span aria-hidden="true">·</span><span>{bit}</span></span>
                         ))}
                       </div>
