@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -14,6 +14,7 @@ import {
   Tooltip as RechartsTooltip,
 } from 'recharts';
 import {
+  Phone,
   TrendingDown,
   Clock,
   Hourglass,
@@ -45,21 +46,10 @@ import {
 } from '../../components/dashboard-ui';
 import { Odometer } from '@/components/ui/motion';
 import { deriveSpotlight } from '../lib/spotlight.mjs';
-import { deriveStreak, streakTier, goalTier, projectMonth } from '../lib/streak.mjs';
+import { deriveStreak, streakTier, goalTier, goalPercent, projectMonth } from '../lib/streak.mjs';
 import { ACTIVE_DOT, BAR, BAR_CURSOR, CHART_MARGIN, DataTable, GRID, KitTooltip, LINE_CURSOR, Legend, OTHER, RankedBars, SERIES, ScopeTag, Sparkline, X_AXIS, Y_AXIS, useTableView } from './chart-kit';
 import { SelectField } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-
-// Bars animate from 0 on mount so the hero visibly "fills in" - purely cosmetic,
-// so it degrades to the final width if the effect never runs.
-function useGrowth(pct) {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setWidth(pct));
-    return () => cancelAnimationFrame(id);
-  }, [pct]);
-  return width;
-}
 
 const KNOWN_STATUSES = ['draft', 'dispatched', 'delivered', 'cancelled'];
 
@@ -212,9 +202,9 @@ export function MyPerformanceHero({ data, target, targetKind, pct, expectedPct, 
   const lastMonth = data?.lastMonth || {};
   const value = Number(thisMonth.value || 0);
   const { remaining, daysLeft, perDayNeeded, projected, projectedPct } = projection;
-  const rank = data?.rank;
+  const rank = data?.rank?.total > 1 ? data.rank : null;
 
-  const goalWidth = useGrowth(Math.min(100, Math.round(pct)));
+  const goalFill = Math.max(0, Math.min(1, pct / 100));
 
   // Month so far against the same days of last month. Against all of last
   // month, a strong start reads as -85% on the 5th.
@@ -249,7 +239,7 @@ export function MyPerformanceHero({ data, target, targetKind, pct, expectedPct, 
             <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
               <span className={FIGURE}><Odometer value={formatCompactINR(value)} /></span>
               <span className="text-sm tabular-nums text-muted-foreground">/ {formatCompactINR(target)}</span>
-              <span className={`text-sm font-semibold tabular-nums ${standing.color}`}>{Math.round(pct)}%</span>
+              <span className={`text-sm font-semibold tabular-nums ${standing.color}`}>{goalPercent(value, target)}%</span>
             </div>
             {/* The way forward: the daily figure when behind, what is left otherwise. */}
             <p className="mt-1 text-sm font-medium text-foreground">{headline}</p>
@@ -263,7 +253,7 @@ export function MyPerformanceHero({ data, target, targetKind, pct, expectedPct, 
             ) : null}
             <div className="mt-auto pt-3">
               <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div className={`h-full rounded-full transition-[width] duration-200 ease-out ${standing.bar}`} style={{ width: `${goalWidth}%` }} />
+                <div className={`h-full origin-left rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none ${standing.bar}`} style={{ transform: `scaleX(${goalFill})` }} />
                 {/* Where they should be by today - the bar is only "behind" relative to this. */}
                 <div className="absolute inset-y-0 w-0.5 bg-foreground/60" style={{ left: `${Math.min(100, expectedPct)}%` }} />
               </div>
@@ -307,12 +297,11 @@ export function MyPerformanceHero({ data, target, targetKind, pct, expectedPct, 
 // design: the API sends only a position and gaps in their own rupees.
 function RankTile({ rank }) {
   const { t } = useMeText();
-  const leading = rank.position === 1;
-  const line = leading
-    ? rank.leadOverNext != null
-      ? t('rankLead', { amount: formatCompactINR(rank.leadOverNext) })
-      : t('rankAlone')
-    : t('rankGap', { amount: formatCompactINR(rank.gapToNext), next: rank.position - 1 });
+  const line = rank.position !== 1
+    ? t('rankGap', { amount: formatINR(rank.gapToNext) })
+    : rank.leadOverNext === 0
+      ? t('rankTied')
+      : t('rankLead', { amount: `₹${rank.leadOverNext.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` });
   return (
     <div className={`${TILE} ${NARROW}`}>
       <TileHead
@@ -320,11 +309,16 @@ function RankTile({ rank }) {
         right={rank.mostImproved ? <TierChip tier={{ color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-500/10' }}>{t('mostImproved')}</TierChip> : null}
       />
       <div className="mt-2 flex items-baseline gap-2">
-        <span className={FIGURE}>#{rank.position}</span>
+        <span className={FIGURE}>#<Odometer value={rank.position} /></span>
         <span className="text-sm tabular-nums text-muted-foreground">{t('ofTotal', { total: rank.total })}</span>
       </div>
       <p className="mt-1 text-xs font-medium text-foreground">{line}</p>
-      <p className="mt-auto pt-3 text-[11px] leading-relaxed text-muted-foreground">{t('rankHint')}</p>
+      <details className="group/rank mt-auto text-xs text-muted-foreground">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium text-brand-primary [&::-webkit-details-marker]:hidden">
+          {t('rankRules')} <ChevronRight className="h-3.5 w-3.5 transition-transform group-open/rank:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+        </summary>
+        <p className="leading-relaxed">{t('rankHint')}</p>
+      </details>
     </div>
   );
 }
@@ -348,7 +342,8 @@ function formatWeekday(key, locale, withDate = false) {
 
 function StreakTile({ streak, tier, className = '' }) {
   const { t, locale } = useMeText();
-  const atRisk = streak.current > 0 && !streak.activeToday;
+  const offToday = streak.last7.at(-1)?.state === 'off';
+  const atRisk = streak.current > 0 && !streak.activeToday && !offToday;
   return (
     <div className={`${TILE} ${className}`}>
       <TileHead label={t('salesStreak')} right={<TierChip tier={tier}>{t(tier.key)}</TierChip>} />
@@ -385,7 +380,7 @@ function StreakTile({ streak, tier, className = '' }) {
       {/* What happened and what to do about it, in words, then the key. */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-3">
         <p className={`text-xs ${atRisk ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-          {streak.current === 0
+          {offToday ? t('streakRest') : streak.current === 0
             ? streak.brokenOn
               ? t('streakBroke', { date: formatWeekday(streak.brokenOn, locale, true) })
               : t('startStreak')
@@ -410,24 +405,25 @@ function StreakTile({ streak, tier, className = '' }) {
 // customers who have gone quiet. `lead` names the gap when behind.
 function SellFirstCard({ items, lead }) {
   const { t } = useMeText();
-  const unit = (u) => (u === 'sqft' ? 'sqft' : u === 'bag' ? t('unitBags') : t('unitBoxes'));
   return (
     <AnalyticsCard title={t('sellFirstTitle')} subtitle={`${lead}. ${t('sellFirstHint')}`}>
       <ul className="-my-2 divide-y divide-border">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center justify-between gap-3 py-2">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
-              <p className="truncate text-xs text-muted-foreground">{[item.brandName, item.sizeLabel, item.divisionName].filter(Boolean).join(' · ')}</p>
-            </div>
-            <div className="shrink-0 text-right text-xs tabular-nums">
-              <p className="font-semibold text-foreground">
-                {Number(item.availableQty).toLocaleString('en-IN', { maximumFractionDigits: 3 })} {unit(item.unitOfMeasure)}
-              </p>
-              <p className={item.daysIdle >= 120 ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}>
-                {t('daysIdle', { n: item.daysIdle })}
-              </p>
-            </div>
+          <li key={item.id}>
+            <Link
+              href={`/stock?view=items&entityType=stock_item&entityId=${item.id}`}
+              prefetch={false}
+              className="flex min-h-11 items-center justify-between gap-3 rounded-lg py-2 transition-colors hover:bg-muted active:bg-muted focus-ring"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+                <p className="truncate text-xs text-muted-foreground">{[item.brandName, item.sizeLabel, item.divisionName].filter(Boolean).join(' · ')}</p>
+              </div>
+              <div className="shrink-0 text-right text-xs">
+                <span className="inline-flex items-center font-semibold text-brand-primary">{t('checkStock')}<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></span>
+                <p className="tabular-nums text-muted-foreground">{t('daysIdle', { n: item.daysIdle })}</p>
+              </div>
+            </Link>
           </li>
         ))}
       </ul>
@@ -442,6 +438,8 @@ function FollowUpsCard({ customers, lead, today }) {
     <AnalyticsCard title={t('followUpTitle')} subtitle={`${lead}. ${t('followUpHint')}`}>
       <ul className="-my-2 divide-y divide-border">
         {customers.map((c) => {
+          // The sales customer key ends in |mobile. A name alone is never a call target.
+          const phone = /[|]([6-9]\d{9})$/.exec(c.id)?.[1];
           const quietDays = Math.round((todayMs - Date.parse(`${c.lastOrderOn}T00:00:00Z`)) / 86400000);
           return (
             <li key={c.id} className="flex items-center justify-between gap-3 py-2">
@@ -455,6 +453,12 @@ function FollowUpsCard({ customers, lead, today }) {
                 <p className="font-semibold text-foreground">{formatCompactINR(c.lifetimeValue)}</p>
                 <p className="text-muted-foreground">{t('lifetime')}</p>
               </div>
+              {phone ? (
+                <a href={`tel:+91${phone}`} aria-label={t('callCustomer', { name: c.name })}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-primary/10 text-brand-primary transition-colors hover:bg-brand-primary/20 focus-ring">
+                  <Phone className="h-4 w-4" aria-hidden="true" />
+                </a>
+              ) : null}
             </li>
           );
         })}
