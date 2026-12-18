@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { NavBadge } from '@/components/stock/layout/StockSidebar';
 import { TENANT_COOKIE } from '@/lib/tenant-cookie';
+import { switchTheme } from '@/components/ui/motion';
 
 // ─── Command catalogue ────────────────────────────────────────────────────────
 // `show` hides a command the viewer's role cannot use; it mirrors the nav
@@ -492,7 +493,8 @@ export default function StockTopbar({
     let last = window.scrollY;
     const onScroll = () => {
       const y = window.scrollY;
-      if (Math.abs(y - last) < 8) return;
+      // Small moves and the iOS bounce past either end don't count, so it can't flicker.
+      if (Math.abs(y - last) < 8 || y < 0 || y > document.documentElement.scrollHeight - window.innerHeight) return;
       setTucked(y > last && y > 120);
       last = y;
     };
@@ -502,11 +504,16 @@ export default function StockTopbar({
   useEffect(() => {
     const el = headerRef.current;
     const root = document.documentElement.style;
-    const measure = () => root.setProperty('--stock-header', `${el.offsetHeight - (hidden && window.innerWidth < 1024 ? 56 : 0)}px`);
+    // Sticky bars under the header sit at --stock-header and follow its tuck
+    // with the same transform (--stock-tuck), so the two move as one.
+    const measure = () => {
+      root.setProperty('--stock-header', `${el.offsetHeight}px`);
+      root.setProperty('--stock-tuck', hidden && window.innerWidth < 1024 ? '-56px' : '0px');
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     measure();
-    return () => { observer.disconnect(); root.removeProperty('--stock-header'); };
+    return () => { observer.disconnect(); root.removeProperty('--stock-header'); root.removeProperty('--stock-tuck'); };
   }, [hidden]);
   const pathname = usePathname();
   useEffect(() => { setMoreOpen(false); setSearchOpen(false); }, [pathname]);
@@ -523,7 +530,7 @@ export default function StockTopbar({
     .map((c) => ({ label: hi ? QUICK_ACTIONS_HI[c.id] : c.label.replace(/^New /, ''), href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
 
   return (
-    <header ref={headerRef} className={`glass-bar sticky top-0 z-20 transition-transform duration-200 motion-reduce:transition-none ${hidden ? 'max-lg:-translate-y-14' : ''}`}>
+    <header ref={headerRef} onFocus={() => setTucked(false)} className={`glass-bar sticky top-0 z-20 transition-transform duration-200 motion-reduce:transition-none ${hidden ? 'max-lg:-translate-y-14' : ''}`}>
       <div className="mx-auto w-full max-w-[1600px]">
         {/* Desktop bar */}
         <div className="hidden h-14 items-center gap-4 px-6 lg:flex">
@@ -674,7 +681,7 @@ export default function StockTopbar({
               <div className="mt-4 divide-y divide-border rounded-lg border border-border">
                 {[
                   { onClick: toggleLanguage, icon: Languages, label: hi ? 'English में देखें' : 'हिंदी में देखें' },
-                  { onClick: () => setTheme(isDarkTheme ? 'light' : 'dark'), icon: isDarkTheme ? SunMedium : MoonStar, label: isDarkTheme ? (hi ? 'लाइट थीम' : 'Light theme') : (hi ? 'डार्क थीम' : 'Dark theme') },
+                  { onClick: (event) => switchTheme(setTheme, isDarkTheme ? 'light' : 'dark', event), icon: isDarkTheme ? SunMedium : MoonStar, label: isDarkTheme ? (hi ? 'लाइट थीम' : 'Light theme') : (hi ? 'डार्क थीम' : 'Dark theme') },
                   { onClick: handleStockLogout, icon: LogOut, label: hi ? 'लॉग आउट' : 'Log out' },
                 ].map((row) => (
                   <button

@@ -357,7 +357,7 @@ function SheetView({ id, t, onToast, allItems, canCancel, onClose }) {
       {isOpening ? <p className="text-sm font-medium">{fillText(t('csOpening'), { by: openingBy })}</p> : null}
       <p className="text-sm">{t('csRule')}</p>
 
-      <div className="sticky top-[var(--stock-header,0px)] z-10 grid gap-2 bg-card py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="sticky top-[var(--stock-header,0px)] z-10 grid translate-y-[var(--stock-tuck,0px)] transition-transform duration-200 motion-reduce:transition-none gap-2 bg-card py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); setShown(PAGE); }} placeholder={t('csSearch')} aria-label={t('csSearch')} className={`${FORM_INPUT_CLASS} pl-10`} />

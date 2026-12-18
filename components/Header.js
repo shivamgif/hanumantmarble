@@ -19,6 +19,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { CartSummary } from "@/components/ui/CartSummary"
 import { useCart } from "@/contexts/CartContext"
 import { BrandMark } from '@/components/ui/brand-mark'
+import { switchTheme } from "@/components/ui/motion"
 
 export function Header() {
   const pathname = usePathname()
@@ -110,7 +111,7 @@ export function Header() {
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+              onClick={(event) => switchTheme(setTheme, resolvedTheme === "dark" ? "light" : "dark", event)}
               aria-label="Toggle theme"
               className="rounded-full p-0 hover:bg-primary/10"
             >
