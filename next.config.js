@@ -29,6 +29,10 @@ const nextConfig = {
     formats: ['image/webp', 'image/avif'],
     minimumCacheTTL: 60 * 60 * 24 * 30, // 30 days
   },
+  async redirects() {
+    // Tally was a tab of Settings until 2026-12: old links and alerts keep working (?tally= is kept).
+    return [{ source: '/stock/settings', has: [{ type: 'query', key: 'tab', value: 'tally' }], destination: '/stock/tally', permanent: false }];
+  },
   async headers() {
     return [
       {

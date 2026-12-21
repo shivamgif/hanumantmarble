@@ -7,7 +7,7 @@ import { SelectField } from '@/components/ui/select';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
- * Settings → Tally → Names: what Tally's godowns, series and salesman tags are
+ * Tally → Names: what Tally's godowns, series and salesman tags are
  * in the app. Each row starts at its link, or at the app's proposal; nothing
  * counts until a person confirms it, and every confirm asks first.
  */

@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getStockContext, hasAnyStockRole, notificationHref, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { tallyAttention } from '@/lib/tally-attention';
 
 const STOCK_NOTIFICATION_ROLES = ['admin', 'manager', 'stock_maintainer', 'salesperson', 'read_only_admin'];
 
 /** Work waiting for this approver, for the badges on the sidebar links. */
 async function waitingWork(appUser) {
   if (!getRoleFlags(appUser.role).canApprove) return null;
-  const [row] = await sql(
+  const [[row], tally] = await Promise.all([sql(
     // Not their own estimates: those need another approver.
     `SELECT (SELECT COUNT(*)::int FROM stock_sales_invoices
               WHERE status = 'pending' AND created_by_user_id IS DISTINCT FROM $1 AND salesperson_user_id IS DISTINCT FROM $1) AS invoices,
@@ -17,8 +18,8 @@ async function waitingWork(appUser) {
             (SELECT COUNT(*)::int FROM stock_change_requests WHERE status = 'pending') AS requests,
             (SELECT COUNT(*)::int FROM stock_leave_requests WHERE status = 'pending') AS leave`,
     [appUser.id]
-  );
-  return row;
+  ), tallyAttention()]);
+  return { ...row, tally };
 }
 
 export const GET = stockRoute(async function GET(request) {

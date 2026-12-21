@@ -8,7 +8,7 @@ import {
   Bell, Languages, MoonStar, SunMedium, LogOut, Search,
   PackageCheck, Truck, Boxes, FileText, Users, BarChart2,
   Home, PlusCircle, ArrowRight, X, Receipt, Clock, CalendarOff,
-  Check, CheckCheck, Loader2, Plus, MoreHorizontal,
+  Check, CheckCheck, Loader2, Plug, Plus, MoreHorizontal,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
@@ -59,6 +59,8 @@ export const COMMANDS = [
     href: '/stock/admin?focus=change-requests', show: isApprover },
   { id: 'admin', label: 'Admin Hub', description: 'Users, locations and settings', icon: Users,
     keywords: ['admin', 'users', 'settings', 'management'], href: '/stock/admin', show: isApprover },
+  { id: 'tally', label: 'Tally', description: 'Tally connection, links and bills to review', icon: Plug,
+    keywords: ['tally', 'sync', 'link', 'connection', 'godown'], href: '/stock/tally', show: isApprover },
   { id: 'analytics', label: 'Analytics', description: 'Sales and stock analytics', icon: BarChart2,
     keywords: ['analytics', 'reports', 'charts', 'data', 'stats'], href: '/stock/analytics',
     show: (flags, role) => flags.canViewAllAnalytics || role === 'salesperson' },

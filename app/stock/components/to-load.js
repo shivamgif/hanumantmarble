@@ -27,14 +27,60 @@ export function qtyText(totals, tc) {
 const listTotals = (row) => ({ box: row.box || 0, piece: row.pcs || 0, bag: row.bags || 0, sqft: row.sqft || 0, broken: row.broken || 0 });
 const age = (n, tc) => (n <= 0 ? tc.toLoadToday : fill(tc.toLoadDays, { n }));
 
-/** The To load tab: oldest first, one Load button per Tally invoice. */
+/** What to sort out before a bill loads cleanly, or [] when it is ready. */
+const reasons = (row, tc) => [
+  ...(row.short || []).map((s) => fill(tc.toLoadShort, s)),
+  row.customer_id == null ? tc.toLoadNoCustomer : null,
+].filter(Boolean);
+
+/** Why a Tally bill is not in To load at all. */
+const blockedWhy = (bill, tc) => [
+  bill.held ? tc.toLoadHeld : null,
+  bill.items.length ? fill(tc.toLoadNoProduct, { items: bill.items.map(tidyName).join(', ') }) : null,
+  bill.part_qty.length ? fill(tc.toLoadPartQty, { items: bill.part_qty.map(tidyName).join(', ') }) : null,
+].filter(Boolean).join(' · ');
+
+const GROUP_CLASS = 'border-b border-border bg-muted/60 px-4 py-2 text-xs font-semibold text-foreground';
+
+/** The To load tab: bills that can go now first, then the rest with why; oldest first in each. One Load button per Tally invoice. */
 export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
   const [search, setSearch] = useState('');
-  const rows = useMemo(() => {
+  const blocked = toLoad.blocked || [];
+  const [ready, others] = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return toLoad.items;
-    return toLoad.items.filter((r) => [r.invoice_number, r.customer_name, r.phone, r.area].some((v) => String(v || '').toLowerCase().includes(q)));
+    const found = toLoad.items.filter((r) => !q || [r.invoice_number, r.customer_name, r.phone, r.area].some((v) => String(v || '').toLowerCase().includes(q)));
+    const isReady = (r) => !r.short?.length && r.customer_id != null;
+    return [found.filter(isReady), found.filter((r) => !isReady(r))];
   }, [toLoad.items, search]);
+
+  const rowView = (row) => (
+    <div key={row.id} className="grid gap-2 border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 md:grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] md:items-center md:gap-4">
+      <button type="button" onClick={() => onOpen(row)} className="flex items-baseline justify-between gap-2 text-left md:block">
+        <span className="block text-sm font-semibold tabular-nums text-foreground">{row.invoice_number}</span>
+        <span className={`text-xs ${row.age_days >= 2 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+          {day(row.date)} · {age(row.age_days, tc)}
+        </span>
+      </button>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-foreground">{row.customer_name || '—'}</p>
+        <p className="truncate text-xs text-muted-foreground">{[row.area, row.phone].filter(Boolean).join(' · ')}</p>
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm tabular-nums text-foreground">{qtyText(listTotals(row), tc)}</p>
+        <p className="text-xs text-muted-foreground">
+          {fill(tc.toLoadItems, { n: row.lines })}{row.truck ? <> · <Truck className="inline h-3 w-3" /> {row.truck}</> : null}
+        </p>
+        {reasons(row, tc).map((why) => <p key={why} className="text-xs font-medium text-amber-700 dark:text-amber-400">{why}</p>)}
+        {row.rejected_note ? <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{fill(tc.toLoadRejected, { reason: row.rejected_note })}</p> : null}
+      </div>
+      <p className="truncate text-xs text-muted-foreground md:text-sm md:text-foreground">
+        {[row.salesperson_name, row.location_name].filter(Boolean).join(' · ')}
+      </p>
+      <button type="button" onClick={() => onLoad(row)} className={`${PILL_PRIMARY_BUTTON_CLASS} w-full justify-center`}>
+        <Truck className="h-4 w-4" /> {tc.toLoadLoad}
+      </button>
+    </div>
+  );
 
   return (
     <section id="to-load" className={PANEL_SECTION_CLASS}>
@@ -44,7 +90,7 @@ export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tc.toLoadSearch} className={`${FORM_INPUT_CLASS} pl-10`} />
         </div>
       </div>
-      {rows.length === 0 ? <EmptyList message={tc.toLoadEmpty} /> : (
+      {!ready.length && !others.length ? <EmptyList message={tc.toLoadEmpty} /> : (
         <div>
           <div className="hidden grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] gap-4 bg-muted px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:grid">
             <span>{tc.invoiceNoLabel}</span>
@@ -53,39 +99,26 @@ export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
             <span>{t('salesperson')}</span>
             <span />
           </div>
-          {rows.map((row) => (
-            <div key={row.id} className="grid gap-2 border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/50 md:grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] md:items-center md:gap-4">
-              <button type="button" onClick={() => onOpen(row)} className="flex items-baseline justify-between gap-2 text-left md:block">
-                <span className="block text-sm font-semibold tabular-nums text-foreground">{row.invoice_number}</span>
-                <span className={`text-xs ${row.age_days >= 2 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                  {day(row.date)} · {age(row.age_days, tc)}
-                </span>
-              </button>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-foreground">{row.customer_name || '—'}</p>
-                <p className="truncate text-xs text-muted-foreground">{[row.area, row.phone].filter(Boolean).join(' · ')}</p>
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm tabular-nums text-foreground">{qtyText(listTotals(row), tc)}</p>
-                <p className="text-xs text-muted-foreground">
-                  {fill(tc.toLoadItems, { n: row.lines })}{row.truck ? <> · <Truck className="inline h-3 w-3" /> {row.truck}</> : null}
-                </p>
-                {row.rejected_note ? <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{fill(tc.toLoadRejected, { reason: row.rejected_note })}</p> : null}
-              </div>
-              <p className="truncate text-xs text-muted-foreground md:text-sm md:text-foreground">
-                {[row.salesperson_name, row.location_name].filter(Boolean).join(' · ')}
-              </p>
-              <button type="button" onClick={() => onLoad(row)} className={`${PILL_PRIMARY_BUTTON_CLASS} w-full justify-center`}>
-                <Truck className="h-4 w-4" /> {tc.toLoadLoad}
-              </button>
-            </div>
-          ))}
+          {ready.length ? <h3 className={GROUP_CLASS}>{fill(tc.toLoadReady, { n: ready.length })}</h3> : null}
+          {ready.map(rowView)}
+          {others.length ? <h3 className={GROUP_CLASS}>{fill(tc.toLoadNotReady, { n: others.length })}</h3> : null}
+          {others.map(rowView)}
         </div>
       )}
-      {canApprove && toLoad.waiting > 0 ? (
-        <p className="border-t border-border px-4 py-3 text-xs text-amber-700 dark:text-amber-400">
-          <Link href="/stock/settings?tab=tally&tally=products&part=items" className="hover:underline">{fill(tc.toLoadWaiting, { n: toLoad.waiting })}</Link>
-        </p>
+      {canApprove && blocked.length ? (
+        <div className="border-t border-border">
+          <h3 className={GROUP_CLASS}>{fill(tc.toLoadBlocked, { n: blocked.length })}</h3>
+          {blocked.map((bill) => (
+            <div key={bill.id} className="grid gap-1 border-b border-border px-4 py-3 text-sm md:grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1.6fr)] md:gap-4">
+              <Link href={`/stock/invoices/tally/${bill.id}`} className="font-semibold tabular-nums hover:underline">
+                {bill.number} <span className="text-xs font-normal text-muted-foreground">{day(bill.date)}</span>
+              </Link>
+              <span className="truncate">{bill.party}</span>
+              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">{blockedWhy(bill, tc)}</span>
+            </div>
+          ))}
+          <p className="px-4 py-3 text-sm"><Link href="/stock/tally?tally=review" className="font-medium text-brand-primary hover:underline">{tc.toLoadFix}</Link></p>
+        </div>
       ) : null}
     </section>
   );

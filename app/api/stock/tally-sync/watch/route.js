@@ -3,14 +3,50 @@ import { sql, withTenant } from '@/lib/db';
 import { approverUserIds, notifyUsers } from '@/lib/stock-workflow';
 import { dayOfWeek, istToday } from '@/lib/attendance.mjs';
 import { loadSettings } from '@/lib/attendance-db';
+import { lateToLoad, tallyStuck } from '@/lib/tally-attention';
+import { newlyStuck, stuckMessage } from '@/lib/tally-attention.mjs';
+import { normalizeStockRole } from '@/lib/stock-roles.mjs';
 
 const digest = (value) => createHash('sha256').update(String(value)).digest();
 const SILENT_MINUTES = 30;
 
+/** When a kind of alert last went out, or null. */
+async function lastAlert(sourceTable) {
+  const [row] = await sql('SELECT MAX(created_at) AT TIME ZONE current_setting(\'TimeZone\') AS at FROM stock_notifications WHERE source_table = $1', [sourceTable]);
+  return row.at;
+}
+
+/** Tells approvers when a product or customer starts holding up bills. All of them are named, as an unread alert is replaced by the next. */
+async function alertStuck() {
+  const things = await tallyStuck();
+  const fresh = newlyStuck(things, await lastAlert('tally_stuck'));
+  if (!fresh.length) return 0;
+  return (await notifyUsers({ userIds: await approverUserIds(), messageText: stuckMessage([...new Set([...fresh, ...things])]), sourceTable: 'tally_stuck', sourceId: 1, createdBy: 'system' })).length;
+}
+
+/** Once each morning: how many bills are over two days old in To load, to approvers and the loaders of those godowns. */
+async function alertLate(today) {
+  const last = await lastAlert('tally_to_load');
+  if (istHour() >= 12 || (last && Date.now() - new Date(last) < 12 * 3600e3)) return 0;
+  const { n, oldest } = await lateToLoad(today);
+  if (!n) return 0;
+  const loaders = (await sql(
+    `SELECT u.id, u.role FROM stock_app_users u JOIN stock_locations l ON l.id = u.default_location_id AND l.loads_in_app WHERE u.status = 'active'`
+  )).filter((u) => normalizeStockRole(u.role) === 'stock_maintainer').map((u) => Number(u.id));
+  return (await notifyUsers({
+    userIds: [...await approverUserIds(), ...loaders],
+    messageText: `${n} Tally bill${n === 1 ? ' is' : 's are'} over 2 days old in To load, the oldest from ${oldest}.`,
+    sourceTable: 'tally_to_load', sourceId: 1, createdBy: 'system',
+  })).length;
+}
+
+const istHour = () => new Date(Date.now() + 330 * 60e3).getUTCHours();
+
 /**
  * Hourly in office hours (netlify/functions/tally-watch.mjs): tells approvers
  * when a Tally PC has gone quiet for 30 minutes, no Tally answers it, or no
- * company is open, at most once a day per PC. Quiet on the weekly off. Nobody is signed in: the
+ * company is open, at most once a day per PC; also of Tally names newly holding
+ * up bills, and each morning of old bills in To load. Quiet on the weekly off. Nobody is signed in: the
  * caller proves itself with CRON_SECRET.
  */
 export async function POST(request) {
@@ -47,6 +83,8 @@ export async function POST(request) {
           });
           results.push({ tenant: id, source: Number(s.id), sent: sent.length });
         }
+        const [stuck, late] = [await alertStuck(), await alertLate(today)];
+        if (stuck || late) results.push({ tenant: id, stuck, late });
         return new Response(null, { status: 200 });
       });
     } catch (error) {

@@ -8,7 +8,7 @@ import { finishOf } from '@/lib/product-twins.mjs';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
- * Settings → Tally → Tally products → Twins: one tile entered twice, found from
+ * Tally → Tally products → Twins: one tile entered twice, found from
  * the bills (staff dispatched the other product for Tally's). Ticked pairs go as
  * merge requests, a batch at a time; another approver approves each in the Admin hub.
  */

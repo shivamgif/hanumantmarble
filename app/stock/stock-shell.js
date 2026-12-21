@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart2, BookOpen, Clock, FileText, Home, Settings, Users } from 'lucide-react';
+import { BarChart2, BookOpen, Clock, FileText, Home, Plug, Settings, Users } from 'lucide-react';
 import { getLogoutHref, StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -138,6 +138,7 @@ export default function StockShell({ children }) {
   }
   if (accessRole === 'admin' || accessRole === 'manager') {
     navigationItems.push({ href: '/stock/admin', label: t('adminDashboard'), icon: Users, badge: waiting ? waiting.shipments + waiting.requests : 0 });
+    navigationItems.push({ href: '/stock/tally', label: language === 'hi' ? 'टैली' : 'Tally', icon: Plug, badge: waiting?.tally });
     navigationItems.push({ href: '/stock/settings', label: language === 'hi' ? 'सेटिंग्स' : 'Settings', icon: Settings });
   }
   if (getRoleFlags(accessRole).canViewAllAnalytics || accessRole === 'salesperson') {

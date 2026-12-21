@@ -2,7 +2,8 @@
 
 import { toast } from '@/app/stock/components/stock-toast';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { StockSessionContext } from '@/lib/auth-client';
 import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags, Truck, Users, Warehouse } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
@@ -18,7 +19,7 @@ import { BatchDialog, Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClas
 import { pcStatus, TALLY_SCRIPT_VERSION } from '@/lib/tally-display.mjs';
 
 /**
- * Settings → Tally. The Tally PC's script sends every sale, credit note and
+ * The Tally page. The Tally PC's script sends every sale, credit note and
  * transfer here. At the top, what needs a person, counted; below, one tab per
  * job: the connection, what to review (new series, held vouchers, vouchers gone
  * from Tally), Tally's names, its products and customers, and old dispatches to link to their
@@ -99,6 +100,13 @@ function Card({ icon: Icon, title, n, lead, how, children }) {
   );
 }
 
+// What holds bills up (lib/tally-attention.mjs), and the tab that fixes it.
+const STUCK = {
+  item: { chip: 'Product', why: 'no app product yet, so not in To load', action: 'Link product', go: 'products' },
+  party: { chip: 'Customer', why: 'in To load, with no app customer yet', action: 'Link customer', go: 'customers' },
+  qty: { chip: 'Quantity', why: 'part of a box, piece or bag, which the app cannot load: correct it in Tally, or enter the dispatch by hand' },
+};
+
 const TABS = [
   { key: 'review', label: 'To review', icon: AlertTriangle },
   { key: 'connection', label: 'Connection', icon: Plug },
@@ -131,6 +139,7 @@ export function TallyPanel() {
   const onLater = useCallback((n) => setExtra((e) => ({ ...e, later: n })), []);
   const [toLoad, setToLoad] = useState(null); // { loadFrom, loading } from the To load settings
   const batch = useBatchRun();
+  const { refreshWaiting } = useContext(StockSessionContext) || {}; // the badge on the Tally menu
 
   const load = useCallback(() => {
     fetch(API, { cache: 'no-store' })
@@ -175,6 +184,7 @@ export function TallyPanel() {
       const rechecked = json.rechecked ? Object.entries(json.rechecked).filter(([, n]) => n).map(([s, n]) => `${n} ${STATE_LABELS[s]?.toLowerCase() || s}`) : [];
       toast.success(`${success}${rechecked.length ? ` Checked again: ${rechecked.join(', ')}.` : ''}`);
       load();
+      refreshWaiting?.();
       return json;
     } catch (err) {
       toast.error(err.message);
@@ -185,7 +195,7 @@ export function TallyPanel() {
   }
 
   // Long lists go in batches, with the progress pop-up; the panel reloads when it closes.
-  const run = (opts) => batch.run({ ...opts, after: () => { opts.after?.(); load(); } });
+  const run = (opts) => batch.run({ ...opts, after: (sent) => { opts.after?.(sent); load(); refreshWaiting?.(); } });
 
   // Every change asks first and says what will happen.
   const ask = (title, description, run, { reason = false, required = false, confirmText = 'Confirm', details } = {}) => setDialog({
@@ -207,7 +217,9 @@ export function TallyPanel() {
   const kindOf = (t) => kinds[t.id] || t.proposed_kind;
   const totals = Object.fromEntries(data.totals.map((t) => [t.state, t]));
   const extraRows = Object.values(extra).reduce((n, v) => n + (v || 0), 0);
-  const toReview = newCompanies.length + newTypes.length + data.held.length + data.missing.length + extraRows;
+  // Things holding bills up, each fixed on its own tab.
+  const stuck = data.stuck || [];
+  const toReview = stuck.length + newCompanies.length + newTypes.length + data.held.length + data.missing.length + extraRows;
   const extrasLoaded = Object.values(extra).every((v) => v != null);
   const namesToLink = (data.notLinked.godowns || 0) + (data.notLinked.salesmen || 0);
   // Opens on To review: some of its lists load only there, and it says when
@@ -369,6 +381,24 @@ export function TallyPanel() {
 
       {current === 'review' ? (
         <>
+          {stuck.length ? (
+            <Card icon={AlertTriangle} title="Holding up bills" n={stuck.length}
+              lead="Tally bills wait for these. Fix them first: the bills go on by themselves.">
+              <div className={LIST_CLASS}>
+                {stuck.map((s) => {
+                  const { chip, why, action, go } = STUCK[s.kind];
+                  return (
+                    <div key={`${s.kind}|${s.name}`} className={`${rowClass(false)} md:grid-cols-[6rem_minmax(0,1fr)_auto]`}>
+                      <span><Chip tone="amber">{chip}</Chip></span>
+                      <span className="min-w-0"><span className="font-medium">{spaces(s.name)}</span><span className={`block ${SUBTLE}`}>{count(s.bills)} {s.bills === 1 ? 'bill' : 'bills'} · {why}</span></span>
+                      {go ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setTab(go)}>{action}</button> : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          ) : null}
+
           {/* ponytail: these three load when the tab opens, so their rows join the counts from then on. */}
           <ChangedAfterLoading ask={ask} onCount={onChanged} />
           <HeldSales run={run} onCount={onHeld} />
@@ -510,7 +540,7 @@ export function TallyPanel() {
 
       {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 
-      {current === 'products' ? <TallyProducts ask={ask} send={send} run={run} /> : null}
+      {current === 'products' ? <TallyProducts startAt={stuck.some((s) => s.kind === 'item') ? 'items' : null} ask={ask} send={send} run={run} /> : null}
 
       {current === 'customers' ? <><TallyCustomers ask={ask} send={send} run={run} /><TallyCustomerExtras ask={ask} send={send} run={run} /></> : null}
 

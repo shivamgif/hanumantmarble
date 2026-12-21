@@ -9,7 +9,7 @@ import { TabTrack } from './tab-track';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
- * Settings → Tally → Tally products → Products: which app product each Tally
+ * Tally → Tally products → Products: which app product each Tally
  * item is. One stock group at a time; each item starts at its link or the app's
  * proposal (match, pick, create). Nothing is linked or made until confirmed.
  */

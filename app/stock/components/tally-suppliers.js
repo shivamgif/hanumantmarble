@@ -8,7 +8,7 @@ import { supplierKey } from '@/lib/tally-suppliers.mjs';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
- * Settings → Tally → Suppliers: which app supplier each Tally supplier ledger
+ * Tally → Suppliers: which app supplier each Tally supplier ledger
  * is, so Tally purchases (and later purchase orders) land on one supplier.
  * Proposed by GSTIN, then name; nothing is linked or made until confirmed.
  */

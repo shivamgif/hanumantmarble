@@ -9,7 +9,7 @@ export function NeedsYou({ waiting, outOfStock, onOutOfStock, toLoad, onToLoad, 
     [waiting.invoices, t('toApproveEstimates'), '/stock/invoices?tab=pending'],
     [waiting.shipments, t('toApproveStock'), '/stock/admin'],
     [waiting.requests, t('toFix'), '/stock/admin?focus=change-requests'],
-    [toLoad?.changed, t('toLoadChangedChip'), '/stock/settings?tab=tally&tally=review'],
+    [waiting.tally, t('tallyNeedsYou'), '/stock/tally?tally=review'],
   ].filter(([count]) => count > 0);
   const toLoadCount = onToLoad ? (toLoad?.items?.length || 0) : 0; // no onToLoad: this role cannot dispatch
   if (!links.length && !outOfStock && !toLoadCount) return null;

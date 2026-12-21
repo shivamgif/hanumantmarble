@@ -36,7 +36,7 @@ export const GET = stockRoute(async function GET(request) {
  * { locationId, brandId?, typeId?, tallyOnly } → a new open sheet listing the
  * active products of that brand and type; tallyOnly keeps those Tally shows
  * stock for (any godown). { locationId, countLaterIds } → a sheet of those
- * "count later" rows' products (Settings → Tally), linked to them.
+ * "count later" rows' products (the Tally page), linked to them.
  */
 export const POST = stockRoute(async function POST(request) {
   const { appUser } = await getStockContext(request);
@@ -51,7 +51,7 @@ export const POST = stockRoute(async function POST(request) {
   }
   const brandId = Number(body.brandId) > 0 ? Number(body.brandId) : null;
   const typeId = Number(body.typeId) > 0 ? Number(body.typeId) : null;
-  // Settings → Tally → Count later: just those rows' products, at their godown.
+  // Tally → Count later: just those rows' products, at their godown.
   const later = Array.isArray(body.countLaterIds) ? body.countLaterIds.map(Number).filter((n) => n > 0) : null;
   if (later) {
     const found = await sql(

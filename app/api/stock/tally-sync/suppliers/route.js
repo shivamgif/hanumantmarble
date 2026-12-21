@@ -5,7 +5,7 @@ import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
 import { proposeSupplier, supplierFills, supplierKey } from '@/lib/tally-suppliers.mjs';
 
-// Settings → Tally → Suppliers (Phase 4B part 3): which app supplier each Tally
+// Tally → Suppliers (Phase 4B part 3): which app supplier each Tally
 // supplier ledger is (tally_links kind 'supplier'). Proposals are worked out on
 // every load from the stored purchases; only what a person confirms is stored.
 const json = (body, status = 200) => NextResponse.json(body, { status });

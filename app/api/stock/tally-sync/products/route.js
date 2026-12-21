@@ -11,7 +11,7 @@ import {
   cleanName, finishFromName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
-// Settings → Tally → Products (Phase 2B): spelling fixes for Tally's words, what
+// Tally → Products (Phase 2B): spelling fixes for Tally's words, what
 // each Tally stock group is in the app (brand, type, division), and which app
 // product each Tally item is (match, pick or create). Proposals are computed
 // here; only what a person confirms is stored.

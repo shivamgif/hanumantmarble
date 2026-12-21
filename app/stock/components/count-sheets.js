@@ -31,7 +31,7 @@ async function call(url, body) {
 /** The list of sheets, and the form that starts one. */
 export function CountSheets({ t, onToast, allItems = [], onBack }) {
   const [data, setData] = useState(null);
-  // ?sheet=<id>: the sheet just made in Settings → Tally opens straight away.
+  // ?sheet=<id>: the sheet just made on the Tally page opens straight away.
   const [openId, setOpenId] = useState(() => Number(new URLSearchParams(window.location.search).get('sheet')) || null);
   const [form, setForm] = useState({ locationId: '', brandId: '', typeId: '', tallyOnly: true });
   const [busy, setBusy] = useState(false);

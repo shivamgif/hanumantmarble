@@ -9,7 +9,7 @@ import { FOLLOWS_BILL } from '@/lib/tally-issue';
 import { describeQty } from '@/lib/location-stock.mjs';
 import { istToday } from '@/lib/attendance.mjs';
 
-// Settings → Tally → Count later: ask the Tally PC for a stock read, and the
+// Tally → Count later: ask the Tally PC for a stock read, and the
 // list of Tally's negative balances to count (lib/tally-stock-read.js).
 const json = (body, status = 200) => NextResponse.json(body, { status });
 
@@ -70,7 +70,7 @@ async function dismiss(body, user, request) {
   return json({ ok: true, dismissed: done.length });
 }
 
-/** { locationId }: Opening from Tally, a count sheet of the last read's figures (Settings → Tally → Godowns). */
+/** { locationId }: Opening from Tally, a count sheet of the last read's figures (Tally → Godowns). */
 async function opening(body, user, request) {
   try {
     const made = await makeOpeningSheet(Number(body.locationId), user);
@@ -149,7 +149,7 @@ async function follow(body, user, request) {
   if (!DAY.test(from) || from > istToday()) return json({ error: 'Pick today or an earlier day.' }, 400);
   const unstored = await purchasesNotStored();
   if (unstored.length) {
-    return json({ error: `Store purchases first (Settings → Tally → Names): ${unstored.join(', ')}. Otherwise goods bought for ${loc.name} would never enter its stock.` }, 409);
+    return json({ error: `Store purchases first (Tally → Names): ${unstored.join(', ')}. Otherwise goods bought for ${loc.name} would never enter its stock.` }, 409);
   }
   const { ids, sales, purchases } = await vouchersSince(loc.id, from, loc.opening_at);
   if (body.preview) return json({ sales, purchases, stocked: loc.stocked, from, fromRead: Boolean(loc.opening_at) });
