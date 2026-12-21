@@ -6,23 +6,16 @@ import { istToday } from '@/lib/attendance.mjs';
 import { tallyAdminGuard } from '@/lib/tally-sync';
 import { insertLines, loadSettings, purchaseAt, syncTallyDraftsSince, tallyView, toLoadWithNumber } from '@/lib/tally-drafts';
 import { arrivalRows, changeMoves } from '@/lib/tally-drafts.mjs';
+import { ARRIVAL_CHANGED, AT_LOADING, CHANGED, LOADABLE, stuckBills } from '@/lib/tally-attention';
 import { insertArrivalLines, moveRows } from '@/lib/tally-issue';
 import { stockLocation } from '@/lib/location-stock.js';
+import { shortLines } from '@/lib/location-stock.mjs';
 import { shipmentLines } from '@/lib/delivery.mjs';
 
 // Tally sales waiting to load (Phase 4A): the loaders' list, and the managers'
 // switch-on and "changed in Tally after loading".
 
 const OPEN = "o.approval_status = 'draft' AND o.status = 'draft'";
-const LIVE = "o.approval_status NOT IN ('draft', 'rejected') AND o.status <> 'cancelled'";
-// A sale that could load at a godown switched on in the app (the waiting and preview counts).
-const LOADABLE = `v.kind = 'sale' AND v.state IN ('ok', 'accepted', 'history') AND NOT v.is_cancelled AND v.deleted_in_tally_at IS NULL
-  AND v.lines_loaded AND v.voucher_date >= $1::date
-  AND NOT EXISTS (SELECT 1 FROM stock_outbound_shipments o WHERE o.tally_voucher_id = v.id AND ${LIVE} AND o.created_by IS DISTINCT FROM 'tally-issue')`;
-const AT_LOADING = `JOIN tally_voucher_lines l ON l.voucher_id = v.id
-  JOIN tally_links g ON g.kind = 'godown' AND g.tally_name = l.godown AND g.meta->>'role' = 'stock'
-  JOIN stock_locations s ON s.id = g.target_id AND s.loads_in_app AND s.is_active`;
-
 async function list(appUser, { search }) {
   const values = [istToday()];
   const where = [OPEN];
@@ -46,7 +39,9 @@ async function list(appUser, { search }) {
             q.lines, q.box, q.pcs, q.broken, q.bags, q.sqft
        FROM stock_outbound_shipments o
        JOIN tally_vouchers v ON v.id = o.tally_voucher_id
-       LEFT JOIN stock_customers c ON c.id = o.customer_id
+       -- The party's link as it is now: it may have been confirmed after this item was made.
+       LEFT JOIN tally_links pk ON pk.kind = 'party' AND pk.tally_name = v.party_ledger
+       LEFT JOIN stock_customers c ON c.id = COALESCE(pk.target_id, o.customer_id)
        LEFT JOIN stock_locations loc ON loc.id = o.source_location_id
        LEFT JOIN stock_app_users u ON u.id = o.salesperson_user_id
        LEFT JOIN LATERAL (
@@ -65,27 +60,20 @@ async function list(appUser, { search }) {
     values
   );
   const id = (v) => (v == null ? null : Number(v));
-  return rows.map((r) => ({ ...r, id: id(r.id), voucher_id: id(r.voucher_id), customer_id: id(r.customer_id), source_location_id: id(r.source_location_id), age_days: Number(r.age_days) }));
+  // Lines asking for more than their godown has: the same rule that refuses them on send.
+  const lines = rows.length ? await sql(
+    `SELECT l.outbound_shipment_id AS shipment, i.id AS item_id, i.name, i.unit_of_measure, i.pieces_per_box, l.sell_unit,
+            l.loaded_whole_qty, l.loaded_broken_qty, l.qty_sqft, ROW_TO_JSON(b) AS balance
+       FROM stock_outbound_shipment_items l
+       JOIN stock_outbound_shipments o ON o.id = l.outbound_shipment_id
+       JOIN stock_items i ON i.id = l.item_id
+       LEFT JOIN stock_location_stock b ON b.item_id = l.item_id AND b.location_id = o.source_location_id
+      WHERE o.id = ANY($1::bigint[]) ORDER BY l.id`,
+    [rows.map((r) => r.id)]
+  ) : [];
+  const byShipment = Map.groupBy(lines, (l) => Number(l.shipment));
+  return rows.map((r) => ({ ...r, short: shortLines(byShipment.get(Number(r.id)) || []), id: id(r.id), voucher_id: id(r.voucher_id), customer_id: id(r.customer_id), source_location_id: id(r.source_location_id), age_days: Number(r.age_days) }));
 }
-
-/** Sales since the start day with a line at a loading godown whose Tally item has no app product. */
-async function waitingCount(loadFrom) {
-  const [row] = await sql(
-    `SELECT COUNT(DISTINCT v.id)::int AS n FROM tally_vouchers v ${AT_LOADING}
-       LEFT JOIN tally_links ik ON ik.kind = 'item' AND ik.tally_name = l.tally_item
-       LEFT JOIN stock_items i ON i.id = ik.target_id AND i.is_active
-      WHERE ${LOADABLE} AND i.id IS NULL`,
-    [loadFrom]
-  );
-  return row.n;
-}
-
-const CHANGED = `o.tally_goods_hash IS NOT NULL AND ${LIVE}
-  AND (o.tally_goods_hash <> v.goods_hash OR v.deleted_in_tally_at IS NOT NULL OR v.is_cancelled)`;
-
-// A Tally purchase entered at a godown that follows Tally, changed in Tally since.
-const ARRIVAL_CHANGED = `a.created_by = 'tally-issue' AND a.status <> 'cancelled' AND a.tally_goods_hash IS NOT NULL
-  AND (a.tally_goods_hash <> v.goods_hash OR v.deleted_in_tally_at IS NOT NULL OR v.is_cancelled)`;
 
 async function arrivalLines(id) {
   return sql(
@@ -117,13 +105,7 @@ async function changedArrivals() {
   return out;
 }
 
-async function changed({ count = false } = {}) {
-  if (count) {
-    const [row] = await sql(
-      `SELECT (SELECT COUNT(*) FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id WHERE ${CHANGED})
-            + (SELECT COUNT(*) FROM stock_inbound_shipments a JOIN tally_vouchers v ON v.id = a.tally_voucher_id WHERE ${ARRIVAL_CHANGED}) AS n`);
-    return Number(row.n);
-  }
+async function changed() {
   const rows = await sql(
     `SELECT o.*, COALESCE(c.name, v.party_name) AS customer_name, loc.name AS location_name
        FROM stock_outbound_shipments o JOIN tally_vouchers v ON v.id = o.tally_voucher_id
@@ -224,8 +206,7 @@ export const GET = stockRoute(async function GET(request) {
   return NextResponse.json({
     on: Boolean(settings),
     items,
-    waiting: approver && settings ? await waitingCount(settings.loadFrom) : 0,
-    changed: approver ? await changed({ count: true }) : 0,
+    blocked: approver ? await stuckBills(settings) : [],
   });
 });
 

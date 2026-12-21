@@ -401,7 +401,14 @@ export const GET = stockRoute(async function GET(request, context) {
       );
     }
 
-    return NextResponse.json({ shipment, items, documents, tally: await tallyView(shipment, items) });
+    const tally = await tallyView(shipment, items);
+    // A To load item takes its party's customer as linked now: the link may have
+    // been confirmed after the item was made, and without it sending by name could
+    // make the customer a second time.
+    if (shipment.approval_status === 'draft' && tally?.customer) {
+      Object.assign(shipment, { customer_id: tally.customer.id, customer_name: tally.customer.name, customer_phone_number: tally.customer.phone });
+    }
+    return NextResponse.json({ shipment, items, documents, tally });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to load shipment', detail: error.message }, { status: 500 });
   }

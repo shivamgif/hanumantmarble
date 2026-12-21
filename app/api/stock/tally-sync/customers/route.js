@@ -8,7 +8,7 @@ import { fillsFor, mergeGroups, newCustomerFields, proposeParty } from '@/lib/ta
 import { addPartyPhones, partyPhonesToAdd, sharedNumbers } from '@/lib/tally-party-phones';
 import { mergeCustomers } from '@/lib/customer-merge';
 
-// Settings → Tally → Customers (Phase 2C): which app customer each Tally party
+// Tally → Customers (Phase 2C): which app customer each Tally party
 // ledger is. Proposals are computed on every load from the stored vouchers and
 // dispatch links; only what a person confirms is stored (tally_links kind 'party').
 const json = (body, status = 200) => NextResponse.json(body, { status });

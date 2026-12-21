@@ -9,7 +9,7 @@ import { TabTrack } from './tab-track';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
- * Settings → Tally → Customers: which app customer each Tally party is. Each
+ * Tally → Customers: which app customer each Tally party is. Each
  * party starts at its link or the app's proposal (match, check, pick, new).
  * Nothing is linked, made or filled in until confirmed.
  */

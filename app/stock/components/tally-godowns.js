@@ -6,7 +6,7 @@ import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS
 import { Chip, HEAD_CLASS, LIST_CLASS, openSheet, rowClass, sheetHref } from './tally-batch';
 
 /**
- * Settings → Tally → Godowns (Phase 4B): each app godown linked to a Tally
+ * Tally → Godowns (Phase 4B): each app godown linked to a Tally
  * stock godown, how it takes Tally's sales, and its opening stock from the
  * last stock read (a count sheet a second person approves).
  */
@@ -130,7 +130,7 @@ export function TallyGodowns({ ask, run }) {
 }
 
 /**
- * Settings → Tally → To review: sales at godowns that follow Tally that
+ * Tally → To review: sales at godowns that follow Tally that
  * didn't leave stock yet: short of app stock (nothing moved), or waiting for a
  * product link. Each push tries 20 again; Try again does it now.
  */

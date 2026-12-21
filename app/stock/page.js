@@ -188,8 +188,8 @@ export default function StockDashboard() {
   const [editingDispatchId, setEditingDispatchId] = useState(null);
   // The To load item open in the Load sheet: { id, tally, rows, lines, rejectedNote }.
   const [loadState, setLoadState] = useState(null);
-  // Tally invoices waiting to load: { on, items, waiting, changed }.
-  const [toLoad, setToLoad] = useState({ on: false, items: [], waiting: 0, changed: 0, state: 'ready' }); // state: 'loading' (first time) | 'failed' | 'ready'
+  // Tally invoices waiting to load: { on, items, blocked }.
+  const [toLoad, setToLoad] = useState({ on: false, items: [], blocked: [], state: 'ready' }); // state: 'loading' (first time) | 'failed' | 'ready'
   const [toLoadRetry, setToLoadRetry] = useState(0);
   const [dispatchTab, setDispatchTab] = useState('manual');
   // ponytail: once Tally feeds To load, app-made invoices leave the strip and the form's picker (one source of work);
@@ -1290,7 +1290,7 @@ export default function StockDashboard() {
     if (view === 'items' || view === 'arrivals' || view === 'purchases' || view === 'dispatches') {
       setActiveTableView(view === 'arrivals' ? 'purchases' : view);
     }
-    // ?view=items&mode=sheets (links from Settings → Tally): open Count sheets, once.
+    // ?view=items&mode=sheets (links from the Tally page): open Count sheets, once.
     if (view === 'items' && searchParams.get('mode') === 'sheets' && processedDeepLink !== 'mode:sheets') {
       setStockMode('sheets');
       setProcessedDeepLink('mode:sheets');
@@ -1359,6 +1359,12 @@ export default function StockDashboard() {
       // With ?invoice= the effect below fills the form itself.
       if (searchParams.get('invoice')) setDispatchSheetOpen(true);
       else handleNewDispatch();
+    } else if (requestedNewForm === 'load') {
+      // From the morning alert: To load, even before its list has come in.
+      setActiveTableView('dispatches');
+      setArrivalSheetOpen(false);
+      handleNewDispatch();
+      setDispatchTab('toLoad');
     }
 
     const params = new URLSearchParams(searchParams.toString());

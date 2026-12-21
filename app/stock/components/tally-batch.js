@@ -9,7 +9,7 @@ import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils
 import { Checkmark } from '@/components/ui/motion';
 
 /**
- * Shared pieces of the Settings → Tally lists: the grid list (header + rows, as
+ * Shared pieces of the Tally page lists: the grid list (header + rows, as
  * the invoice list), the select-all bar, and the pop-up that sends a long list
  * in batches with a progress bar.
  */

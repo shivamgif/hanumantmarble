@@ -2,7 +2,7 @@
 /**
  * Loads a year of Tally sale and credit-note headers (no lines) as state
  * 'history', so app dispatches typed before the sync can be matched to their
- * Tally invoice (Settings → Tally → Dispatch links; a person confirms each).
+ * Tally invoice (Tally → Dispatch links; a person confirms each).
  * History rows never hold, never notify and never move stock. Idempotent on
  * GUID: a voucher already stored (synced or imported) is left as it is.
  * Dry run unless --apply.

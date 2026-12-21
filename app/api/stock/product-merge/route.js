@@ -61,7 +61,7 @@ export const POST = stockRoute(async function POST(request) {
 });
 
 /**
- * { pairs: [{ keepId, dropId }] } (at most TWIN_BATCH): twins from Settings → Tally → Products
+ * { pairs: [{ keepId, dropId }] } (at most TWIN_BATCH): twins from Tally → Products
  * as one merge request another approver confirms. Pairs that can't be merged now are refused,
  * all or nothing, so the person sees which and why.
  */

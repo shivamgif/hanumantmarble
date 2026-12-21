@@ -5,13 +5,14 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { hashSourceToken, recheckHeld, tallyAdminGuard } from '@/lib/tally-sync';
 import { syncTallyDraft } from '@/lib/tally-drafts';
+import { tallyStuck } from '@/lib/tally-attention';
 import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
 import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import release from '@/tools/tally-sync/release.json';
 
-// Settings → Tally. Approvers only (admin, manager): every decision here is
+// The Tally page. Approvers only (admin, manager): every decision here is
 // what lets a Tally voucher count in the app, so it is logged with who and when.
 const KINDS = ['sale', 'credit_note', 'transfer', 'purchase', 'ignore'];
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -205,7 +206,7 @@ export const GET = stockRoute(async function GET(request) {
     });
   }
 
-  const [sources, companies, types, held, missing, totals, notLinked, businesses] = await Promise.all([
+  const [sources, companies, types, held, missing, totals, notLinked, businesses, stuck] = await Promise.all([
     sql(`SELECT s.id, s.label, s.enabled, s.company_open, s.last_seen_at, s.last_push_at, s.last_error, s.last_error_at, s.created_at, s.script_version, s.pc_name, s.tally_url,
                 b.trade_name AS business_name, b.gstin
            FROM tally_sync_sources s JOIN stock_businesses b ON b.id = s.business_id ORDER BY s.id`),
@@ -227,8 +228,9 @@ export const GET = stockRoute(async function GET(request) {
                 (SELECT COUNT(*)::int FROM stock_outbound_shipments o WHERE ${UNLINKED_DISPATCH}) AS dispatches
            FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id`),
     sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
+    tallyStuck(),
   ]);
-  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses, scriptRelease: release.version });
+  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses, stuck, scriptRelease: release.version });
 });
 
 /** New connection for the Tally PC's script. The token is shown once and only its hash is kept. */

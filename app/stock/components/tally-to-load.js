@@ -9,7 +9,7 @@ import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PR
 import { Chip, HEAD_CLASS, LIST_CLASS, openSheet, RowCheck, SelectBar, rowClass } from './tally-batch';
 import { qtyText } from './to-load';
 
-// Settings → Tally (Phase 4A): switching To load on, and dispatches whose Tally invoice changed after loading.
+// The Tally page (Phase 4A): switching To load on, and dispatches whose Tally invoice changed after loading.
 
 const API = '/api/stock/to-load';
 const SUBTLE = 'text-xs text-slate-500 dark:text-slate-400';
@@ -192,7 +192,7 @@ const READ_WORDS = { requested: 'Waiting for the Tally PC to start', reading: 'R
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 /**
- * Settings → Tally → To review: Tally's negative balances per godown, from the
+ * Tally → To review: Tally's negative balances per godown, from the
  * stock read the Tally PC does at start-up when asked. Never copied into the
  * app: each row is counted (a blind count sheet) or taken off with a reason.
  */

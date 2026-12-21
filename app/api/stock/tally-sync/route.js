@@ -42,7 +42,7 @@ async function readBody(request) {
 
 /**
  * The Tally PC's script pushes here (tools/tally-sync/). No session: the script
- * proves itself with its own token (Settings → Tally → New connection). Each
+ * proves itself with its own token (Tally → New connection). Each
  * push is one transaction: stored whole, or (any 4xx/5xx) not at all.
  */
 export async function POST(request) {
@@ -77,7 +77,7 @@ export async function POST(request) {
     return answer(500, { error: failure });
   });
 
-  // The push rolled back; keep why, so Settings → Tally can show it.
+  // The push rolled back; keep why, so the Tally page can show it.
   if (response.status >= 400 && response.status !== 401) {
     failure ||= `The app could not save this push (${response.status}). Nothing was changed.`;
     await withTenant(source.tenantId, async () => {

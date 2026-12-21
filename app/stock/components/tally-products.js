@@ -12,7 +12,7 @@ import { TallyTwins } from './tally-twins';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 
 /**
- * Settings → Tally → Tally products: spelling fixes for the words in Tally's
+ * Tally → Tally products: spelling fixes for the words in Tally's
  * item names, what each Tally stock group is in the app (brand, type,
  * division), then each item's product (tally-items.js). The app proposes;
  * nothing is saved until a person confirms.
@@ -34,7 +34,7 @@ const asChoice = (value, name) => (value.startsWith('id:') ? { id: Number(value.
 const toggled = (set, keys, on) => { const next = new Set(set); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; };
 const SEG = (on) => `h-10 sm:h-8 rounded-md px-3 text-xs font-medium transition ${on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-slate-600 hover:bg-muted dark:text-slate-300'}`;
 
-export function TallyProducts({ ask, send, run }) {
+export function TallyProducts({ ask, send, run, startAt = null }) {
   const [wsel, setWsel] = useState(new Set()); // spelling words ticked
   const [gsel, setGsel] = useState(new Set()); // stock groups ticked
   const [data, setData] = useState(null);
@@ -66,7 +66,7 @@ export function TallyProducts({ ask, send, run }) {
       .catch((err) => setError(err.message));
   }, []);
   useEffect(() => load(), [load]);
-  const [part, setPart] = useState(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('part')));
+  const [part, setPart] = useState(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('part') ?? startAt));
   // Missing group from the Items part: over to Groups, at that group.
   const goToGroup = useCallback((key) => {
     setPart('groups');

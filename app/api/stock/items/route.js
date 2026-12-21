@@ -15,7 +15,7 @@ export const PATCH = stockRoute(async function PATCH(request) {
     return NextResponse.json({ error: 'Change between 1 and 500 items at a time.' }, { status: 400 });
   }
   for (const item of items) {
-    // Pieces a box (Settings → Tally → Twins): the box count stays, as staff
+    // Pieces a box (Tally → Twins): the box count stays, as staff
     // count boxes; refused while any loose pieces would not fit the new count.
     if ('piecesPerBox' in item) {
       const pieces = Number(item.piecesPerBox);
