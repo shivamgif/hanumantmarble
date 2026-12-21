@@ -52,7 +52,7 @@ function startChoice(row) {
 // aim: the item to open at, { name, group } (group null: not in Tally's latest list).
 export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGroup, aim = null }) {
   const [open, setOpen] = useState(() => (groups.some((g) => groupKey(g) === aim?.group) ? aim.group : null)); // group key
-  const aimed = useRef(open ? aim.name : null); // until the person searches or opens another group
+  const aimed = useRef(open ? aim?.name : null); // until the person searches or opens another group
   const seeRow = useCallback((el) => { if (aimed.current) el?.scrollIntoView({ block: 'center' }); }, []);
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
@@ -61,7 +61,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
   const [choice, setChoice] = useState({}); // Tally name → choice
   const [typed, setTyped] = useState({}); // Tally name → text in "other product"
   const [findGroup, setFindGroup] = useState('');
-  const [find, setFind] = useState(open ? spaces(aim.name) : '');
+  const [find, setFind] = useState(open ? spaces(aim?.name) : '');
   const top = useRef(null);
   const origin = useRef(null);
   const pending = useRef(null);
