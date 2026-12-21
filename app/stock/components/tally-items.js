@@ -49,8 +49,11 @@ function startChoice(row) {
   return { to: 'create', ...row.create, pieces: row.create.pieces ?? '', on: !row.create.doubtful };
 }
 
-export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGroup }) {
-  const [open, setOpen] = useState(null); // group key
+// aim: the item to open at, { name, group } (group null: not in Tally's latest list).
+export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGroup, aim = null }) {
+  const [open, setOpen] = useState(() => (groups.some((g) => groupKey(g) === aim?.group) ? aim.group : null)); // group key
+  const aimed = useRef(open ? aim.name : null); // until the person searches or opens another group
+  const seeRow = useCallback((el) => { if (aimed.current) el?.scrollIntoView({ block: 'center' }); }, []);
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('check');
@@ -58,7 +61,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
   const [choice, setChoice] = useState({}); // Tally name → choice
   const [typed, setTyped] = useState({}); // Tally name → text in "other product"
   const [findGroup, setFindGroup] = useState('');
-  const [find, setFind] = useState('');
+  const [find, setFind] = useState(open ? spaces(aim.name) : '');
   const top = useRef(null);
   const origin = useRef(null);
   const pending = useRef(null);
@@ -91,7 +94,9 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
         if (!res.ok) throw new Error(json.error || 'Could not load the items');
         if (request.signal.aborted) return;
         const previous = preserve && defaults.current?.key === key ? defaults.current.rows : null;
-        const initial = Object.fromEntries(json.rows.map((r) => [r.name, startChoice(r)]));
+        // Aimed at one item: it comes first and only it can start ticked, so linking it links nothing unseen.
+        const hit = json.rows.find((r) => r.name === aimed.current);
+        const initial = Object.fromEntries(json.rows.map((r) => { const c = startChoice(r); return [r.name, hit && r !== hit ? { ...c, on: false } : c]; }));
         defaults.current = { key, rows: initial };
         setChoice((edits) => previous ? Object.fromEntries(json.rows.map(({ name, link }) => [
           name, !link && edits[name] && edits[name] !== previous[name] ? edits[name] : initial[name],
@@ -100,9 +105,9 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
           setTyped({});
           setShown(PAGE);
         }
-        setView({ ...json, mapping });
+        setView({ ...json, rows: hit ? [hit, ...json.rows.filter((r) => r !== hit)] : json.rows, mapping });
         const counts = Object.fromEntries(STATES.map(([s]) => [s, json.rows.filter((r) => r.state === s).length]));
-        setFilter((f) => (counts[f] ? f : STATES.find(([s]) => counts[s])?.[0] ?? 'linked'));
+        setFilter((f) => (hit ? hit.state : counts[f] ? f : STATES.find(([s]) => counts[s])?.[0] ?? 'linked'));
       })
       .catch((err) => { if (!request.signal.aborted) setError(err.message); });
   }, [mapping]);
@@ -170,7 +175,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
     const value = c.to === 'create' ? 'create' : c.id && candidates.includes(c.id) ? String(c.id) : c.id ? 'other' : c.to === 'product' && typed[r.name] != null ? 'other' : '';
     const [tone, word] = STATE_CHIP[r.state] || ['grey', r.state];
     return (
-      <div key={r.name} className={`${rowClass(changed(r))} ${COLS}`}>
+      <div key={r.name} ref={r.name === aim?.name ? seeRow : null} className={`${rowClass(changed(r))} ${COLS}`}>
         <RowCheck label={`Include ${spaces(r.name)}`} checked={c.on} disabled={!tickable(r)} onChange={(on) => set(r.name, { on })} />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -237,6 +242,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
     setError('');
     defaults.current = null;
     setView(null);
+    aimed.current = null;
     setFind('');
     setOpen(key);
   };
@@ -257,6 +263,11 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
       {wordsLeft ? (
         <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
           {plural(wordsLeft, 'spelling word is', 'spelling words are')} left in Spelling. Products made before then keep Tally&apos;s spelling.
+        </p>
+      ) : null}
+      {aim && !open && !groups.some((g) => groupKey(g) === aim.group) ? (
+        <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+          {spaces(aim.name)} is not in Tally&apos;s latest product list yet. It can be linked here once the Tally PC sends it.
         </p>
       ) : null}
       {!open && groups.length > 6 ? (
@@ -324,7 +335,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
             <p className={SUBTLE}>{STATE_NOTE[filter]}</p>
             <div className="relative w-full max-w-xs">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input aria-label="Find an item" placeholder="Find an item" value={find} onChange={(e) => { setFind(e.target.value); setShown(PAGE); }} className={SEARCH_CLASS} />
+              <input aria-label="Find an item" placeholder="Find an item" value={find} onChange={(e) => { aimed.current = null; setFind(e.target.value); setShown(PAGE); }} className={SEARCH_CLASS} />
             </div>
           </div>
           <div className={LIST_CLASS}>

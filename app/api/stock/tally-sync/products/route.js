@@ -8,7 +8,7 @@ import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { syncTallyDraftsSince } from '@/lib/tally-drafts';
 import {
-  cleanName, finishFromName, fixCandidates, gradeOf, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
+  cleanName, finishFromName, fixCandidates, gradeOf, groupKey, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
 // Tally → Products (Phase 2B): spelling fixes for Tally's words, what
@@ -17,7 +17,6 @@ import {
 // here; only what a person confirms is stored.
 const json = (body, status = 200) => NextResponse.json(body, { status });
 const WORD = /^[A-Z]{3,30}$/;
-const groupKey = (group, unit) => `${group ?? ''}\t${unit ?? ''}`;
 
 // Items worth a product: in Tally's latest list with stock, or sold/bought this year (or already linked).
 const ACTIVE_ITEMS = `SELECT i.name, i.stock_group, i.unit, i.closing_qty,

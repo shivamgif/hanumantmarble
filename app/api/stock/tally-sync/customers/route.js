@@ -64,7 +64,8 @@ const partyLinks = () => sql(
      LEFT JOIN stock_app_users u ON u.id = l.confirmed_by_user_id WHERE l.kind = 'party'`
 );
 
-async function view(state) {
+/** The parties in one state; with a ledger, in the state that party is in. */
+async function view(state, ledger = null) {
   const [facts, all, links] = await Promise.all([ledgerFacts(), customers(), partyLinks()]);
   const byId = new Map(all.map((c) => [c.id, c]));
   const byPhone = new Map();
@@ -78,10 +79,14 @@ async function view(state) {
   const counts = Object.fromEntries([...STATES, 'waiting'].map((s) => [s, 0]));
   const waiting = { 'no-phone': 0, old: 0, 'other-godowns': 0 };
   const rows = [];
-  for (const f of facts.values()) {
+  const judge = (f) => {
     const l = link.get(f.ledger);
     const proposal = l ? null : proposeParty(f, { byId, byPhone, since });
-    const s = l ? 'linked' : proposal.state;
+    return { l, proposal, s: l ? 'linked' : proposal.state };
+  };
+  if (facts.has(ledger)) state = judge(facts.get(ledger)).s;
+  for (const f of facts.values()) {
+    const { l, proposal, s } = judge(f);
     counts[s] += 1;
     if (s === 'waiting') waiting[proposal.why] += 1;
     if (s !== state) continue;
@@ -96,7 +101,7 @@ async function view(state) {
   }
   rows.sort((a, b) => b.invoices - a.invoices || a.ledger.localeCompare(b.ledger));
   return {
-    counts, waiting, rows,
+    state, counts, waiting, rows,
     customers: all.map((c) => ({ id: c.id, name: c.name, phone: c.phone || '' })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
@@ -129,7 +134,7 @@ export const GET = stockRoute(async function GET(request) {
   if (params.get('view') === 'duplicates') return json(await duplicates());
   const state = params.get('state') || 'match';
   if (!STATES.includes(state)) return json({ error: `Unknown state "${state}".` }, 400);
-  return json(await view(state));
+  return json(await view(state, params.get('ledger')));
 });
 
 // Fills what customers lack from Tally (ids[i] gets fields[i]); the SQL checks again that each field is still empty.
