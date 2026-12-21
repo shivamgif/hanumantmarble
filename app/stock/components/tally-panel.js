@@ -122,6 +122,8 @@ export function TallyPanel() {
   const [data, setData] = useState(null);
   // ?tally=products (links from To load and the stock page): that tab first.
   const [tab, setTab] = useState(() => (typeof window === 'undefined' ? null : TABS.find((t) => t.key === new URLSearchParams(window.location.search).get('tally'))?.key ?? null));
+  const [aim, setAim] = useState(null); // the held-up thing whose row the next tab opens at
+  const openTab = (key, thing = null) => { setTab(key); setAim(thing); };
   const [links, setLinks] = useState(null);
   const [kinds, setKinds] = useState({});
   const [picked, setPicked] = useState({});
@@ -247,7 +249,7 @@ export function TallyPanel() {
       <div className={`${CLASSES.cardCompact} space-y-2`}>
         <dl className="grid grid-cols-3 gap-2">
           {stats.map(({ label, value, warn, tab: target }) => (
-            <button key={label} type="button" onClick={() => setTab(target)}
+            <button key={label} type="button" onClick={() => openTab(target)}
               className="min-w-0 rounded-lg px-2 py-1 text-left transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
               <dt className={SUBTLE}>{label}</dt>
               <dd className={`truncate text-sm font-semibold sm:text-xl leading-tight tabular-nums ${warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`}>{value}</dd>
@@ -256,7 +258,7 @@ export function TallyPanel() {
         </dl>
         <div className="flex flex-wrap gap-x-1 gap-y-1 border-t border-border pt-2">
           {counters.map(({ label, n, tab: target }) => (
-            <button key={label} type="button" onClick={() => setTab(target)}
+            <button key={label} type="button" onClick={() => openTab(target)}
               className={`rounded-md px-2 py-1 ${SUBTLE} transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30`}>
               {label} <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{count(n)}</span>
             </button>
@@ -266,7 +268,7 @@ export function TallyPanel() {
 
       <TabTrack role="tablist">
         {TABS.map(({ key, label, icon: Icon }) => (
-          <button key={key} type="button" role="tab" aria-selected={current === key} onClick={() => setTab(key)} className={tabButtonClass(current === key)}>
+          <button key={key} type="button" role="tab" aria-selected={current === key} onClick={() => openTab(key)} className={tabButtonClass(current === key)}>
             <Icon className="h-4 w-4 shrink-0" />
             <span className="min-w-0 truncate">{label}</span>
             {badge[key] ? <span className="rounded-full bg-muted px-2 text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">{count(badge[key])}</span> : null}
@@ -391,7 +393,7 @@ export function TallyPanel() {
                     <div key={`${s.kind}|${s.name}`} className={`${rowClass(false)} md:grid-cols-[6rem_minmax(0,1fr)_auto]`}>
                       <span><Chip tone="amber">{chip}</Chip></span>
                       <span className="min-w-0"><span className="font-medium">{spaces(s.name)}</span><span className={`block ${SUBTLE}`}>{count(s.bills)} {s.bills === 1 ? 'bill' : 'bills'} · {why}</span></span>
-                      {go ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setTab(go)}>{action}</button> : null}
+                      {go ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => openTab(go, s)}>{action}</button> : null}
                     </div>
                   );
                 })}
@@ -540,9 +542,9 @@ export function TallyPanel() {
 
       {current === 'names' ? <TallyNames ask={ask} send={send} run={run} /> : null}
 
-      {current === 'products' ? <TallyProducts startAt={stuck.some((s) => s.kind === 'item') ? 'items' : null} ask={ask} send={send} run={run} /> : null}
+      {current === 'products' ? <TallyProducts aim={aim} startAt={stuck.some((s) => s.kind === 'item') ? 'items' : null} ask={ask} send={send} run={run} /> : null}
 
-      {current === 'customers' ? <><TallyCustomers ask={ask} send={send} run={run} /><TallyCustomerExtras ask={ask} send={send} run={run} /></> : null}
+      {current === 'customers' ? <><TallyCustomers aim={aim?.name} ask={ask} send={send} run={run} /><TallyCustomerExtras ask={ask} send={send} run={run} /></> : null}
 
       {current === 'links' ? (
         <Card icon={Link2} title="Dispatch links" n={data.notLinked.dispatches}

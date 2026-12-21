@@ -34,7 +34,7 @@ const asChoice = (value, name) => (value.startsWith('id:') ? { id: Number(value.
 const toggled = (set, keys, on) => { const next = new Set(set); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; };
 const SEG = (on) => `h-10 sm:h-8 rounded-md px-3 text-xs font-medium transition ${on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-slate-600 hover:bg-muted dark:text-slate-300'}`;
 
-export function TallyProducts({ ask, send, run, startAt = null }) {
+export function TallyProducts({ ask, send, run, startAt = null, aim = null }) {
   const [wsel, setWsel] = useState(new Set()); // spelling words ticked
   const [gsel, setGsel] = useState(new Set()); // stock groups ticked
   const [data, setData] = useState(null);
@@ -66,7 +66,7 @@ export function TallyProducts({ ask, send, run, startAt = null }) {
       .catch((err) => setError(err.message));
   }, []);
   useEffect(() => load(), [load]);
-  const [part, setPart] = useState(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('part') ?? startAt));
+  const [part, setPart] = useState(() => (aim ? 'items' : typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('part') ?? startAt));
   // Missing group from the Items part: over to Groups, at that group.
   const goToGroup = useCallback((key) => {
     setPart('groups');
@@ -328,7 +328,7 @@ export function TallyProducts({ ask, send, run, startAt = null }) {
       </div>
 
       <div hidden={current !== 'items'}>
-        <TallyItems groups={data.groups} wordsLeft={data.words.length} ask={ask} send={send} run={run} reload={() => load('items')} onGoGroup={goToGroup} />
+        <TallyItems aim={aim} groups={data.groups} wordsLeft={data.words.length} ask={ask} send={send} run={run} reload={() => load('items')} onGoGroup={goToGroup} />
       </div>
       {current === 'twins' ? <TallyTwins ask={ask} run={run} /> : null}
       {current === 'divisions' ? <TallyDivisionGaps gaps={data.gaps} ask={ask} send={send} reload={() => load('divisions')} /> : null}

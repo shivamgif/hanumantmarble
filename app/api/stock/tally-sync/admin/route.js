@@ -7,6 +7,7 @@ import { hashSourceToken, recheckHeld, tallyAdminGuard } from '@/lib/tally-sync'
 import { syncTallyDraft } from '@/lib/tally-drafts';
 import { tallyStuck } from '@/lib/tally-attention';
 import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
+import { groupKey, itemUnit } from '@/lib/tally-products.mjs';
 import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
@@ -230,7 +231,12 @@ export const GET = stockRoute(async function GET(request) {
     sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
     tallyStuck(),
   ]);
-  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses, stuck, scriptRelease: release.version });
+  // Each held-up product's stock group, so its button can open at the product itself.
+  const names = stuck.filter((s) => s.kind === 'item').map((s) => s.name);
+  const items = names.length ? await sql('SELECT name, stock_group, unit FROM tally_items WHERE in_tally AND name = ANY($1::text[])', [names]) : [];
+  const groups = new Map(items.map((i) => [i.name, groupKey(i.stock_group, itemUnit(i.unit ?? '', i.name))]));
+  return json({ sources, companies, types, held, missing, totals, notLinked: notLinked[0], businesses,
+    stuck: stuck.map((s) => ({ ...s, group: groups.get(s.name) ?? null })), scriptRelease: release.version });
 });
 
 /** New connection for the Tally PC's script. The token is shown once and only its hash is kept. */

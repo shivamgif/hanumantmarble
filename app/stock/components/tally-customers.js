@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Unlink } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
@@ -46,27 +46,41 @@ function startChoice(row) {
   return { to: 'customer', id: p.id, on: p.state === 'match' };
 }
 
-export function TallyCustomers({ ask, send, run }) {
+// aim: the Tally party to open at.
+export function TallyCustomers({ ask, send, run, aim = null }) {
+  const aimed = useRef(aim); // until the person searches or changes tab
+  const seeRow = useCallback((el) => { if (aimed.current) el?.scrollIntoView({ block: 'center' }); }, []);
+  const [note, setNote] = useState('');
   const [state, setState] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [choice, setChoice] = useState({});
   const [typed, setTyped] = useState({});
-  const [find, setFind] = useState('');
+  const [find, setFind] = useState(spaces(aim));
   const [shown, setShown] = useState(PAGE);
 
   const load = useCallback((want) => {
     setError('');
-    fetch(`${API}?state=${want || 'match'}`, { cache: 'no-store' })
+    const party = aimed.current;
+    fetch(`${API}?${party ? `ledger=${encodeURIComponent(party)}` : `state=${want || 'match'}`}`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Could not load Tally customers');
+        const hit = party ? json.rows.find((r) => r.ledger === party) : null;
+        if (party && !hit) {
+          aimed.current = null;
+          setFind('');
+          setNote(`${spaces(party)} has nothing to link to yet. Pick its customer on the Load sheet.`);
+          load(null);
+          return;
+        }
         // First open: start at the first tab with work.
-        const first = want || STATES.find(([s]) => s !== 'match' && json.counts[s])?.[0] || 'match';
-        if (first !== (want || 'match')) { load(first); return; }
+        const first = hit ? json.state : want || STATES.find(([s]) => s !== 'match' && json.counts[s])?.[0] || 'match';
+        if (!hit && first !== (want || 'match')) { load(first); return; }
         setState(first);
-        setData(json);
-        setChoice(Object.fromEntries(json.rows.map((r) => [r.ledger, startChoice(r)])));
+        // Aimed at one party: it comes first and only it can start ticked, so linking it links nothing unseen.
+        setData(hit ? { ...json, rows: [hit, ...json.rows.filter((r) => r !== hit)] } : json);
+        setChoice(Object.fromEntries(json.rows.map((r) => { const c = startChoice(r); return [r.ledger, hit && r !== hit ? { ...c, on: false } : c]; })));
         setTyped({});
         setShown(PAGE);
       })
@@ -133,7 +147,7 @@ export function TallyCustomers({ ask, send, run }) {
     const { name, locality } = tidyParty(r.ledger);
     const fills = fillsOf(r);
     return (
-      <div key={r.ledger} className={`${rowClass(changed(r))} ${COLS}`}>
+      <div key={r.ledger} ref={r.ledger === aim ? seeRow : null} className={`${rowClass(changed(r))} ${COLS}`}>
         {r.link ? <span /> : <RowCheck label={`Include ${spaces(r.ledger)}`} checked={c.on} disabled={!tickable(r)} onChange={(on) => set(r.ledger, { on })} />}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -201,6 +215,7 @@ export function TallyCustomers({ ask, send, run }) {
           only an app customer&apos;s empty phone, GSTIN and address; new customers are made only for parties with a phone on their
           invoices and a sale in the last 12 months.
         </p>
+        {note ? <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">{note}</p> : null}
         {data.counts.waiting ? (
           <p className={SUBTLE}>
             {plural(data.counts.waiting, 'party waits', 'parties wait')}: {plural(waiting['no-phone'], 'has', 'have')} no phone on the invoices
@@ -211,7 +226,7 @@ export function TallyCustomers({ ask, send, run }) {
       <TabTrack role="tablist" aria-label="Customer states">
         {STATES.map(([s, title]) => (
           <button key={s} type="button" role="tab" aria-selected={state === s} disabled={!data.counts[s]} className={`${tabButtonClass(state === s)} disabled:opacity-40`}
-            onClick={() => { setData(null); setFind(''); load(s); }}>
+            onClick={() => { aimed.current = null; setNote(''); setData(null); setFind(''); load(s); }}>
             {title}
             <span className="rounded-full bg-muted px-2 text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">{data.counts[s].toLocaleString('en-IN')}</span>
           </button>
@@ -221,7 +236,7 @@ export function TallyCustomers({ ask, send, run }) {
         <p className={SUBTLE}>{STATE_NOTE[state]}</p>
         <div className="relative w-full max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input aria-label="Find a customer" placeholder="Find a name or phone" value={find} onChange={(e) => { setFind(e.target.value); setShown(PAGE); }} className={SEARCH_CLASS} />
+          <input aria-label="Find a customer" placeholder="Find a name or phone" value={find} onChange={(e) => { aimed.current = null; setFind(e.target.value); setShown(PAGE); }} className={SEARCH_CLASS} />
         </div>
       </div>
       <div className={LIST_CLASS}>
