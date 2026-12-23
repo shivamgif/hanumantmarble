@@ -8,7 +8,7 @@ import { syncTallyDraft } from '@/lib/tally-drafts';
 import { tallyStuck } from '@/lib/tally-attention';
 import { matchDispatches, namesAgree } from '@/lib/tally-match.mjs';
 import { groupKey, itemUnit } from '@/lib/tally-products.mjs';
-import { proposeGodown, proposeSalesman, proposeSeries } from '@/lib/tally-links.mjs';
+import { proposeGodown, proposeSalesman, proposeSeries, UNLINKED_NAMES_SQL } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
 import release from '@/tools/tally-sync/release.json';
@@ -223,11 +223,8 @@ export const GET = stockRoute(async function GET(request) {
     sql(`SELECT state, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE received_at > NOW() - INTERVAL '24 hours')::int AS today
            FROM tally_vouchers GROUP BY state`),
     // Names nobody has linked yet (Names, below).
-    sql(`SELECT COUNT(DISTINCT l.tally_item) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'item' AND k.tally_name = l.tally_item))::int AS items,
-                COUNT(DISTINCT l.godown) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'godown' AND k.tally_name = l.godown))::int AS godowns,
-                COUNT(DISTINCT v.salesman_raw) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'salesman' AND k.tally_name = v.salesman_raw))::int AS salesmen,
-                (SELECT COUNT(*)::int FROM stock_outbound_shipments o WHERE ${UNLINKED_DISPATCH}) AS dispatches
-           FROM tally_vouchers v LEFT JOIN tally_voucher_lines l ON l.voucher_id = v.id`),
+    sql(`SELECT ${UNLINKED_NAMES_SQL},
+                (SELECT COUNT(*)::int FROM stock_outbound_shipments o WHERE ${UNLINKED_DISPATCH}) AS dispatches`),
     sql('SELECT id, trade_name, gstin FROM stock_businesses WHERE is_active ORDER BY id'),
     tallyStuck(),
   ]);

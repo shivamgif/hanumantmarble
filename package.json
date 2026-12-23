@@ -17,7 +17,8 @@
     "db:split-opening-stock": "node --env-file-if-exists=.env.local scripts/split-opening-stock.mjs",
     "tally:keygen": "node scripts/tally-sign.mjs keygen",
     "tally:sign": "node scripts/tally-sign.mjs sign",
-    "check:analytics-sql": "node scripts/check-analytics-sql.mjs"
+    "check:analytics-sql": "node scripts/check-analytics-sql.mjs",
+    "check:stock-queries": "node --no-warnings --env-file-if-exists=.env.local scripts/check-stock-queries.mjs"
   },
   "dependencies": {
     "@better-auth/infra": "^0.4.31",

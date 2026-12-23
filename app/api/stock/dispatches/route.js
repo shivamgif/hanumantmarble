@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
-import { invoiceDayExpr, netRevenueExpr } from '@/lib/stock-analytics-sql.mjs';
+import { invoiceDayExpr, invoiceDayJoinedExpr, netRevenueExpr } from '@/lib/stock-analytics-sql.mjs';
 
 // Lists date a dispatch by its bill: it is often logged days later.
 const INVOICE_DAY = invoiceDayExpr('sos');
@@ -18,7 +18,7 @@ const SORT_COLS = {
 
 // Sorts that need no line items: the page's ids are picked first, so only those
 // 25 dispatches are joined and summed instead of every dispatch ever made.
-const PAGE_FIRST = { datetime: INVOICE_DAY, shipment: 'sos.shipment_number', customer: 'c.name', status: 'sos.status' };
+const PAGE_FIRST = { datetime: invoiceDayJoinedExpr('sos', 'tv', 'si'), shipment: 'sos.shipment_number', customer: 'c.name', status: 'sos.status' };
 
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
@@ -114,6 +114,7 @@ export const GET = stockRoute(async function GET(request) {
            FROM stock_outbound_shipments sos
            LEFT JOIN stock_customers c ON c.id = sos.customer_id
            LEFT JOIN stock_sales_invoices si ON si.id = sos.sales_invoice_id
+           LEFT JOIN tally_vouchers tv ON tv.id = sos.tally_voucher_id
            ${where}
            ORDER BY ${pageSort} ${sortDir} NULLS LAST, sos.created_at ${sortDir}, sos.id DESC
            LIMIT ${limitParam} OFFSET ${offsetParam})`
