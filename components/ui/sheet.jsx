@@ -44,10 +44,15 @@ const sheetVariants = cva(
   }
 )
 
+// Messages lie above an open panel; answering one is not a tap outside that closes the panel.
+export const ignoreToasts = (event) => {
+  if (event.target.closest?.("[data-toasts]")) event.preventDefault()
+}
+
 const SheetContent = React.forwardRef(({ side = "right", className, overlayClassName, children, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay className={overlayClassName} />
-    <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+    <SheetPrimitive.Content ref={ref} onPointerDownOutside={ignoreToasts} className={cn(sheetVariants({ side }), className)} {...props}>
       {children}
       <SheetPrimitive.Close
         className="absolute right-4 top-4 rounded-lg after:absolute after:-inset-3.5 after:content-[''] opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">

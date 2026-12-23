@@ -251,6 +251,8 @@ export default function StockShell({ children }) {
         tenants={accessTenants}
       />
 
+      {/* Outside the page's own layer (z-10), or every side panel covers the messages about it. */}
+      <Toaster reminder={reminder} />
       <div className={`relative z-10 flex min-h-screen flex-col transition-[padding] duration-200 print:!pl-0 ${sidebarCollapsed ? 'lg:pl-[4.5rem]' : 'lg:pl-60'}`}>
         {/* Printing an invoice prints the invoice, not the app around it. */}
         <div className="contents print:hidden">
@@ -273,7 +275,6 @@ export default function StockShell({ children }) {
         />
         </div>
         <OfflineBar language={language} />
-        <Toaster reminder={reminder} />
 
         <main className="flex-1">
           <div className="mx-auto w-full max-w-[1600px]">

@@ -127,6 +127,7 @@ export function Toaster({ reminder = null }) {
   return (
     <section
       ref={stackRef}
+      data-toasts=""
       aria-label="Notifications"
       className="pointer-events-none print:hidden fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[9999] [--dir:1] sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-auto sm:w-96 sm:[--dir:-1]"
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen(true); }}
