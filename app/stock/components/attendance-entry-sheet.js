@@ -4,6 +4,7 @@ import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
 import styles from '../attendance/attendance.module.css';
 import { displayDate } from '@/lib/attendance-register.mjs';
+import { tr } from '@/lib/translations';
 import { Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { AUTO_CLOSED_NOTE } from '@/lib/attendance.mjs';
@@ -61,7 +62,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
       if (!res.ok) throw new Error(json.error || 'Save failed');
       onSaved?.();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(tr(err.message));
     } finally {
       setSaving(false);
     }
@@ -96,10 +97,10 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
 
   function remove() {
     setConfirm({
-      title: 'Remove attendance entry',
-      description: 'It will no longer count toward payroll.',
+      title: tr('Remove attendance entry'),
+      description: tr('It will no longer count toward payroll.'),
       inputType: 'none',
-      confirmText: 'Remove',
+      confirmText: tr('Remove'),
       tone: 'rose',
       onSubmit: () => send(`/api/stock/attendance/${entry.id}`, 'DELETE'),
     });
@@ -114,14 +115,14 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
       <SheetContent side="right" className={styles.sheet}>
         <SheetHeader>
           <SheetTitle>
-            {isNew ? 'Add attendance entry' : `${entry.user_name} · ${displayDate(entry.work_date)}`}
+            {isNew ? tr('Add attendance entry') : `${entry.user_name} · ${displayDate(entry.work_date)}`}
           </SheetTitle>
           <SheetDescription>
             {isNew
-              ? 'For someone who could not punch. The shift must have a clock-out.'
+              ? tr('For someone who could not punch. The shift must have a clock-out.')
               : autoClosed
-                ? 'Closed automatically at shift end because nobody clocked out. Set the real clock-out time, or save as-is to confirm it.'
-                : 'Correct the times, break or note. Your name is recorded on the change.'}
+                ? tr('Closed automatically at shift end because nobody clocked out. Set the real clock-out time, or save as-is to confirm it.')
+                : tr('Correct the times, break or note. Your name is recorded on the change.')}
           </SheetDescription>
         </SheetHeader>
 
@@ -129,7 +130,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
           {isNew ? (
             <div>
               <label className={FORM_LABEL_CLASS} htmlFor="entry-employee">
-                Employee
+                {tr('Employee')}
               </label>
               <SelectField
                 id="entry-employee"
@@ -138,7 +139,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
                 onChange={set('userId')}
                 className={FORM_INPUT_CLASS}
               >
-                <option value="">Select…</option>
+                <option value="">{tr('Select…')}</option>
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.name}
@@ -151,13 +152,13 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
           {isNew ? (
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3">
               <label className={FORM_LABEL_CLASS}>
-                Start date
+                {tr('Start date')}
                 <DateInput required
                   value={draft.workDate}
                   onChange={set('workDate')} className="mt-2" />
               </label>
               <label className={FORM_LABEL_CLASS}>
-                Clock in
+                {tr('Clock in')}
                 <input
                   type="time"
                   required
@@ -167,14 +168,14 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
                 />
               </label>
               <label className={FORM_LABEL_CLASS}>
-                End date
+                {tr('End date')}
                 <DateInput required
                   min={draft.workDate}
                   value={draft.endDate || draft.workDate}
                   onChange={set('endDate')} className="mt-2" />
               </label>
               <label className={FORM_LABEL_CLASS}>
-                Clock out
+                {tr('Clock out')}
                 <input
                   type="time"
                   required
@@ -188,7 +189,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
             <>
               <div>
                 <label className={FORM_LABEL_CLASS} htmlFor="entry-in">
-                  Clock in
+                  {tr('Clock in')}
                 </label>
                 <input
                   id="entry-in"
@@ -203,7 +204,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
 
               <div>
                 <label className={FORM_LABEL_CLASS} htmlFor="entry-out">
-                  Clock out
+                  {tr('Clock out')}
                 </label>
                 <input
                   id="entry-out"
@@ -219,7 +220,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
 
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="entry-break">
-              Break (minutes)
+              {tr('Break (minutes)')}
             </label>
             <input
               id="entry-break"
@@ -234,23 +235,23 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
 
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="entry-note">
-              Note
+              {tr('Note')}
             </label>
             <input
               id="entry-note"
               value={draft.note}
               onChange={set('note')}
-              placeholder="Optional"
+              placeholder={tr('Optional')}
               className={FORM_INPUT_CLASS}
             />
           </div>
 
           <div className={`${FORM_ACTIONS_CLASS} pt-2`}>
             {isNew ? null : (
-              <button type="button" onClick={remove} disabled={saving} className={`${PILL_DANGER_CLASS} sm:mr-auto`}><Trash2 /> Remove</button>
+              <button type="button" onClick={remove} disabled={saving} className={`${PILL_DANGER_CLASS} sm:mr-auto`}><Trash2 /> {tr('Remove')}</button>
             )}
-            <button type="button" onClick={onClose} disabled={saving} className={PILL_BUTTON_CLASS}>Cancel</button>
-            <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>{saving ? 'Saving…' : 'Save'}</button>
+            <button type="button" onClick={onClose} disabled={saving} className={PILL_BUTTON_CLASS}>{tr('Cancel')}</button>
+            <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>{saving ? tr('Saving…') : tr('Save')}</button>
           </div>
         </form>
         <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />

@@ -3175,6 +3175,27 @@
     "Request Changes": "बदलाव मांगें",
     "Reject": "अस्वीकार करें",
     "Approve": "मंज़ूर करें",
-    "Mark Delivered": "पहुंचा हुआ दर्ज करें"
+    "Mark Delivered": "पहुंचा हुआ दर्ज करें",
+    "Add attendance entry": "उपस्थिति एंट्री जोड़ें",
+    "For someone who could not punch. The shift must have a clock-out.": "उनके लिए जो पंच नहीं कर पाए। शिफ्ट में क्लॉक आउट होना ज़रूरी है।",
+    "Closed automatically at shift end because nobody clocked out. Set the real clock-out time, or save as-is to confirm it.": "क्लॉक आउट नहीं हुआ, इसलिए शिफ्ट के अंत में अपने आप बंद हुई। क्लॉक आउट का सही समय डालें, या यही समय सही हो तो ऐसे ही सेव करें।",
+    "Correct the times, break or note. Your name is recorded on the change.": "समय, ब्रेक या नोट ठीक करें। बदलाव के साथ आपका नाम दर्ज होता है।",
+    "Select…": "चुनें…",
+    "Start date": "शुरू की तारीख",
+    "End date": "ख़त्म की तारीख",
+    "Clock in": "क्लॉक इन",
+    "Clock out": "क्लॉक आउट",
+    "Break (minutes)": "ब्रेक (मिनट)",
+    "Note": "नोट",
+    "Remove attendance entry": "उपस्थिति एंट्री हटाएं",
+    "It will no longer count toward payroll.": "यह अब वेतन में नहीं गिनी जाएगी।",
+    "Save failed": "सेव नहीं हो पाया",
+    "Clock-out must be after clock-in": "क्लॉक आउट का समय क्लॉक इन के बाद का होना चाहिए",
+    "That employee already has an open punch": "इस कर्मचारी का एक पंच पहले से खुला है",
+    "Entry not found": "एंट्री नहीं मिली",
+    "Unknown employee": "यह कर्मचारी नहीं मिला",
+    "Failed to create entry": "एंट्री नहीं जुड़ पाई",
+    "Failed to update entry": "एंट्री नहीं बदल पाई",
+    "Failed to delete entry": "एंट्री नहीं हट पाई"
   }
 }

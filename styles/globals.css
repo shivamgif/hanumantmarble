@@ -1073,7 +1073,7 @@ html[lang="hi"] h3 {
   .stock-scope form button[type='submit'] { flex: 1 1 0; width: 100%; white-space: nowrap; }
 }
 /* Date and time fields are a real input at the height of every other field. */
-.stock-scope :is(input[type='date'], input[type='time'], input[type='month']) { -webkit-appearance: none; appearance: none; height: 36px; text-align: left; position: relative; }
+.stock-scope :is(input[type='date'], input[type='time'], input[type='month'], input[type='datetime-local']) { -webkit-appearance: none; appearance: none; height: 36px; text-align: left; position: relative; }
 .stock-scope ::-webkit-calendar-picker-indicator { position: absolute; right: 12px; margin: 0; }
 .stock-scope ::-webkit-date-and-time-value { text-align: left; }
 /* The app's calendar icon stands in for the browser's (components/ui/date-input.jsx);

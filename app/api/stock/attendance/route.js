@@ -194,7 +194,7 @@ export const POST = stockRoute(async function POST(request) {
       return NextResponse.json({ error: 'clockInAt is required' }, { status: 400 });
     }
     if (clockOut && new Date(clockOut) <= new Date(clockIn)) {
-      return NextResponse.json({ error: 'clockOutAt must be after clockInAt' }, { status: 400 });
+      return NextResponse.json({ error: 'Clock-out must be after clock-in' }, { status: 400 });
     }
 
     const breakSeconds = Math.max(0, Math.round(Number(body?.breakMinutes || 0) * 60));
