@@ -3,18 +3,22 @@
 import { CompanyMark } from '@/components/ui/brand-mark';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { startTransition, useEffect, useOptimistic, useRef, useState, useCallback } from 'react';
 import {
   Bell, Languages, MoonStar, SunMedium, LogOut, Search,
   PackageCheck, Truck, Boxes, FileText, Users, BarChart2,
   Home, PlusCircle, ArrowRight, X, Receipt, Clock, CalendarOff,
-  Check, CheckCheck, Loader2, Plug, Plus, MoreHorizontal,
+  Check, CheckCheck, Loader2, Plug, Plus, MoreHorizontal, BookOpen, Settings,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { NavBadge } from '@/components/stock/layout/StockSidebar';
 import { TENANT_COOKIE } from '@/lib/tenant-cookie';
 import { switchTheme } from '@/components/ui/motion';
+import { openNew } from '@/lib/shortcuts.mjs';
+import { GlassLayer, GlassLens, GlassPane } from '@/components/liquid-glass';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { tr } from '@/lib/translations';
 
 // ─── Command catalogue ────────────────────────────────────────────────────────
 // `show` hides a command the viewer's role cannot use; it mirrors the nav
@@ -32,13 +36,13 @@ export function keyLabels(spec, isApple) {
 export const COMMANDS = [
   { id: 'dashboard', label: 'Stock', description: 'Dispatches, purchases and current stock', icon: Home,
     keywords: ['home', 'dashboard', 'main', 'overview'], href: '/stock' },
-  { id: 'new-purchase', label: 'New Purchase', description: 'Log a new inbound shipment', icon: PlusCircle,
+  { id: 'new-purchase', label: 'New purchase', description: 'Log a new inbound shipment', icon: PlusCircle,
     keywords: ['new purchase', 'new arrival', 'np', 'purchase', 'buy', 'inbound', 'arrival'],
     href: '/stock?view=purchases&new=purchase', show: canWrite, shortcut: 'F9' },
-  { id: 'new-dispatch', label: 'New Dispatch', description: 'Create a new outbound dispatch', icon: Truck,
+  { id: 'new-dispatch', label: 'New dispatch', description: 'Create a new outbound dispatch', icon: Truck,
     keywords: ['new dispatch', 'nd', 'dispatch', 'outbound', 'sell', 'send'],
     href: '/stock?view=dispatches&new=dispatch', show: canWrite, shortcut: 'Alt+F8' },
-  { id: 'new-estimate', label: 'New Estimate', description: 'Raise a sales estimate', icon: Receipt,
+  { id: 'new-estimate', label: 'New estimate', description: 'Raise a sales estimate', icon: Receipt,
     keywords: ['new estimate', 'ne', 'estimate', 'quote', 'quotation', 'bill'],
     href: '/stock/invoices?new=estimate', show: canInvoice, shortcut: 'F8' },
   { id: 'dispatches', label: 'Dispatches', description: 'View all outbound dispatches', icon: Truck,
@@ -54,11 +58,17 @@ export const COMMANDS = [
     keywords: ['attendance', 'punch', 'timesheet', 'payroll'], href: '/stock/attendance' },
   { id: 'leave', label: 'Leave', description: 'Apply for or review leave', icon: CalendarOff,
     keywords: ['leave', 'holiday', 'off'], href: '/stock/attendance?view=leave' },
-  { id: 'approvals', label: 'Approvals', description: 'Review pending change requests', icon: CheckCheck,
-    keywords: ['approvals', 'change request', 'pending', 'review'],
+  { id: 'accounts', label: 'Accounts', description: 'Day book, ledgers, GST and reports', icon: BookOpen,
+    keywords: ['accounts', 'ledger', 'voucher', 'gst'], href: '/stock/accounts', show: (flags) => flags.canViewAllAnalytics },
+  { id: 'settings', label: 'Settings', description: 'Company, branches and units', icon: Settings,
+    keywords: ['settings', 'company', 'branch', 'units'], href: '/stock/settings', show: isApprover },
+  { id: 'approvals', label: 'Approvals', description: 'Review purchases and dispatches', icon: CheckCheck,
+    keywords: ['approve', 'pending', 'review'], href: '/stock/admin?focus=approvals', show: isApprover },
+  { id: 'changes', label: 'Changes', description: 'Review pending change requests', icon: CheckCheck,
+    keywords: ['changes', 'change request', 'pending', 'review'],
     href: '/stock/admin?focus=change-requests', show: isApprover },
-  { id: 'admin', label: 'Admin Hub', description: 'Users, locations and settings', icon: Users,
-    keywords: ['admin', 'users', 'settings', 'management'], href: '/stock/admin', show: isApprover },
+  { id: 'admin', label: 'Admin Hub', description: 'Approvals, freight and duplicates', icon: Users,
+    keywords: ['admin', 'users', 'management'], href: '/stock/admin', show: isApprover },
   { id: 'tally', label: 'Tally', description: 'Tally connection, links and bills to review', icon: Plug,
     keywords: ['tally', 'sync', 'link', 'connection', 'godown'], href: '/stock/tally', show: isApprover },
   { id: 'analytics', label: 'Analytics', description: 'Sales and stock analytics', icon: BarChart2,
@@ -67,6 +77,7 @@ export const COMMANDS = [
 ];
 
 const QUICK_ACTION_IDS = ['new-estimate', 'new-dispatch', 'new-purchase'];
+const QUICK_ACTIONS_EN = { 'new-estimate': 'Estimate', 'new-dispatch': 'Dispatch', 'new-purchase': 'Purchase' };
 const QUICK_ACTIONS_HI = { 'new-estimate': 'एस्टिमेट', 'new-dispatch': 'डिस्पैच', 'new-purchase': 'खरीद' };
 
 const DEFAULT_COMMAND_IDS = ['new-dispatch', 'new-purchase', 'new-estimate', 'dispatches', 'purchases', 'inventory', 'invoices'];
@@ -259,12 +270,12 @@ function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifie
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={handleKeyDown}
-        className="h-9 w-full rounded-lg border border-border bg-card pl-10 pr-16 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] duration-150 focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500"
+        className="h-9 w-full rounded-full border border-border bg-card/80 pl-10 pr-16 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-[border-color,box-shadow] duration-150 focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500"
       />
       {query ? (
         <button
           type="button"
-          aria-label="Clear search"
+          aria-label={tr('Clear search')}
           onClick={() => { setQuery(''); dashboardSearchRef?.current?.focus(); }}
           className="absolute right-3 flex h-5 w-5 items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
         >
@@ -308,9 +319,9 @@ function SearchDropdown({ query, results, searching, incomplete, onSelect, activ
   return (
     <div
       id={listboxId}
-      className="absolute left-0 top-[calc(100%+8px)] z-50 w-full sm:min-w-[320px] glass overflow-hidden rounded-lg border origin-top animate-in fade-in-0 zoom-in-95 duration-150"
+      className="absolute left-0 top-[calc(100%+8px)] z-50 w-full sm:min-w-[320px] glass overflow-hidden rounded-lg border"
       role="listbox"
-      aria-label="Search results"
+      aria-label={tr('Search results')}
     >
       <ul className="max-h-[26rem] overflow-y-auto p-2">
         {results.map((item, i) => {
@@ -384,27 +395,81 @@ function SearchDropdown({ query, results, searching, incomplete, onSelect, activ
   );
 }
 
+// Lighter shading than the kit's own, so the label stays on flat colour.
+const BUTTON_OPTICS = { inner: 0.35, caustic: 0.5, light: 0.7, shadow: 0.7 };
+
+/**
+ * The one New menu: estimate, dispatch and purchase, whichever this person may
+ * make. With only one of them it is a plain button for that one.
+ */
+function NewMenu({ actions, hi, compact = false }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  if (!actions.length) return null;
+  const only = actions.length === 1 ? actions[0] : null;
+  const label = only ? `${hi ? 'नया' : 'New'} ${hi ? only.label : only.label.toLowerCase()}` : hi ? 'नया' : 'New';
+  // Radix opens on pointer and key presses, not on a scripted click (the N key,
+  // some screen readers): that has detail 0.
+  const onClick = (event) => {
+    if (only) openNew(router, only.href);
+    else if (event.detail === 0) setOpen(true);
+  };
+  const button = (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={compact ? label : undefined}
+      aria-keyshortcuts="N"
+      data-glass-host=""
+      className={`stock-control flex shrink-0 items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground hover:bg-primary/90 focus-ring ${compact ? 'hit-area relative h-9 !min-h-9 w-9' : 'h-9 px-4 text-sm'}`}
+    >
+      <GlassLayer material="tinted" optics={BUTTON_OPTICS} />
+      <Plus className="h-4 w-4" strokeWidth={2.25} />
+      {compact ? null : <>{label}<kbd aria-hidden="true" className="hidden rounded bg-white/20 px-1.5 font-sans text-[11px] font-medium leading-5 xl:inline">N</kbd></>}
+    </button>
+  );
+  if (only) return button;
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} className="w-60 p-1.5">
+        {actions.map((action) => (
+          <DropdownMenuItem key={action.id} onSelect={() => openNew(router, action.href)} className="min-h-11 gap-3 px-3 text-sm font-medium">
+            <action.icon className="h-4 w-4 text-brand-primary" strokeWidth={1.75} aria-hidden="true" />
+            <span className="flex-1">{action.label}</span>
+            {compact ? null : <span className="flex gap-1" aria-hidden="true">{action.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</span>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 // Phone tab bar: this many links, then "More" for the rest (the person's own
 // order from Customize sidebar decides which come first).
 const MOBILE_TABS = 4;
 
-function TabLink({ item, active }) {
+const dockTabClass = (active) => `flex h-[3.25rem] min-w-0 flex-col items-center justify-center gap-1 rounded-full text-[11px] leading-tight transition-colors focus-ring ${
+  active ? 'font-semibold text-foreground' : 'font-medium text-foreground/75'}`;
+// The chosen entry's pill, which the glass lens lifts and carries (tab-track.js).
+const DOCK_PILL = <span data-glass-highlight="" aria-hidden="true" className="bg-[rgb(var(--dock-pill))]" />;
+
+function TabLink({ item, active, onNavigate }) {
   return (
     <Link
       href={item.href}
+      onNavigate={onNavigate}
+      role="tab"
+      aria-selected={active}
       aria-current={active ? 'page' : undefined}
-      className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-tight transition-colors focus-ring ${
-        active
-          ? 'font-semibold text-slate-900 dark:text-slate-50'
-          : 'font-medium text-slate-500 active:bg-muted dark:text-slate-400'
-      }`}
+      aria-label={item.badge ? `${item.label} (${item.badge})` : undefined}
+      draggable={false}
+      className={dockTabClass(active)}
     >
-      {/* Saffron rule under the current page, same cue as the desktop rail. */}
-      {active && <span aria-hidden="true" className="absolute inset-x-4 -bottom-1 h-0.5 rounded-full bg-foreground" />}
       <item.icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-brand-primary' : ''}`} strokeWidth={active ? 2 : 1.75} />
       {item.badge ? <NavBadge className="absolute left-1/2 top-0.5 ml-1.5">{item.badge}</NavBadge> : null}
       <span className="w-full truncate text-center">{item.label}</span>
-      {item.badge ? <span className="sr-only">({item.badge})</span> : null}
+      {active ? DOCK_PILL : null}
     </Link>
   );
 }
@@ -447,7 +512,7 @@ export function ShortcutsSheet({ open, onOpenChange, isApple, language }) {
         </SheetHeader>
         {groups.map(([title, rows]) => (
           <section key={title} className="mt-6">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+            <h3 className="mb-2 text-xs font-semibold text-muted-foreground">{title}</h3>
             <ul className="divide-y divide-border rounded-lg border border-border bg-card">
               {rows.map(([keys, label]) => (
                 <li key={label} className="flex items-center justify-between gap-4 px-4 py-2 text-sm">
@@ -474,6 +539,7 @@ export default function StockTopbar({
   handleStockLogout,
   dashboardSearchRef,
   accessRole,
+  sells,
   primaryModifierLabel,
   navigationItems,
   isActiveRoute,
@@ -522,16 +588,29 @@ export default function StockTopbar({
   const tabs = navigationItems.slice(0, MOBILE_TABS);
   const overflow = navigationItems.slice(MOBILE_TABS);
   const overflowActive = overflow.some((item) => isActiveRoute(item.href));
+  // The bar moves on the tap and the page follows; it falls back by itself if
+  // the page never comes.
+  const [dockHref, setDockHref] = useOptimistic(tabs.find((item) => isActiveRoute(item.href))?.href ?? (overflowActive ? 'more' : null));
+  const router = useRouter();
+  // One transition for both, so the bar holds its place until the page is there.
+  const goTo = (event, href) => {
+    event.preventDefault();
+    startTransition(() => {
+      setDockHref(href);
+      router.push(href);
+    });
+  };
   const overflowBadge = overflow.reduce((sum, item) => sum + (item.badge || 0), 0);
   // The F-key vouchers, from COMMANDS so the buttons, the keys and the role
   // gating can't drift apart (an estimate is open to more roles than a dispatch).
   const flags = getRoleFlags(accessRole);
   const quickActions = QUICK_ACTION_IDS
     .map((id) => COMMANDS.find((c) => c.id === id))
-    .filter((c) => !c.show || c.show(flags, accessRole))
-    .map((c) => ({ label: hi ? QUICK_ACTIONS_HI[c.id] : c.label.replace(/^New /, ''), href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
+    .filter((c) => !c.show || c.show(flags, accessRole) || (c.id === 'new-estimate' && sells))
+    .map((c) => ({ id: c.id, icon: c.icon, label: hi ? QUICK_ACTIONS_HI[c.id] : QUICK_ACTIONS_EN[c.id], href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
 
   return (
+    <>
     <header ref={headerRef} onFocus={() => setTucked(false)} className={`glass-bar sticky top-0 z-20 transition-transform duration-200 motion-reduce:transition-none ${hidden ? 'max-lg:-translate-y-14' : ''}`}>
       <div className="mx-auto w-full max-w-[1600px]">
         {/* Desktop bar */}
@@ -543,21 +622,7 @@ export default function StockTopbar({
             primaryModifierLabel={primaryModifierLabel}
           />
 
-          <div className="ml-auto flex items-center gap-2">
-            {quickActions.map((action) => (
-              <Link
-                key={action.href}
-                href={action.href}
-                className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 transition-colors hover:bg-muted dark:text-slate-200 focus-ring"
-              >
-                <Plus className="h-4 w-4 text-brand-primary" />
-                {action.label}
-                <span className="hidden xl:flex gap-1" aria-hidden="true">
-                  {action.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}
-                </span>
-              </Link>
-            ))}
-          </div>
+          <div className="ml-auto"><NewMenu actions={quickActions} hi={hi} /></div>
         </div>
 
         {/* Mobile / md bar */}
@@ -575,18 +640,19 @@ export default function StockTopbar({
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
-              aria-label={searchOpen ? 'Close search' : 'Search'}
+              aria-label={searchOpen ? tr('Close search') : tr('Search')}
               aria-expanded={searchOpen}
               aria-controls="topbar-search-mobile-row"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors active:bg-muted hover:bg-muted dark:text-slate-400 focus-ring"
             >
               {searchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
             </button>
+            <NewMenu actions={quickActions} hi={hi} compact />
             <button
               type="button"
               onClick={() => setNotificationOpen(true)}
-              aria-label="Notifications"
-              title="Notifications"
+              aria-label={tr('Notifications')}
+              title={tr('Notifications')}
               className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors active:bg-muted hover:bg-muted dark:text-slate-400 focus-ring"
             >
               <Bell className="h-4 w-4" />
@@ -613,29 +679,8 @@ export default function StockTopbar({
             </div>
           ) : null}
 
-          {/* Tab-bar pattern: equal columns, icon over a short label, so every
-              entry is named, nothing shifts between pages and the row never
-              scrolls. At most MOBILE_TABS links plus More, so labels fit a phone. */}
-          <nav className="grid auto-cols-fr grid-flow-col gap-1 border-t border-border px-2 py-1" aria-label={t('mobileNav')}>
-            {tabs.map((item) => <TabLink key={`mobile-top-${item.href}`} item={item} active={isActiveRoute(item.href)} />)}
-            <button
-              type="button"
-              onClick={() => setMoreOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={moreOpen}
-              className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-tight transition-colors focus-ring ${
-                overflowActive ? 'font-semibold text-slate-900 dark:text-slate-50' : 'font-medium text-slate-500 active:bg-muted dark:text-slate-400'
-              }`}
-            >
-              {overflowActive && <span aria-hidden="true" className="absolute inset-x-4 -bottom-1 h-0.5 rounded-full bg-foreground" />}
-              <MoreHorizontal className={`h-[18px] w-[18px] shrink-0 ${overflowActive ? 'text-brand-primary' : ''}`} strokeWidth={overflowActive ? 2 : 1.75} />
-              {overflowBadge ? <NavBadge className="absolute left-1/2 top-0.5 ml-1.5">{overflowBadge}</NavBadge> : null}
-              <span className="w-full truncate text-center">{hi ? 'और' : 'More'}</span>
-            </button>
-          </nav>
-
           <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-            <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-lg bg-white pb-[max(1rem,env(safe-area-inset-bottom))] dark:bg-slate-950 lg:hidden">
+            <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
               <SheetHeader className="text-left">
                 <SheetTitle className="text-base">{hi ? 'और' : 'More'}</SheetTitle>
                 <SheetDescription className="sr-only">{t('mobileNav')}</SheetDescription>
@@ -650,17 +695,24 @@ export default function StockTopbar({
                         href={item.href}
                         onClick={() => setMoreOpen(false)}
                         aria-current={active ? 'page' : undefined}
-                        className={`flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-lg border px-2 text-center text-xs transition-colors focus-ring ${
+                        className={`relative flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-lg border px-2 text-center text-xs transition-colors focus-ring ${
                           active ? 'border-border bg-muted font-semibold text-slate-900 dark:text-slate-50' : 'border-border font-medium text-slate-600 active:bg-muted dark:text-slate-300'
                         }`}
                       >
                         <item.icon className={`h-5 w-5 ${active ? 'text-brand-primary' : ''}`} strokeWidth={1.75} />
-                        <span className="w-full truncate">{item.label}{item.badge ? ` (${item.badge})` : ''}</span>
+                        <span className="w-full truncate">{item.label}</span>
+                        {item.badge ? <NavBadge className="absolute left-1/2 top-1.5 ml-2">{item.badge}</NavBadge> : null}
                       </Link>
                     );
                   })}
                 </div>
               ) : null}
+              {navigationItems.filter((item) => item.badge > 0 && item.queue).map((item) => (
+                <Link key={item.queue} href={item.queue} onClick={() => setMoreOpen(false)}
+                  className="flex min-h-11 items-center justify-between gap-2 border-b border-border text-sm font-medium focus-ring">
+                  {item.task} <span className="tabular-nums">{item.badge}</span>
+                </Link>
+              ))}
               {/* Someone on several companies' staff: the sidebar's switch, here for phones. */}
               {tenants.length > 1 ? (
                 <div className="mt-4 divide-y divide-border rounded-lg border border-border">
@@ -702,5 +754,31 @@ export default function StockTopbar({
         </div>
       </div>
     </header>
+    {/* Phones: a floating bar in thumb reach. Equal columns, icon over a short
+        label, so every entry is named and nothing shifts between pages. At most
+        MOBILE_TABS links plus More, so labels fit. Outside <header>: its tuck
+        transform would carry a fixed child along. --stock-dock is its height. */}
+    <nav data-glass-host="" className="glass fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 mx-auto max-w-md rounded-full border p-[3px] lg:hidden" aria-label={t('mobileNav')}>
+      <GlassPane />
+      <div role="tablist" data-glass-host="" className="relative isolate grid auto-cols-fr grid-flow-col gap-0.5">
+        <GlassLens value={dockHref} orientation="horizontal" />
+        {tabs.map((item) => <TabLink key={`mobile-top-${item.href}`} item={item} active={item.href === dockHref} onNavigate={(event) => goTo(event, item.href)} />)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={dockHref === 'more'}
+          onClick={() => setMoreOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={moreOpen}
+          className={dockTabClass(dockHref === 'more')}
+        >
+          <MoreHorizontal className={`h-[18px] w-[18px] shrink-0 ${dockHref === 'more' ? 'text-brand-primary' : ''}`} strokeWidth={dockHref === 'more' ? 2 : 1.75} />
+          {overflowBadge ? <NavBadge className="absolute left-1/2 top-0.5 ml-1.5">{overflowBadge}</NavBadge> : null}
+          <span className="w-full truncate text-center">{hi ? 'और' : 'More'}</span>
+          {dockHref === 'more' ? DOCK_PILL : null}
+        </button>
+      </div>
+    </nav>
+    </>
   );
 }

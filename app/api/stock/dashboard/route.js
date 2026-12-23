@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { packRows } from '@/lib/pack-rows.mjs';
 import { canSell, ensureDatabaseAvailable, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { PURCHASE_GST_SQL } from '@/lib/gst-invoice.mjs';
@@ -177,11 +178,14 @@ export const GET = stockRoute(async function GET(request) {
     const { pending_arrival_count: pendingArrivals, pending_dispatch_count: pendingDispatches, ...summary } = headRow;
     const { stoneType, stoneItemName, ...suggestions } = allSuggestions;
 
+    const items = activeItems.map((item) => ({ ...item, promised_qty: promised.get(Number(item.id)) || 0 }));
+
     return NextResponse.json({
       role: normalizeStockRole(appUser?.role),
       suggestions,
       summary,
-      activeItems: activeItems.map((item) => ({ ...item, promised_qty: promised.get(Number(item.id)) || 0 })),
+      // packed=1: a tab still on the previous release asks for, and gets, the plain list.
+      activeItems: request.nextUrl.searchParams.has('packed') ? packRows(items) : items,
       pendingArrivalCount: Number(pendingArrivals ?? 0),
       pendingDispatchCount: Number(pendingDispatches ?? 0),
       currentMonthDispatchValue: Number(currentMonthValueRows[0]?.current_month_dispatch_value ?? 0),

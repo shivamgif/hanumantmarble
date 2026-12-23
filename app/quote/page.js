@@ -17,17 +17,18 @@ function QuoteForm() {
   const villa = params.get('design') === 'villa'
   const room = rooms.find(r => r.id === params.get('room') && design[r.id])
   const selection = room ? { [room.id]:design[room.id] } : design
+  const selectionCount = rooms.reduce((sum, entry) => sum + Object.keys(selection[entry.id] || {}).length, 0)
   const spec = villa ? specification(selection, language) : ''
   return (
     <div className="rounded-xl border border-border bg-card p-5 sm:p-8">
-      {villa && <details open className="mb-7 pb-5 border-b">
+      {villa && selectionCount > 0 && <details open className="mb-7 pb-5 border-b">
         <summary className="cursor-pointer font-display text-2xl">
-          {room?.[language] || (hi ? 'मेरी विला' : 'My villa')}
+          {room?.[language] || (hi ? 'मेरी विला' : 'My villa')} · {selectionCount} {hi ? 'चयन' : selectionCount === 1 ? 'selection' : 'selections'}
         </summary>
         <p className="mt-2 text-sm text-muted-foreground">
           {hi ? 'यह सूची आपके अनुरोध में शामिल होगी।' : 'Your request will include these selections.'}
         </p>
-        <pre className="my-4 whitespace-pre-wrap font-sans text-sm max-h-56 overflow-auto">{spec}</pre>
+        <pre className="my-4 whitespace-pre-wrap font-sans text-sm [overflow-wrap:anywhere]">{spec}</pre>
         <Link className="underline text-sm" href="/quote">{hi ? 'सूची हटाएँ' : 'Remove selections'}</Link>
       </details>}
       <ProductForm key={params.toString()} villaSpec={spec} roomName={room?.en}/>

@@ -2,6 +2,8 @@
 
 import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
+import styles from '../attendance/attendance.module.css';
+import { displayDate } from '@/lib/attendance-register.mjs';
 import { Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { AUTO_CLOSED_NOTE } from '@/lib/attendance.mjs';
@@ -14,9 +16,11 @@ import { ReasonDialog } from '@/components/ui/reason-dialog';
 // minus the seconds — no Date parsing, so no browser timezone in the way.
 const toInput = (value) => (value ? String(value).slice(0, 16) : '');
 
-function draftFrom(entry) {
+function draftFrom(entry, employeeId = '', workDate = '') {
   return {
-    userId: entry ? String(entry.user_id) : '',
+    workDate,
+    endDate: '',
+    userId: entry ? String(entry.user_id) : String(employeeId),
     clockInAt: toInput(entry?.clock_in_at),
     clockOutAt: toInput(entry?.clock_out_at),
     breakMinutes: entry ? String(Math.round((entry.break_seconds || 0) / 60)) : '0',
@@ -30,17 +34,17 @@ function draftFrom(entry) {
  * POST /api/stock/attendance routes; every save stamps edited_by server-side,
  * which is also what clears an auto-closed punch from "Needs review".
  */
-export function AttendanceEntrySheet({ open, entry = null, employees = [], onClose, onSaved }) {
+export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate, employees = [], onClose, onSaved }) {
   const isNew = !entry;
-  const [draft, setDraft] = useState(() => draftFrom(entry));
+  const [draft, setDraft] = useState(() => draftFrom(entry, employeeId, workDate));
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null);
 
   useEffect(() => {
     if (open) {
-      setDraft(draftFrom(entry));
+      setDraft(draftFrom(entry, employeeId, workDate));
     }
-  }, [open, entry]);
+  }, [open, entry, employeeId, workDate]);
 
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
 
@@ -67,9 +71,9 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
     if (isNew) {
       send('/api/stock/attendance', 'POST', {
         userId: Number(draft.userId),
-        workDate: draft.clockInAt.slice(0, 10),
-        clockInAt: draft.clockInAt,
-        clockOutAt: draft.clockOutAt,
+        workDate: draft.workDate,
+        clockInAt: draft.workDate + 'T' + draft.clockInAt,
+        clockOutAt: (draft.endDate || draft.workDate) + 'T' + draft.clockOutAt,
         breakMinutes: Number(draft.breakMinutes || 0),
         note: draft.note || null,
       });
@@ -102,15 +106,15 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
 
   const autoClosed = String(entry?.note || '').includes(AUTO_CLOSED_NOTE);
   // Clock-in stays on its work date: PATCH does not move work_date.
-  const dayBounds = entry
-    ? { min: `${entry.work_date}T00:00`, max: `${entry.work_date}T23:59` }
-    : {};
+  const dayBounds = entry ? { min: `${entry.work_date}T00:00`, max: `${entry.work_date}T23:59` } : {};
 
   return (
     <Sheet open={open} onOpenChange={(next) => (!next ? onClose?.() : null)}>
-      <SheetContent side="right" className="w-full overflow-y-auto bg-white dark:bg-slate-950 sm:max-w-md">
+      <SheetContent side="right" className={styles.sheet}>
         <SheetHeader>
-          <SheetTitle>{isNew ? 'Add attendance entry' : `${entry.user_name} · ${entry.work_date}`}</SheetTitle>
+          <SheetTitle>
+            {isNew ? 'Add attendance entry' : `${entry.user_name} · ${displayDate(entry.work_date)}`}
+          </SheetTitle>
           <SheetDescription>
             {isNew
               ? 'For someone who could not punch. The shift must have a clock-out.'
@@ -123,44 +127,107 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
         <form onSubmit={submit} className="mt-6 space-y-4">
           {isNew ? (
             <div>
-              <label className={FORM_LABEL_CLASS} htmlFor="entry-employee">Employee</label>
-              <SelectField id="entry-employee" required value={draft.userId} onChange={set('userId')} className={FORM_INPUT_CLASS}>
+              <label className={FORM_LABEL_CLASS} htmlFor="entry-employee">
+                Employee
+              </label>
+              <SelectField
+                id="entry-employee"
+                required
+                value={draft.userId}
+                onChange={set('userId')}
+                className={FORM_INPUT_CLASS}
+              >
                 <option value="">Select…</option>
                 {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>{emp.name}</option>
+                  <option key={emp.id} value={emp.id}>
+                    {emp.name}
+                  </option>
                 ))}
               </SelectField>
             </div>
           ) : null}
 
-          <div>
-            <label className={FORM_LABEL_CLASS} htmlFor="entry-in">Clock in</label>
-            <input
-              id="entry-in"
-              type="datetime-local"
-              required
-              value={draft.clockInAt}
-              onChange={set('clockInAt')}
-              {...dayBounds}
-              className={FORM_INPUT_CLASS}
-            />
-          </div>
+          {isNew ? (
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3">
+              <label className={FORM_LABEL_CLASS}>
+                Start date
+                <input
+                  type="date"
+                  required
+                  value={draft.workDate}
+                  onChange={set('workDate')}
+                  className={FORM_INPUT_CLASS}
+                />
+              </label>
+              <label className={FORM_LABEL_CLASS}>
+                Clock in
+                <input
+                  type="time"
+                  required
+                  value={draft.clockInAt}
+                  onChange={set('clockInAt')}
+                  className={FORM_INPUT_CLASS}
+                />
+              </label>
+              <label className={FORM_LABEL_CLASS}>
+                End date
+                <input
+                  type="date"
+                  required
+                  min={draft.workDate}
+                  value={draft.endDate || draft.workDate}
+                  onChange={set('endDate')}
+                  className={FORM_INPUT_CLASS}
+                />
+              </label>
+              <label className={FORM_LABEL_CLASS}>
+                Clock out
+                <input
+                  type="time"
+                  required
+                  value={draft.clockOutAt}
+                  onChange={set('clockOutAt')}
+                  className={FORM_INPUT_CLASS}
+                />
+              </label>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className={FORM_LABEL_CLASS} htmlFor="entry-in">
+                  Clock in
+                </label>
+                <input
+                  id="entry-in"
+                  type="datetime-local"
+                  required
+                  value={draft.clockInAt}
+                  onChange={set('clockInAt')}
+                  {...dayBounds}
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+
+              <div>
+                <label className={FORM_LABEL_CLASS} htmlFor="entry-out">
+                  Clock out
+                </label>
+                <input
+                  id="entry-out"
+                  type="datetime-local"
+                  min={draft.clockInAt || undefined}
+                  value={draft.clockOutAt}
+                  onChange={set('clockOutAt')}
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+            </>
+          )}
 
           <div>
-            <label className={FORM_LABEL_CLASS} htmlFor="entry-out">Clock out</label>
-            <input
-              id="entry-out"
-              type="datetime-local"
-              required={isNew}
-              min={draft.clockInAt || undefined}
-              value={draft.clockOutAt}
-              onChange={set('clockOutAt')}
-              className={FORM_INPUT_CLASS}
-            />
-          </div>
-
-          <div>
-            <label className={FORM_LABEL_CLASS} htmlFor="entry-break">Break (minutes)</label>
+            <label className={FORM_LABEL_CLASS} htmlFor="entry-break">
+              Break (minutes)
+            </label>
             <input
               id="entry-break"
               type="number"
@@ -173,18 +240,32 @@ export function AttendanceEntrySheet({ open, entry = null, employees = [], onClo
           </div>
 
           <div>
-            <label className={FORM_LABEL_CLASS} htmlFor="entry-note">Note</label>
-            <input id="entry-note" value={draft.note} onChange={set('note')} placeholder="Optional" className={FORM_INPUT_CLASS} />
+            <label className={FORM_LABEL_CLASS} htmlFor="entry-note">
+              Note
+            </label>
+            <input
+              id="entry-note"
+              value={draft.note}
+              onChange={set('note')}
+              placeholder="Optional"
+              className={FORM_INPUT_CLASS}
+            />
           </div>
-
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             {!isNew ? (
-              <button type="button" onClick={remove} disabled={saving} className={`${PILL_BUTTON_CLASS} text-rose-600 dark:text-rose-400`}>
+              <button
+                type="button"
+                onClick={remove}
+                disabled={saving}
+                className={`${PILL_BUTTON_CLASS} text-rose-600 dark:text-rose-400`}
+              >
                 <Trash2 />
                 Remove
               </button>
-            ) : <span />}
+            ) : (
+              <span />
+            )}
             <div className="flex gap-2">
               <button type="button" onClick={onClose} disabled={saving} className={PILL_BUTTON_CLASS}>
                 Cancel

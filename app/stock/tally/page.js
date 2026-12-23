@@ -1,5 +1,6 @@
 'use client';
 
+import { Suspense } from 'react';
 import { Plug } from 'lucide-react';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
@@ -25,8 +26,8 @@ export default function TallyPage() {
 
   return (
     <div className={CLASSES.contentWrap}>
-      <PageHeader icon={Plug} title={hi ? 'टैली' : 'Tally'} subtitle={hi ? 'टैली से आए बिल: क्या जाँचना है, क्या जोड़ना है और कनेक्शन।' : 'Bills from Tally: what to review, what to link, and the connection.'} />
-      <TallyPanel />
+      <PageHeader icon={Plug} title={hi ? 'टैली' : 'Tally'} />
+      <Suspense fallback={<div className="skeleton h-28 rounded-2xl" />}><TallyPanel /></Suspense>
     </div>
   );
 }

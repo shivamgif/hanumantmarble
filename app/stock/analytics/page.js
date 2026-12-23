@@ -3,6 +3,7 @@ import dynamic from 'next/dynamic';
 import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { ApprovalDetails } from '../admin/approval-queue';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { plainError } from '@/lib/plain-error.mjs';
@@ -276,7 +277,10 @@ function AnalyticsDashboardInner() {
     } catch {}
   }, [query, canViewAllAnalytics]);
 
-  const handlePendingApprove = useCallback(async (item) => {
+  // The same counts as the sidebar badges, each opening the page that lists exactly those.
+  const { waiting, refreshWaiting } = useContext(StockSessionContext) || {};
+
+  const approvePending = useCallback(async (item) => {
     setPendingActionLoading(String(item.id));
     try {
       const response = await fetch(`/api/stock/outbound-shipments/${item.id}`, {
@@ -285,13 +289,14 @@ function AnalyticsDashboardInner() {
         body: JSON.stringify({ action: 'approve' }),
       });
       if (!response.ok) throw new Error((await response.json()).error || 'Failed');
+      refreshWaiting?.();
       await refetchAnalytics();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setPendingActionLoading(null);
     }
-  }, [refetchAnalytics]);
+  }, [refetchAnalytics, refreshWaiting]);
 
   const rejectPending = useCallback(async (item, reason) => {
     setPendingActionLoading(String(item.id));
@@ -302,20 +307,37 @@ function AnalyticsDashboardInner() {
         body: JSON.stringify({ action: 'reject', notes: reason, reason }),
       });
       if (!response.ok) throw new Error((await response.json()).error || 'Failed');
+      refreshWaiting?.();
       await refetchAnalytics();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setPendingActionLoading(null);
     }
-  }, [refetchAnalytics]);
+  }, [refetchAnalytics, refreshWaiting]);
+
+  const handlePendingApprove = useCallback((item) => {
+    const hi = language === 'hi';
+    setReasonDialog({
+      title: getTranslation('stock.admin.approveShipment', language),
+      description: hi ? `${item.shipment_number} को मंज़ूर करने से स्टॉक बदल जाएगा।` : `Approving ${item.shipment_number} changes stock straight away.`,
+      details: <ApprovalDetails item={item} hi={hi} />,
+      inputType: 'none',
+      confirmText: getTranslation('stock.analytics.approve', language),
+      dismissText: hi ? 'वापस' : 'Cancel',
+      onSubmit: () => approvePending(item),
+    });
+  }, [approvePending, language]);
 
   const handlePendingReject = useCallback((item) => {
+    const hi = language === 'hi';
     setReasonDialog({
-      title: 'Reject shipment',
-      description: `${item?.shipment_number || 'This shipment'} will be marked rejected. No stock changes apply.`,
+      title: hi ? 'शिपमेंट अस्वीकार करें' : 'Reject shipment',
+      description: hi ? `${item.shipment_number} अस्वीकार करने से स्टॉक नहीं बदलेगा।` : `Reject ${item.shipment_number}? Stock levels will stay the same.`,
+      details: <ApprovalDetails item={item} hi={hi} />,
       placeholder: getTranslation('stock.analytics.rejectReasonPrompt', language),
-      confirmText: 'Reject',
+      confirmText: getTranslation('stock.analytics.reject', language),
+      dismissText: hi ? 'वापस' : 'Cancel',
       tone: 'rose',
       onSubmit: (reason) => rejectPending(item, reason || getTranslation('stock.analytics.rejectedFromAnalytics', language)),
     });
@@ -328,8 +350,6 @@ function AnalyticsDashboardInner() {
     });
   }, [selectTab]);
 
-  // The same counts as the sidebar badges, each opening the page that lists exactly those.
-  const { waiting } = useContext(StockSessionContext) || {};
   const goToCallout = useCallback((tab, target) => {
     if (target.startsWith('/')) router.push(target);
     else jumpTo(tab, target);
@@ -359,8 +379,7 @@ function AnalyticsDashboardInner() {
       <div className={`${CLASSES.contentWrap} overflow-x-clip`}>
         <PageHeader
           icon={TrendingUp}
-          crumbs={[{ label: t('me.crumbHome'), href: '/stock' }, { label: t('me.crumbMine') }]}
-          title={t('tabMyPerformance')}
+          title={language === 'hi' ? 'प्रगति' : 'Progress'}
         />
 
         {performanceTabs}
@@ -475,13 +494,13 @@ function AnalyticsDashboardInner() {
     <div className={`${CLASSES.contentWrap} overflow-x-clip`}>
       <PageHeader
         icon={LayoutGrid}
-        crumbs={[{ label: t('operationalCore'), href: '/stock/admin' }, { label: t('businessIntelligence') }]}
         title={t('executiveDashboard')}
       />
 
       <HeroCallouts
         stockedOut={Number(stockRisk?.zeroStock || 0)}
         waiting={waiting}
+        countsLoading={canApprove && !waiting}
         pendingDispatches={Number(adminAnalytics?.approvalOps?.pendingCount || 0)}
         oldestPendingHours={Number(approvalOps?.oldestPendingHours || 0)}
         salespeopleBehindPace={salespeopleBehindPace}

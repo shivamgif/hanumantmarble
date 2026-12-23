@@ -43,7 +43,7 @@
 @media (prefers-reduced-motion: reduce) {
   .stock-tab-panel > section > :not(:first-child),
   .stock-tab-panel > div > :not(:first-child) {
-    animation: fade-in 150ms ease-out both;
+    animation: none;
   }
 }
 
@@ -95,16 +95,23 @@ details[open]::details-content {
   height: auto;
 }
 
-/* The tab strip's selected chip slides between tabs (tab-track.js): the tabs
-   drop their own chip while the strip draws one under them. */
-.tab-scroll[data-slide] > .glass-chip:not([data-tab-indicator]) {
-  background: none;
-  box-shadow: none;
-}
+/* The chosen option of a tab strip or switch (tab-track.js, the phone bar). The
+   chip sits inside the option, under its label. When the choice changes, the
+   Liquid Glass lens leaves it, bends the options it passes and settles in the
+   next one; the flat chip hides meanwhile. Without the lens it simply moves. */
+[data-glass-host] > :is([role='tab'], [role='radio']) { position: relative; isolation: isolate; }
+[data-glass-highlight] { position: absolute; inset: 0; z-index: -1; border-radius: 999px; pointer-events: none; }
+[data-glass-host][data-glass-host] > .glass-chip[role] { background: none; box-shadow: none; }
+[data-glass-moving] [data-glass-highlight] { opacity: 0; }
+[data-glass-moving] > :is([role='tab'], [role='radio']) { transition: none; }
+[data-glass-traveling] > :is([aria-selected='true'], [aria-checked='true']) { color: rgb(var(--muted-foreground)); }
 
-[data-tab-indicator] {
-  transition: transform 180ms var(--ease-out), width 180ms var(--ease-out), opacity 150ms var(--ease-out);
-}
+/* The strip scrolls only when its tabs don't fit; otherwise the lens may swell
+   past the track. Scrolling, it gets 8px of room above and below instead, and a
+   swipe scrolls the row (the lens asks for sideways drags otherwise). */
+.tab-scroll:has(> [data-glass-host]) { overflow: auto hidden; margin-block: -8px; padding-block: 8px; }
+.tab-scroll[data-more='']:has(> [data-glass-host]) { overflow: visible; }
+.tab-scroll:not([data-more='']) > [data-glass-host] { touch-action: auto !important; overflow-x: clip; }
 
 /* A 44px tap area around a smaller visible control, centred on it. The
    control must be positioned (relative/absolute), which this leaves to it. */
@@ -153,8 +160,7 @@ details[open]::details-content {
     animation: none;
   }
 
-  details::details-content,
-  [data-tab-indicator] {
+  details::details-content {
     transition: none;
   }
 
@@ -337,14 +343,14 @@ details[open]::details-content {
   .glass-bar::before {
     content: '';
     position: absolute;
-    inset: 0 0 -14px 0;
+    inset: 0 0 -8px 0;
     z-index: -1;
     pointer-events: none;
-    background: linear-gradient(to bottom, rgb(var(--background) / 0.86), rgb(var(--background) / 0.6));
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+    background: linear-gradient(to bottom, rgb(var(--background) / 0.82), rgb(var(--background) / 0.55));
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
   }
 
   /* The raised lens on a segmented control: the selected tab. */
@@ -523,6 +529,12 @@ details[open]::details-content {
   --primary: var(--accent-light, 224 122 0);
   --primary-foreground: var(--accent-on-light, 15 23 42); /* ink on saffron 5.9:1; white was 3:1 */
   --ring: var(--accent-light, 224 122 0);
+  --primary-text: var(--accent-text-light, 152 83 0);
+  /* Three corner sizes: controls (rounded-lg/md/xl), cards and menus
+     (rounded-2xl), sheets and dialogs (rounded-3xl). Pills stay round. */
+  --radius: 0.75rem;
+  --radius-card: 1.125rem;
+  --radius-sheet: 1.5rem;
   /* Four distinct steps, measured: card on canvas 1.13:1, muted is a recess
      darker than the canvas (1.11:1) and the card (1.25:1), borders show on
      both (1.55 / 1.37:1), input edges 2.4:1 on white. The old set sat at
@@ -545,6 +557,7 @@ details[open]::details-content {
   --primary: var(--accent-dark, 224 122 0);
   --primary-foreground: var(--accent-on-dark, 15 23 42);
   --ring: var(--accent-dark, 224 122 0);
+  --primary-text: var(--accent-text-dark, 226 130 15);
   --background: 20 29 46;    /* #141d2e deep slate canvas */
   --card: 30 41 59;          /* slate-800: cards and chrome clearly lift off it */
   --popover: 36 49 69;
@@ -555,29 +568,88 @@ details[open]::details-content {
   --muted-foreground: 148 163 184; /* slate-400, 5.7:1 on the card */
 }
 
-/* One face in the app: Inter, for text and figures alike (tabular-nums above
-   lines the figures up, so no mono). Mukta stays on the storefront. The
+/* One face in the app, for text and figures alike (tabular-nums above lines the
+   figures up, so no mono): the system font on Apple devices, Inter elsewhere,
+   where the first two names mean nothing. Mukta stays on the storefront. The
    font-* classes are listed because stock elements re-declare them. Noto
-   comes second, so Hindi gets Devanagari glyphs while Latin stays Inter. */
+   follows, so Hindi gets Devanagari glyphs while Latin keeps its face. */
+.stock-scope { --font-app: -apple-system, BlinkMacSystemFont, var(--font-inter), var(--font-noto-devanagari), system-ui, sans-serif; }
 .stock-scope,
 .stock-scope :is(.font-sans, .font-mono, .font-display) {
-  font-family: var(--font-inter), var(--font-noto-devanagari), ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+  font-family: var(--font-app);
   -webkit-font-smoothing: antialiased;
 }
 /* Outranks the html[lang="hi"] body rule below, which portals inherit from. */
 html[lang="hi"] body.stock-scope {
-  font-family: var(--font-inter), var(--font-noto-devanagari), ui-sans-serif, system-ui, sans-serif !important;
+  font-family: var(--font-app) !important;
 }
 
-/* Floating surfaces in the app are solid: no glass sheen, a 1px edge and a
-   soft shadow (shadow-float). Unlayered, so it outranks .glass / .dark .glass. */
+/* The app's one glass. It is for what floats: menus, panels, the phone bottom
+   bar, the sidebar, the top bar and list toolbars. Tables, forms and totals
+   stay solid. Alpha is set by reading, not looks: muted text holds 4.5:1 with
+   an orange button blurred behind it. Blur is the costly part, so it is only
+   on surfaces that something really passes behind, never on rows or cards.
+   Unlayered, so it outranks .glass / .dark .glass above. */
+.stock-scope {
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-rim: inset 0 1px 0 rgb(255 255 255 / .9), 0 0 0 .5px rgb(15 23 42 / .14);
+  /* Room the phone bottom bar takes up, for whatever sits just above it. */
+  --stock-dock: 0px;
+  --dock-pill: 229 233 239;
+}
+.dark .stock-scope { --dock-pill: 62 75 97; }
+.dark .stock-scope { --glass-rim: inset 0 1px 0 rgb(255 255 255 / .14), 0 0 0 .5px rgb(255 255 255 / .1); }
+@media (max-width: 1023px) {
+  .stock-scope { --stock-dock: calc(3.75rem + max(.75rem, env(safe-area-inset-bottom))); }
+}
 .stock-scope .glass {
-  background-color: rgb(var(--popover));
-  background-image: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  border-color: rgb(var(--border));
-  box-shadow: 0 2px 4px -2px rgb(15 23 42 / 0.06), 0 12px 24px -8px rgb(15 23 42 / 0.12);
+  background-color: rgb(var(--popover) / .82);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / .4), rgb(255 255 255 / 0) 3rem);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-color: rgb(var(--border) / .6);
+  box-shadow: var(--glass-rim), 0 16px 40px -12px rgb(15 23 42 / .28);
+}
+.dark .stock-scope .glass {
+  background-color: rgb(var(--popover) / .86);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / .06), rgb(255 255 255 / 0) 3rem);
+  box-shadow: var(--glass-rim), 0 16px 40px -12px rgb(0 0 0 / .6);
+}
+/* Liquid Glass draws the pane itself once it is up (components/liquid-glass);
+   its drop shadow stays here, outside the pane. */
+.stock-scope .glass[data-glass-ready] { background-image: none !important; box-shadow: 0 16px 40px -12px rgb(15 23 42 / .28) !important; }
+.stock-scope .stock-control[data-glass-ready]:active { transform: none; }
+/* A bigger pane reads as thicker. One that holds a form or a table asks for a
+   solid background (bg-white, bg-card) and gets no blur. */
+.stock-scope .glass[data-sheet-side] { background-color: rgb(var(--popover) / .92); }
+.stock-scope .glass:is(.bg-white, .bg-card) { background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.stock-scope .glass.bg-white { background-color: rgb(var(--card)); }
+.stock-scope .glass.bg-card { background-color: rgb(var(--card)); }
+.dark .stock-scope .glass.bg-white { background-color: rgb(var(--background)); }
+/* A bar the page scrolls under: list search and filters, a form's save row. */
+.stock-scope .glass-toolbar {
+  background-color: rgb(var(--bar, var(--card)) / .78);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+/* Back to top is a helper in the app, not the main action: glass, not saffron. */
+.stock-scope .scroll-top {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: rgb(var(--foreground));
+  background-color: rgb(var(--popover) / .82);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-rim), 0 8px 20px -8px rgb(15 23 42 / .3);
+}
+/* The sidebar floats too, but nothing ever passes behind it, so it gets the
+   look without the blur. */
+.stock-scope .glass-side {
+  background: linear-gradient(180deg, rgb(255 255 255 / .55), rgb(255 255 255 / 0) 9rem), rgb(var(--card) / .72);
+  box-shadow: var(--glass-rim), 0 8px 28px -14px rgb(15 23 42 / .22);
+}
+.dark .stock-scope .glass-side {
+  background: linear-gradient(180deg, rgb(255 255 255 / .05), rgb(255 255 255 / 0) 9rem), rgb(var(--card) / .8);
 }
 .stock-scope .glass-chip {
   background-color: rgb(var(--card));
@@ -659,6 +731,12 @@ html[lang="hi"] body.stock-scope {
    only (it reads fine on the dark surfaces), and :where() keeps this at the
    utility's own specificity, so hover:/group-hover:/dark: variants still win. */
 :where(html:not(.dark) .stock-scope) :is(.text-slate-400, .text-slate-500) { color: rgb(var(--muted-foreground)); }
+/* The same floor for warning text: amber-600 is 3.2:1 on white, amber-700 4:1 on
+   grey. amber-800 passes both. Icons need only 3:1 and keep their colour. */
+:where(html:not(.dark) .stock-scope) :is(.text-amber-500, .text-amber-600, .text-amber-700, .text-orange-600):not(svg) { color: #92400e; }
+:where(html:not(.dark) .stock-scope) :is(.text-emerald-600, .text-emerald-700):not(svg) { color: #065f46; }
+/* Dark mode: a bare text-slate-500 is 3.1:1 on the cards. */
+:where(.dark .stock-scope) .text-slate-500 { color: rgb(var(--muted-foreground)); }
 
 /* Chart axis labels: Recharts writes a fixed fill="#94a3b8" attribute, which
    any CSS outranks. muted-foreground is slate-500 light / slate-400 dark. */
@@ -889,4 +967,74 @@ html[lang="hi"] h3 {
    16px each time it is tapped, so fields are 16px there. */
 @supports (-webkit-touch-callout: none) {
   input:not([type='checkbox']):not([type='radio']), select, textarea { font-size: 16px !important; }
+}
+
+
+/* Staff workspace. Keep records opaque and reserve translucent material for navigation. */
+.stock-scope .stock-segments {
+  border-radius: 999px;
+  background-color: rgb(var(--muted) / .75);
+  box-shadow: inset 0 1px 2px rgb(var(--foreground) / .07), inset 0 -1px 0 rgb(var(--card) / .5);
+}
+.stock-scope .stock-segments button { border-radius: 999px; }
+.stock-scope .stock-segments button { min-height: 34px; height: auto; padding-block: 6px; }
+.stock-scope .stock-segments .glass-chip { box-shadow: 0 1px 4px rgb(15 23 42 / .12), inset 0 1px 0 rgb(255 255 255 / .3); }
+.stock-scope .stock-control {
+  transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+.stock-scope .stock-control[aria-pressed="true"] {
+  color: rgb(var(--primary-foreground));
+  background: rgb(var(--primary));
+}
+.stock-scope .stock-control:active { transform: scale(.98); transition-duration: 80ms; }
+.stock-scope .operations-page :focus-visible { outline: 2px solid rgb(var(--foreground)); outline-offset: -2px; }
+.stock-scope .operations-page .stock-segments button:focus-visible { outline-offset: -3px; }
+.stock-scope .stock-workspace > :not([hidden]) ~ :not([hidden]) { margin-top: 10px; }
+.stock-scope .work-queues b { color: rgb(var(--foreground)); }
+.stock-scope .work-queues > * { min-height: 34px; }
+.stock-scope .inventory-actions button { padding-inline: 10px; gap: 5px; }
+.stock-scope .inventory-actions button:last-child { margin-left: auto; }
+.stock-scope #current-stock :is(li, td:first-child) { overflow-wrap: anywhere; }
+.stock-scope #current-stock td { padding-block: 7px; }
+.stock-scope #current-stock :is(th, td):not(:first-child) { padding-inline: 10px; }
+/* Corners: cards, menus and small rounded-md pieces take one of the three sizes.
+   A panel that runs edge to edge on a phone (max-sm:rounded-none) stays square. */
+.stock-scope :is(.glass-panel, .glass).rounded-lg:not(.max-sm\:rounded-none) { border-radius: var(--radius-card); }
+.stock-scope .rounded-md { border-radius: var(--radius); }
+@media (min-width: 640px) {
+  .stock-scope .glass-panel.rounded-lg { border-radius: var(--radius-card); }
+}
+/* One checkbox and radio, in the company accent. */
+.stock-scope :is(input[type='checkbox'], input[type='radio']) { width: 1rem; height: 1rem; flex-shrink: 0; accent-color: rgb(var(--primary)); }
+/* Date and time fields are the device's own picker, at the height of every other field. */
+.stock-scope :is(input[type='date'], input[type='time'], input[type='month']) { -webkit-appearance: none; appearance: none; height: 36px; text-align: left; position: relative; }
+.stock-scope ::-webkit-calendar-picker-indicator { position: absolute; right: 12px; margin: 0; }
+.stock-scope ::-webkit-date-and-time-value { text-align: left; }
+@media (max-width: 639px), (pointer: coarse) {
+  .stock-scope :is(.stock-control, .stock-segments button, .work-queues > *) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stock-scope .stock-control, .stock-scope .stock-control:active { transition: none; transform: none; }
+
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .stock-scope :is(.glass, .glass-side, .scroll-top) { background: rgb(var(--popover)); border: 1px solid rgb(var(--border)); }
+  .stock-scope .glass-toolbar { background: rgb(var(--bar, var(--card))); }
+  .stock-scope .glass-bar::before, .stock-scope .stock-segments {
+    background: rgb(var(--background));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    mask-image: none;
+    bottom: 0;
+  }
+}
+
+.stock-scope [data-sheet-side] { scroll-padding-block: 4rem 8rem; }
+.stock-scope [data-sheet-side="bottom"] { border-start-start-radius: var(--radius-sheet); border-start-end-radius: var(--radius-sheet); }
+@media (min-width: 640px) {
+  .stock-scope [data-sheet-side="right"] { border-top-left-radius: var(--radius-sheet); border-bottom-left-radius: var(--radius-sheet); }
+}
+.stock-scope .tally-nav button[aria-current="true"] { background: rgb(var(--card)); border-color: rgb(var(--foreground) / .35); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .stock-scope [data-sheet-side] { animation: none !important; }
 }

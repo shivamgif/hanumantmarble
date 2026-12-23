@@ -13,6 +13,7 @@ import { showroomSplit } from '@/lib/stock-showroom';
 import { invoiceHref, whatsappApi } from '@/lib/tally-invoice-roles.mjs';
 import { PhoneLinks } from './invoice-whatsapp';
 import { TallyCheckLine } from './to-load';
+import { tr } from '@/lib/translations';
 
 const num = (v, digits = 2) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: digits });
 const money = (v, digits = 0) => `₹${num(v, digits)}`;
@@ -42,21 +43,21 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
     if (onRequestChanges) {
       buttons.push(
         <button key="changes" type="button" disabled={anyLoading} onClick={() => onRequestChanges(kind, record)} className={outline}>
-          {icon('request_changes', MessageSquare)} Request Changes
+          {icon('request_changes', MessageSquare)} {tr('Request Changes')}
         </button>
       );
     }
     if (onReject) {
       buttons.push(
         <button key="reject" type="button" disabled={anyLoading} onClick={() => onReject(kind, record)} className={danger}>
-          {icon('reject', X)} Reject
+          {icon('reject', X)} {tr('Reject')}
         </button>
       );
     }
     if (onApprove) {
       buttons.push(
         <button key="approve" type="button" disabled={anyLoading} onClick={() => onApprove(kind, record)} className={primary}>
-          {icon('approve', Check)} Approve
+          {icon('approve', Check)} {tr('Approve')}
         </button>
       );
     }
@@ -66,7 +67,7 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
     if (kind === 'dispatch' && !deliveredDate && onMarkDelivered) {
       buttons.push(
         <button key="delivered" type="button" disabled={anyLoading} onClick={() => onMarkDelivered(kind, record)} className={primary}>
-          {icon('mark_delivered', PackageCheck)} Mark Delivered
+          {icon('mark_delivered', PackageCheck)} {tr('Mark Delivered')}
         </button>
       );
     }
@@ -78,7 +79,7 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
 }
 
 function DocumentCard({ document, tc, reference }) {
-  const name = joinBits(document.document_type, document.document_number) || (tc.document ?? 'Document');
+  const name = joinBits(document.document_type, document.document_number) || (tc.document ?? tr('Document'));
   const described = joinBits(name, reference); // "Sales invoice · OUT-12", not the camera's file name
   const isImage = document.mime_type?.startsWith('image/');
   return (
@@ -91,8 +92,8 @@ function DocumentCard({ document, tc, reference }) {
           {document.file_name ? <p className="truncate text-xs text-slate-500">{document.file_name}</p> : null}
         </div>
         {document.file_url ? (
-          <a href={document.file_url} target="_blank" rel="noreferrer" aria-label={`Open ${described}`} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-primary hover:underline">
-            Open <ExternalLink className="h-3 w-3" />
+          <a href={document.file_url} target="_blank" rel="noreferrer" aria-label={tr`Open ${described}`} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-primary hover:underline">
+            {tr('Open ')}<ExternalLink className="h-3 w-3" />
           </a>
         ) : null}
       </div>
@@ -111,7 +112,7 @@ function DocumentCard({ document, tc, reference }) {
 function ItemRow({ item, isInbound, canViewPricing, tc }) {
   const uom = item.unit_of_measure;
   const spec = uom === 'bag'
-    ? (item.weight_per_unit_kg ? `${item.weight_per_unit_kg} kg/bag` : item.type_name)
+    ? (item.weight_per_unit_kg ? tr`${item.weight_per_unit_kg} kg/bag` : item.type_name)
     : uom === 'sqft'
       ? (item.slab_size_label || item.type_name)
       : item.size_label;
@@ -123,33 +124,33 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   const returns = [];
   if (isInbound) {
     if (uom === 'sqft') {
-      qty = `${num(item.received_qty_sqft, 3)} sqft`;
-      if (canViewPricing && item.cost_per_sqft != null) money1 = `${money(item.cost_per_sqft, 2)}/sqft · ${money(item.total_cost, 2)}`;
+      qty = tr`${num(item.received_qty_sqft, 3)} sqft`;
+      if (canViewPricing && item.cost_per_sqft != null) money1 = tr`${money(item.cost_per_sqft, 2)}/sqft · ${money(item.total_cost, 2)}`;
     } else if (uom === 'bag') {
-      qty = `${item.received_whole_qty ?? 0} bags`;
+      qty = tr`${item.received_whole_qty ?? 0} bags`;
     } else {
-      qty = `${item.received_whole_qty ?? item.loaded_whole_qty ?? 0} ${tc.boxes ?? 'boxes'}`;
-      qtySub = item.qty_sqm != null ? `${Number(item.qty_sqm).toFixed(3)} sqm` : null;
+      qty = `${item.received_whole_qty ?? item.loaded_whole_qty ?? 0} ${tc.boxes ?? tr('boxes')}`;
+      qtySub = item.qty_sqm != null ? tr`${Number(item.qty_sqm).toFixed(3)} sqm` : null;
     }
   } else if (uom === 'sqft') {
-    qty = `${num(item.qty_sqft, 3)} sqft`;
-    if (canViewPricing && item.rate_per_unit != null) money1 = `${money(item.rate_per_unit, 2)}/sqft · ${money(Number(item.qty_sqft ?? 0) * Number(item.rate_per_unit), 2)}`;
+    qty = tr`${num(item.qty_sqft, 3)} sqft`;
+    if (canViewPricing && item.rate_per_unit != null) money1 = tr`${money(item.rate_per_unit, 2)}/sqft · ${money(Number(item.qty_sqft ?? 0) * Number(item.rate_per_unit), 2)}`;
     if (Number(item.returned_qty_sqft || 0) > 0) returns.push(`${num(item.returned_qty_sqft, 3)} sqft`);
   } else if (uom === 'bag') {
-    qty = `${item.loaded_whole_qty ?? 0} bags`;
+    qty = tr`${item.loaded_whole_qty ?? 0} bags`;
     if (Number(item.returned_whole_qty || 0) > 0) returns.push(`${item.returned_whole_qty} bags`);
   } else {
     qty = `${item.loaded_whole_qty ?? 0} ${boxesLabel}`;
-    if (Number(item.loaded_broken_qty || 0) > 0) qtySub = `+ ${item.loaded_broken_qty} broken`;
-    if (canViewPricing && item.rate_per_unit != null) money1 = `${money(item.rate_per_unit, 2)} each · ${money(Number(item.loaded_whole_qty ?? 0) * Number(item.rate_per_unit), 2)}`;
+    if (Number(item.loaded_broken_qty || 0) > 0) qtySub = tr`+ ${item.loaded_broken_qty} broken`;
+    if (canViewPricing && item.rate_per_unit != null) money1 = tr`${money(item.rate_per_unit, 2)} each · ${money(Number(item.loaded_whole_qty ?? 0) * Number(item.rate_per_unit), 2)}`;
     if (Number(item.returned_whole_qty || 0) > 0) returns.push(`${item.returned_whole_qty} whole`);
     if (Number(item.returned_broken_qty || 0) > 0) returns.push(`${item.returned_broken_qty} broken`);
   }
 
   const detail = joinBits(
     spec,
-    item.hsn_code ? `HSN ${item.hsn_code}` : null,
-    isInbound && uom !== 'sqft' && uom !== 'bag' && Number(item.broken_qty_sqm || 0) > 0 ? `${Number(item.broken_qty_sqm).toFixed(3)} sqm broken` : null,
+    item.hsn_code ? tr`HSN ${item.hsn_code}` : null,
+    isInbound && uom !== 'sqft' && uom !== 'bag' && Number(item.broken_qty_sqm || 0) > 0 ? tr`${Number(item.broken_qty_sqm).toFixed(3)} sqm broken` : null,
   );
 
   return (
@@ -160,9 +161,9 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
           {item.finish ? <span className="font-normal text-slate-500"> · {item.finish}</span> : null}
         </p>
         {detail ? <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p> : null}
-        {returns.length ? <p className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-400">{tc.returned ?? 'Returned'} {returns.join(', ')}</p> : null}
+        {returns.length ? <p className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-400">{tc.returned ?? tr('Returned')} {returns.join(', ')}</p> : null}
         {isInbound && Number(item.discount_amount || 0) > 0 ? (
-          <p className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">− {money(item.discount_amount, 2)} discount</p>
+          <p className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">{tr`− ${money(item.discount_amount, 2)} discount`}</p>
         ) : null}
       </div>
       <div className="shrink-0 text-right">
@@ -214,9 +215,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs text-foreground" title={r.shipment_number || undefined}>{r.invoice_number || r.shipment_number || previewState.title}</span>
         {shipmentDate ? <><span aria-hidden="true">·</span><span>{formatDateTime(shipmentDate)}</span></> : null}
-        {isToLoad ? <Badge variant="pending">{tc.toLoadChip}</Badge> : r.status ? <Badge variant={getStatusVariant(r.status)}>{r.status}</Badge> : null}
+        {isToLoad ? <Badge variant="pending">{tc.toLoadChip}</Badge> : r.status ? <Badge variant={getStatusVariant(r.status)}>{tr(r.status)}</Badge> : null}
         {!isToLoad && (previewState.tally || (isInboundPreview && r.created_by === 'tally-issue')) ? <Badge variant="neutral">{tc.fromTally}</Badge> : null}
-        {r.approval_status && r.approval_status !== r.status && r.approval_status !== 'draft' ? <Badge variant={getStatusVariant(r.approval_status)}>{String(r.approval_status).replace(/_/g, ' ')}</Badge> : null}
+        {r.approval_status && r.approval_status !== r.status && r.approval_status !== 'draft' ? <Badge variant={getStatusVariant(r.approval_status)}>{tr(String(r.approval_status).replace(/_/g, ' '))}</Badge> : null}
       </span>
     );
 
@@ -231,7 +232,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             <PreviewStats
               items={[
                 {
-                  label: isBagItem ? r.unit_label || tc.qtyBags : isStoneItem ? (tc.sqftLeft ?? 'Sqft left') : tc.wholeQty,
+                  label: isBagItem ? r.unit_label || tc.qtyBags : isStoneItem ? (tc.sqftLeft ?? tr('Sqft left')) : tc.wholeQty,
                   value: isStoneItem ? num(r.current_sqft, 3) : num(r.current_whole_qty, 0),
                   sub: !isBagItem && !isStoneItem && Number(r.current_piece_remainder) > 0 ? `+ ${r.current_piece_remainder} ${tc.loosePieces}` : null,
                 },
@@ -241,9 +242,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
                   tone: Number(r.current_broken_qty || 0) > 0 ? 'text-amber-700 dark:text-amber-400' : undefined,
                 } : null,
                 {
-                  label: tc.atShowroom ?? 'At showroom',
+                  label: tc.atShowroom ?? tr('At showroom'),
                   value: num(showroom.total),
-                  sub: showroom.installed > 0 ? `${num(showroom.cassette)} cassette · ${num(showroom.installed)} installed` : null,
+                  sub: showroom.installed > 0 ? tr`${num(showroom.cassette)} cassette · ${num(showroom.installed)} installed` : null,
                 },
                 { label: tc.reorderLevel, value: num(r.reorder_level, 0) },
               ]}
@@ -275,7 +276,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
                 {
                   label: isBagItem ? tc.weightPerBag : tc.size,
                   value: isBagItem
-                    ? (r.weight_per_unit_kg ? `${r.weight_per_unit_kg} kg/bag` : r.type_name)
+                    ? (r.weight_per_unit_kg ? tr`${r.weight_per_unit_kg} kg/bag` : r.type_name)
                     : isStoneItem ? (r.last_slab_size_label || r.type_name) : r.size_label,
                 },
                 { label: tc.brand, value: r.brand_name },
@@ -285,7 +286,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
           ),
         },
         {
-          title: tc.showroom ?? 'Showroom',
+          title: tc.showroom ?? tr('Showroom'),
           children: <ShowroomSection item={r} userRole={userRole} onChanged={onShowroomChanged} />,
         },
       ];
@@ -299,50 +300,50 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         label: tc.totalWhole,
         value: num(wholeTotal, 0),
         sub: joinBits(
-          Number(r.total_broken_qty || 0) > 0 ? `+ ${num(r.total_broken_qty, 0)} broken` : null,
-          stoneSqftTotal > 0 ? `+ ${num(stoneSqftTotal, 3)} sqft` : null,
+          Number(r.total_broken_qty || 0) > 0 ? tr`+ ${num(r.total_broken_qty, 0)} broken` : null,
+          stoneSqftTotal > 0 ? tr`+ ${num(stoneSqftTotal, 3)} sqft` : null,
         ) || null,
       }
-      : { label: tc.qtySqft ?? 'Total sqft', value: num(stoneSqftTotal, 3) };
+      : { label: tc.qtySqft ?? tr('Total sqft'), value: num(stoneSqftTotal, 3) };
 
     const stats = isInboundPreview
       ? [
         qtyStat,
-        r.grand_total != null ? { label: tc.grandTotal ?? 'Total', value: money(r.grand_total) } : null,
-        { label: tc.itemsTitle, value: totalItems },
+        r.grand_total != null ? { label: tc.grandTotal ?? tr('Total'), value: money(r.grand_total) } : null,
+        { label: tc.itemsTitle, value: previewState.loading ? '…' : totalItems },
       ]
       : [
         qtyStat,
         canViewPricing && Number(r.total_selling_price_excl || 0) > 0
-          ? { label: tc.totalSellingExcl ?? 'Total (excl. GST)', value: money(r.total_selling_price_excl), sub: `${money(Number(r.total_selling_price_excl) * 1.18)} incl. GST` }
+          ? { label: tc.totalSellingExcl ?? tr('Total (excl. GST)'), value: money(r.total_selling_price_excl), sub: tr`${money(Number(r.total_selling_price_excl) * 1.18)} incl. GST` }
           : null,
-        { label: tc.itemsTitle, value: totalItems },
+        { label: tc.itemsTitle, value: previewState.loading ? '…' : totalItems },
       ];
 
     const details = isInboundPreview
       ? [
         { label: tc.invoiceNoLabel, value: r.invoice_number },
         { label: tc.date, value: r.invoice_date ? formatDateTime(r.invoice_date) : null },
-        { label: tc.route ?? 'Route', value: r.origin_city || r.destination_warehouse_name ? `${r.origin_city || '—'} → ${r.destination_warehouse_name || '—'}` : null },
+        { label: tc.route ?? tr('Route'), value: r.origin_city || r.destination_warehouse_name ? `${r.origin_city || '—'} → ${r.destination_warehouse_name || '—'}` : null },
         ...(transportNotRecorded
-          ? [{ label: tc.transporter, value: 'Not recorded' }]
+          ? [{ label: tc.transporter, value: tr('Not recorded') }]
           : [
             { label: tc.vehicleNo, value: r.truck_license_plate || r.truck_number },
             { label: tc.transporter, value: r.transporter_name },
             { label: tc.driver, value: r.driver_name },
           ]),
         { label: 'GSTIN', value: r.supplier_gst_number },
-        { label: 'E-way bill', value: r.eway_bill_number },
+        { label: tr('E-way bill'), value: r.eway_bill_number },
         { label: 'IRN', value: r.irn_number },
-        lineDiscountTotal > 0 ? { label: tc.lineDiscount || 'Line discounts', value: money(lineDiscountTotal, 2) } : null,
-        Number(r.discount_amount || 0) > 0 ? { label: tc.shipmentDiscount || 'Shipment discount', value: money(r.discount_amount, 2) } : null,
-        { label: tc.address ?? 'Address', value: r.supplier_address, wide: true },
+        lineDiscountTotal > 0 ? { label: tc.lineDiscount || tr('Line discounts'), value: money(lineDiscountTotal, 2) } : null,
+        Number(r.discount_amount || 0) > 0 ? { label: tc.shipmentDiscount || tr('Shipment discount'), value: money(r.discount_amount, 2) } : null,
+        { label: tc.address ?? tr('Address'), value: r.supplier_address, wide: true },
         { label: tc.notes, value: r.notes, wide: true },
       ]
       : [
         {
           // Tapping the number sends this dispatch's invoice on WhatsApp; the icon calls.
-          label: tc.phone ?? 'Phone',
+          label: tc.phone ?? tr('Phone'),
           value: r.customer_phone_number ? <PhoneLinks phone={r.customer_phone_number} api={whatsappApi(r, userRole)} label={r.tally_number || r.invoice_number || ''} /> : null,
         },
         {
@@ -359,10 +360,10 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         { label: tc.salesperson, value: r.salesperson_name },
         { label: tc.vehicleNo, value: r.truck_license_plate || r.truck_number },
         { label: tc.driver, value: r.driver_name },
-        { label: 'Gatepass', value: r.gatepass_number },
+        { label: tr('Gatepass'), value: r.gatepass_number },
         Number(r.total_return_whole_qty || 0) > 0 ? { label: tc.returnWhole, value: num(r.total_return_whole_qty, 0) } : null,
         Number(r.total_return_broken_qty || 0) > 0 ? { label: tc.returnBroken, value: num(r.total_return_broken_qty, 0) } : null,
-        { label: tc.address ?? 'Address', value: r.customer_address, wide: true },
+        { label: tc.address ?? tr('Address'), value: r.customer_address, wide: true },
         { label: tc.notes, value: r.notes, wide: true },
       ];
 
@@ -413,7 +414,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         }
         : null,
     ];
-  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
+  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewState.loading, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
 
   const handleOpenChange = useCallback((open) => { if (!open) closePreview(); }, [closePreview]);
 
@@ -467,7 +468,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
               href={`/stock/invoices?creditNote=${previewState.record.sales_invoice_id}&shipment=${previewState.record.id}`}
               className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 hover:bg-muted dark:text-slate-200"
             >
-              <FileMinus className="h-4 w-4" /> {tc.raiseCreditNote ?? 'Raise credit note'}
+              <FileMinus className="h-4 w-4" /> {tc.raiseCreditNote ?? tr('Raise credit note')}
             </Link>
           ) : null}
           {/* Goods going back to the supplier, or a claim on their bill. */}
@@ -477,7 +478,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
               href={`/stock/invoices?purchaseNote=${previewState.record.id}`}
               className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 hover:bg-muted dark:text-slate-200"
             >
-              <FileMinus className="h-4 w-4" /> {tc.raiseDebitNote ?? 'Raise debit note'}
+              <FileMinus className="h-4 w-4" /> {tc.raiseDebitNote ?? tr('Raise debit note')}
             </Link>
           ) : null}
           {onAddPhoto && (userRole === 'salesperson' ? previewState.kind === 'dispatch' : userRole !== 'read_only_admin') ? (

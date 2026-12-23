@@ -14,12 +14,9 @@ import {
   formatINR,
   formatCompactINR,
 } from '../../components/dashboard-ui';
+import { formatDay } from '@/lib/dates.mjs';
 
-function formatTripDate(value) {
-  if (!value) return '-';
-  const [year, month, day] = String(value).slice(0, 10).split('-');
-  return day && month ? `${day}/${month}/${year.slice(2)}` : String(value);
-}
+const formatTripDate = (value) => formatDay(String(value || '').slice(0, 10)) || '-';
 
 // What a truck-day row says about its freight. One trip means its invoices
 // share a single charge, which is the healthy case. A figure that appears more
@@ -40,12 +37,12 @@ function TripShipments({ shipments, t }) {
       <table className="w-full text-left text-xs">
         <thead>
           <tr className="border-b border-border/60">
-            <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('shipmentNumber')}</th>
-            <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('invoiceNumber')}</th>
-            <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('supplierName')}</th>
-            <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('unitsReceived')}</th>
-            <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('goodsValue')}</th>
-            <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('freightLabel')}</th>
+            <th className="px-4 py-2 text-xs font-medium text-muted-foreground">{t('shipmentNumber')}</th>
+            <th className="px-4 py-2 text-xs font-medium text-muted-foreground">{t('invoiceNumber')}</th>
+            <th className="px-4 py-2 text-xs font-medium text-muted-foreground">{t('supplierName')}</th>
+            <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-right">{t('unitsReceived')}</th>
+            <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-right">{t('goodsValue')}</th>
+            <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-right">{t('freightLabel')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border/40">
@@ -131,14 +128,14 @@ export function FreightTripsWidget({ trips, summary }) {
         <table className="w-full text-left text-sm min-w-[720px]">
           <thead>
             <tr className="border-b border-border/60">
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('licensePlate')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('driverName')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('arrivedOn')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('shipmentsLabel')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('freightExpected')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('freightBooked')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('goodsValue')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('repeatedFreight')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('licensePlate')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('driverName')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('arrivedOn')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('shipmentsLabel')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('freightExpected')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('freightBooked')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('goodsValue')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('repeatedFreight')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40">
@@ -395,11 +392,11 @@ export function DuplicateItemsWidget({ pairs, summary, onMerge = null }) {
         <table className="w-full text-left text-sm min-w-[720px]">
           <thead>
             <tr className="border-b border-border/60">
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('productPair')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('specLabel')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('costRatio')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('strandedStock')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('confidenceLabel')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('productPair')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('specLabel')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('costRatio')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('strandedStock')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('confidenceLabel')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40">

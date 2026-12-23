@@ -177,7 +177,7 @@ function WishlistPage() {
                           }}
                         >
                           <ShoppingCart className="h-4 w-4 mr-2" />
-                          Add to Cart
+                          {language === 'hi' ? 'कार्ट में जोड़ें' : 'Add to cart'}
                         </Button>
                       </div>
                     </div>
@@ -197,14 +197,14 @@ function WishlistPage() {
                         onClick={() => handleAddToCart(item)}
                       >
                         <ShoppingCart className="h-4 w-4 mr-2" />
-                        Add to Cart
+                        {language === 'hi' ? 'कार्ट में जोड़ें' : 'Add to cart'}
                       </Button>
                       <Button 
                         variant="outline"
                         size="icon"
                         className="rounded-full hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors"
                         onClick={(event) => removeFromWishlist(item.id, event)}
-                        title="Remove from wishlist"
+                        aria-label={`${language === 'hi' ? 'विशलिस्ट से हटाएँ' : 'Remove from wishlist'} · ${item.name}`}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>

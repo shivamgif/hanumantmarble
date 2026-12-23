@@ -1,7 +1,9 @@
 'use client';
 
+import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
-import { useCallback, useEffect, useState } from 'react';
+import { StockSessionContext } from '@/lib/auth-client';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Check, X } from 'lucide-react';
 import { useAttendanceText } from '@/lib/attendance-i18n';
@@ -17,29 +19,34 @@ const STATUS_STYLE = {
   rejected: 'bg-muted text-rose-600',
 };
 
-export function AttendanceLeave({ canManage = false, employees = [], currentUserId = null }) {
+export function AttendanceLeave({ canManage = false, employees = [], currentUserId = null, pendingOnly, onPendingChange }) {
   const t = useAttendanceText();
   const [requests, setRequests] = useState([]);
+  const { refreshWaiting } = useContext(StockSessionContext) || {};
+  const pending = requests.filter((request) => request.status === 'pending');
+  const visible = pendingOnly ? pending : requests;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [form, setForm] = useState({ userId: '', fromDate: '', toDate: '', leaveType: 'paid', reason: '' });
 
+  const latest = useRef(0);
   const load = useCallback(() => {
+    const request = ++latest.current;
     setLoading(true);
     setError('');
-    const params = canManage ? '?scope=all' : '';
+    const params = canManage ? '?scope=all' + (pendingOnly ? '&status=pending' : '') : '';
     fetch(`/api/stock/attendance/leave${params}`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Failed to load leave requests');
         return json;
       })
-      .then((json) => setRequests(json.leaveRequests || []))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [canManage]);
+      .then((json) => { if (request === latest.current) setRequests(json.leaveRequests || []); })
+      .catch((err) => { if (request === latest.current) setError(err.message); })
+      .finally(() => { if (request === latest.current) setLoading(false); });
+  }, [canManage, pendingOnly]);
 
   useEffect(load, [load]);
 
@@ -56,6 +63,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to submit');
       setForm({ userId: '', fromDate: '', toDate: '', leaveType: 'paid', reason: '' });
+      refreshWaiting?.();
       load();
     } catch (err) {
       toast.error(err.message);
@@ -74,6 +82,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to update');
+      refreshWaiting?.();
       load();
     } catch (err) {
       toast.error(err.message);
@@ -86,6 +95,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       const res = await fetch(`/api/stock/attendance/leave/${req.id}`, { method: 'DELETE' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to withdraw');
+      refreshWaiting?.();
       load();
     } catch (err) {
       toast.error(err.message);
@@ -93,7 +103,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />
       <form onSubmit={submit} className={CLASSES.card}>
         <h2 className={CLASSES.title}>{canManage ? t('recordLeave') : t('requestLeave')}</h2>
@@ -171,17 +181,23 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
         {error ? <p className="mt-2 text-xs font-bold text-rose-500">{error}</p> : null}
       </form>
 
-      <div className={CLASSES.card}>
-        <h2 className={CLASSES.title}>{canManage ? t('allRequests') : t('myRequests')}</h2>
+      <div className={`${CLASSES.card} ${pendingOnly ? 'order-first' : ''}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={CLASSES.title}>{canManage ? t(pendingOnly ? 'status_pending' : 'allRequests') : t('myRequests')} {pendingOnly && !loading && `· ${pending.length}`}</h2>
+          {canManage && <button type="button" aria-pressed={pendingOnly} onClick={() => onPendingChange(!pendingOnly)}
+            className="rounded-full border border-border px-4 py-2 text-sm font-medium aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-ring">
+            {pendingOnly ? t('allRequests') : t('status_pending')} {!pendingOnly && !loading && `· ${pending.length}`}
+          </button>}
+        </div>
         <div className="mt-4 space-y-2">
           {loading ? (
             <div className="space-y-2" aria-busy="true">
               {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 rounded-lg" />)}
             </div>
-          ) : !requests.length ? (
+          ) : !visible.length ? (
             <p className="py-8 text-center text-xs font-bold text-slate-500">{t('noRequests')}</p>
           ) : (
-            requests.map((req) => (
+            visible.map((req) => (
               <article
                 key={req.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 p-4"
@@ -192,7 +208,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                     <span className="ml-2 text-xs font-medium text-slate-500">{t(`leave_${req.leave_type}`)}</span>
                   </p>
                   <p className="mt-1 text-[11px] font-bold tabular-nums text-slate-500">
-                    {req.from_date} → {req.to_date}
+                    {displayDate(req.from_date)}{req.from_date !== req.to_date && ' – ' + displayDate(req.to_date)}
                     {req.reason ? ` · ${req.reason}` : ''}
                   </p>
                 </div>
@@ -208,7 +224,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                     <button
                       type="button"
                       onClick={() => setConfirm({
-                        title: t('withdrawConfirm', { date: req.from_date }),
+                        title: t('withdrawConfirm', { date: displayDate(req.from_date) }),
                         inputType: 'none',
                         confirmText: t('withdraw'),
                         tone: 'rose',
@@ -224,7 +240,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                       <button
                         type="button"
                         onClick={() => decide(req.id, 'approved')}
-                        className="rounded-lg bg-muted p-2 text-emerald-600 transition hover:bg-border"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted p-2 text-emerald-600 transition hover:bg-border"
                         aria-label={`Approve leave for ${req.user_name}`}
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -232,7 +248,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                       <button
                         type="button"
                         onClick={() => decide(req.id, 'rejected')}
-                        className="rounded-lg bg-muted p-2 text-rose-600 transition hover:bg-border"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted p-2 text-rose-600 transition hover:bg-border"
                         aria-label={`Reject leave for ${req.user_name}`}
                       >
                         <X className="h-3.5 w-3.5" />

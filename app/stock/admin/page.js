@@ -1,16 +1,18 @@
 'use client';
 
 import { toast } from '@/app/stock/components/stock-toast';
+import { ApprovalDetails, ApprovalQueue } from './approval-queue';
+import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from '../components/tab-track';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
-import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS } from '@/app/stock/lib/stock-utils';
+import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS, FORM_LABEL_CLASS } from '@/app/stock/lib/stock-utils';
 import { PageHeader } from '@/app/stock/components/page-header';
 import { ErrorBox } from '@/app/stock/components/error-box';
 import EntryPreviewSheet, { PreviewKeyValueGrid } from '@/components/ui/entry-preview-sheet';
@@ -20,7 +22,7 @@ import { usePageSize } from '@/hooks/usePageSize';
 import { validateStockPassword } from '@/lib/password-policy';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { Badge } from '@/components/ui/badge';
-import { PageSkeleton } from '@/components/ui/skeleton';
+import { ListSkeleton, PageSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -45,18 +47,17 @@ import {
 import { AnalyticsCard } from '@/app/stock/components/dashboard-ui';
 import { DuplicateItemsWidget, FreightTripsWidget } from '@/app/stock/analytics/components/review-widgets';
 import { MergeSide, ProductMergeDialog } from '@/app/stock/components/product-merge-dialog';
+import { formatDayTime } from '@/lib/dates.mjs';
+import { tr } from '@/lib/translations';
 
 // How far back the review tab looks. Freight is per truck-day and six months is
 // the same window the analytics page defaulted to; duplicate products are not
 // date-ranged at all, so this does not narrow them.
 const REVIEW_MONTHS = 6;
 
-const formatDateTime = (value) => (value
-  ? `${formatDate(value)}, ${new Date(value).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
-  : '—');
+const formatDateTime = (value) => formatDayTime(value) || '—';
 
 
-const FORM_LABEL_CLASS = 'block text-xs font-medium tracking-[0.08em] text-foreground/75';
 const FORM_INPUT_CLASS = 'mt-1';
 const FORM_SELECT_CLASS = 'mt-1';
 const FORM_PANEL_CLASS = 'rounded-lg border border-border/80 bg-background/80 p-4';
@@ -118,12 +119,12 @@ const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
 
 const requestSource = (row) => {
   const changes = row?.requested_changes || {};
-  const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
-  if (changes.merges) return `Product merge · ${changes.merges.length} twin${changes.merges.length === 1 ? '' : 's'}`;
-  if (changes.merge) return `Product merge · ${changes.dropName} → ${changes.keepName}`;
-  if (row?.request_type === 'transfer') return `Stock move · ${changes.fromName} → ${changes.toName} · ${items(changes.lines?.length || 0)}`;
-  if (changes.lines) return `${changes.sheetNumber ? `Count sheet ${changes.sheetNumber}` : 'Stock count'} · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
-  return `${SOURCE_NAMES[row?.source_entity_type] || String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
+  const items = (n) => tr`${n} item${n === 1 ? '' : 's'}`;
+  if (changes.merges) return tr`Product merge · ${changes.merges.length} twin${changes.merges.length === 1 ? '' : 's'}`;
+  if (changes.merge) return tr`Product merge · ${changes.dropName} → ${changes.keepName}`;
+  if (row?.request_type === 'transfer') return tr`Stock move · ${changes.fromName} → ${changes.toName} · ${items(changes.lines?.length || 0)}`;
+  if (changes.lines) return `${changes.sheetNumber ? tr`Count sheet ${changes.sheetNumber}` : tr('Stock count')} · ${changes.locationName ? `${changes.locationName} · ` : ''}${items(changes.lines.length)}`;
+  return `${tr(SOURCE_NAMES[row?.source_entity_type]) || String(row?.source_entity_type || '').replace(/_/g, ' ')} #${row?.source_entity_id}`;
 };
 
 export default function AdminDashboard() {
@@ -156,10 +157,13 @@ export default function AdminDashboard() {
   const [actionLoading, setActionLoading] = useState(null);
   const [showUserForm, setShowUserForm] = useState(false);
   // ?focus=users|freight|duplicates|change-requests opens that section (links from Settings and notifications).
-  const [mobileSection, setMobileSection] = useState(() => {
-    const focus = searchParams.get('focus');
-    return focus === 'change-requests' ? 'changes' : ['users', 'freight', 'duplicates'].includes(focus) ? focus : 'approvals';
-  });
+  const focus = searchParams.get('focus');
+  const mobileSection = focus === 'change-requests' ? 'changes'
+    : (focus === 'users' && canManageUsers) || (canViewAnalytics && ['freight', 'duplicates'].includes(focus)) ? focus : 'approvals';
+  function setMobileSection(section) {
+    const next = section === 'changes' ? 'change-requests' : section;
+    window.history.replaceState(null, '', `${window.location.pathname}?focus=${next}`);
+  }
   const [showPrimaryPassword, setShowPrimaryPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -174,8 +178,6 @@ export default function AdminDashboard() {
       .catch(() => setBranchOptions([]));
   }, []);
   useEffect(loadBranches, [loadBranches]);
-  const [arrivalPage, setArrivalPage] = useState(1);
-  const [dispatchPage, setDispatchPage] = useState(1);
   const [cancelledArrivalPage, setCancelledArrivalPage] = useState(1);
   const [changeRequestPage, setChangeRequestPage] = useState(1);
   const [userPage, setUserPage] = useState(1);
@@ -222,7 +224,7 @@ export default function AdminDashboard() {
 
   const [resetPasswordModal, setResetPasswordModal] = useState({ open: false, email: '', newPassword: '', confirm: '', loading: false, error: null, success: false });
   const [suggestions, setSuggestions] = useState({});
-  const [confirmModal, setConfirmModal] = useState({ open: false, title: '', message: '', confirmText: 'Confirm', confirmVariant: 'emerald', onConfirm: () => {} });
+  const [confirmModal, setConfirmModal] = useState({ open: false, title: '', message: '', confirmText: tr('Confirm'), confirmVariant: 'emerald', onConfirm: () => {} });
 
   async function handleResetPassword() {
     const { email, newPassword, confirm } = resetPasswordModal;
@@ -232,7 +234,7 @@ export default function AdminDashboard() {
       return;
     }
     if (newPassword !== confirm) {
-      setResetPasswordModal((s) => ({ ...s, error: 'Passwords do not match.' }));
+      setResetPasswordModal((s) => ({ ...s, error: tr('Passwords do not match.') }));
       return;
     }
     setResetPasswordModal((s) => ({ ...s, loading: true, error: null }));
@@ -243,12 +245,31 @@ export default function AdminDashboard() {
         body: JSON.stringify({ email, newPassword }),
       });
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to reset password');
+      if (!response.ok) throw new Error(json.error || tr('Failed to reset password'));
       setResetPasswordModal((s) => ({ ...s, loading: false, success: true }));
     } catch (err) {
       setResetPasswordModal((s) => ({ ...s, loading: false, error: err.message }));
     }
   }
+
+  // Freight and duplicates: a slow side errand. An approver must not wait for it,
+  // or be shown an error page because of it, so it loads on its own and a
+  // failure stays inside those two tabs. Not gated on canViewAnalytics: until
+  // `data` is here the role falls back to the session's, which is null for
+  // accounts whose stock role lives only in stock_app_users. The endpoint does
+  // its own role check.
+  const [reviewFailed, setReviewFailed] = useState(false);
+  const loadReview = useCallback(async (fresh = false) => {
+    setReviewFailed(false);
+    try {
+      // fresh=1: an approval just changed the books, so the cached copy is stale.
+      const response = await fetch(`/api/stock/admin/analytics?section=review&months=${REVIEW_MONTHS}${fresh ? '&fresh=1' : ''}`);
+      if (!response.ok) throw new Error();
+      setReviewData(await response.json());
+    } catch {
+      setReviewFailed(true);
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -257,34 +278,23 @@ export default function AdminDashboard() {
         const fetchPromises = [
           fetch('/api/stock/admin/dashboard'),
           fetch('/api/stock/change-requests', { cache: 'no-store' }),
-          // Not gated on canViewAnalytics: at this point `data` is null, so the
-          // role falls back to the session's, which is null for accounts whose
-          // stock role lives only in stock_app_users - and the fetch would be
-          // skipped for exactly the managers it is meant for. The endpoint does
-          // its own role check; a 401 here just leaves the tabs empty.
-          fetch(`/api/stock/admin/analytics?section=review&months=${REVIEW_MONTHS}`),
         ];
-        const [dashboardResponse, changeRequestResponse, reviewResponse] = await Promise.all(fetchPromises);
+        const [dashboardResponse, changeRequestResponse] = await Promise.all(fetchPromises);
 
         const dashboardJson = await dashboardResponse.json();
         const changeRequestJson = await changeRequestResponse.json();
-        // The review tab is a side errand. An approver waiting on the queue must
-        // not be shown an error page because the freight query had a bad day, so
-        // this one failing leaves the tab empty and nothing else.
-        const reviewJson = reviewResponse?.ok ? await reviewResponse.json() : null;
 
         if (!dashboardResponse.ok) {
           throw new Error(dashboardJson.error || 'Fetch failed');
         }
 
         if (!changeRequestResponse.ok) {
-          throw new Error(changeRequestJson.error || 'Failed to load change requests');
+          throw new Error(changeRequestJson.error || tr('Failed to load change requests'));
         }
 
         if (mounted) {
           setData(dashboardJson);
           setChangeRequests(changeRequestJson.requests || []);
-          if (reviewJson) setReviewData(reviewJson);
         }
       } catch (err) {
         if (mounted) setError(err.message);
@@ -292,9 +302,9 @@ export default function AdminDashboard() {
         if (mounted) setLoading(false);
       }
     }
-    if (user) loadData();
+    if (user) { loadData(); loadReview(); }
     return () => { mounted = false; };
-  }, [user]);
+  }, [user, loadReview]);
 
   useEffect(() => {
     async function loadSuggestions() {
@@ -309,23 +319,37 @@ export default function AdminDashboard() {
   }, [user]);
 
   function promptApproveShipment(type, item) {
-    setConfirmModal({ open: true, title: t('approveShipment') || 'Approve Shipment', message: `Are you sure you want to approve ${item.shipment_number}? This will permanently adjust inventory levels.`, confirmText: 'Approve', confirmVariant: 'emerald', onConfirm: () => handleShipmentAction(type, item.id, 'approve') });
+    const hi = language === 'hi';
+    setConfirmModal({ open: true, title: t('approveShipment') || tr('Approve shipment'),
+      message: hi ? `${item.shipment_number} को मंज़ूर करने से स्टॉक बदल जाएगा।` : tr`Approving ${item.shipment_number} changes stock straight away.`,
+      details: <ApprovalDetails item={item} hi={hi} />,
+      confirmText: t('approve'), confirmVariant: 'emerald', onConfirm: () => handleShipmentAction(type, item.id, 'approve') });
   }
 
   function promptRejectShipment(type, item) {
-    setConfirmModal({ open: true, title: 'Reject Shipment', message: `Are you sure you want to reject ${item.shipment_number}? It will be marked as rejected and no stock changes will apply.`, confirmText: 'Reject', confirmVariant: 'rose', onConfirm: () => handleShipmentAction(type, item.id, 'reject', 'Rejected from hub') });
+    const hi = language === 'hi';
+    setConfirmModal({
+      open: true, title: hi ? 'शिपमेंट अस्वीकार करें' : tr('Reject shipment'),
+      message: hi ? `${item.shipment_number} अस्वीकार करने से स्टॉक नहीं बदलेगा।` : tr`Reject ${item.shipment_number}? Stock levels will stay the same.`,
+      details: <ApprovalDetails item={item} hi={hi} />,
+      confirmText: t('reject'), confirmVariant: 'rose', reason: true,
+      onConfirm: (reason) => handleShipmentAction(type, item.id, 'reject', reason),
+    });
   }
 
   function promptDeleteShipment(type, item) {
-    setConfirmModal({ open: true, title: 'Delete Cancelled Shipment', message: `Permanently delete ${item.shipment_number}? This action cannot be undone.`, confirmText: 'Delete', confirmVariant: 'rose', onConfirm: () => handleShipmentAction(type, item.id, 'delete', null, { status: 'cancelled' }) });
+    setConfirmModal({ open: true, title: tr('Delete Cancelled Shipment'), message: tr`Permanently delete ${item.shipment_number}? This action cannot be undone.`, confirmText: tr('Delete'), confirmVariant: 'rose', onConfirm: () => handleShipmentAction(type, item.id, 'delete', null, { status: 'cancelled' }) });
   }
 
   function promptToggleUser(user) {
     const isSuspending = user.is_active;
-    setConfirmModal({ open: true, title: isSuspending ? 'Suspend Access' : 'Restore Access', message: isSuspending ? `Revoke system access for ${user.full_name || user.email}?` : `Grant system access to ${user.full_name || user.email}?`, confirmText: isSuspending ? 'Suspend' : 'Restore', confirmVariant: isSuspending ? 'amber' : 'emerald', onConfirm: () => isSuspending ? handleRejectUser(user) : handleApproveUser(user) });
+    setConfirmModal({ open: true, title: isSuspending ? tr('Suspend Access') : tr('Restore Access'), message: isSuspending ? tr`Revoke system access for ${user.full_name || user.email}?` : tr`Grant system access to ${user.full_name || user.email}?`, confirmText: isSuspending ? tr('Suspend') : tr('Restore'), confirmVariant: isSuspending ? 'amber' : 'emerald', onConfirm: () => isSuspending ? handleRejectUser(user) : handleApproveUser(user) });
   }
 
+  const deciding = useRef(false);
   async function handleShipmentAction(type, id, action, notes = null, additionalData = {}) {
+    if (deciding.current) return;
+    deciding.current = true;
     setActionLoading(`${type}-${id}-${action}`);
     try {
       const response = await fetch(`/api/stock/${type}/${id}`, {
@@ -341,31 +365,33 @@ export default function AdminDashboard() {
 
       const json = await response.json();
       if (!response.ok) {
-        throw new Error(json.error || 'Failed to update shipment');
+        throw new Error(json.error || tr('Failed to update shipment'));
       }
 
       if (action === 'approve') {
         if (json?.idempotent) {
-          toast({ type: 'success', message: 'Already approved; no duplicate stock movement applied' });
+          toast({ type: 'success', message: tr('Already approved; no duplicate stock movement applied') });
         } else {
           const merges = json?.request?.requested_changes?.merges;
           const skipped = (merges || []).filter((m) => !m.merged);
           toast({
             type: skipped.length ? 'warning' : 'success',
             message: merges
-              ? `${merges.length - skipped.length} of ${merges.length} merged.${skipped.length ? ` Skipped: ${skipped.map((m) => `${m.dropName} (${m.skipped})`).join('; ')}` : ''}`
-              : type === 'change-requests' ? 'Request closed.' : 'Approved. Stock is updated.',
+              ? tr`${merges.length - skipped.length} of ${merges.length} merged.${skipped.length ? tr` Skipped: ${skipped.map((m) => `${m.dropName} (${m.skipped})`).join('; ')}` : ''}`
+              : type === 'change-requests' ? tr('Request closed.') : tr('Approved. Stock is updated.'),
           });
         }
       } else if (action === 'delete') {
-        toast({ type: 'success', message: 'Cancelled shipment deleted successfully.' });
+        toast({ type: 'success', message: tr('Cancelled shipment deleted successfully.') });
       }
 
+      closePreview();
       refreshWaiting?.();
       await refreshDashboard();
     } catch (err) {
       toast.error(err.message);
     } finally {
+      deciding.current = false;
       setActionLoading(null);
     }
   }
@@ -375,9 +401,9 @@ export default function AdminDashboard() {
   function promptApproveMerges() {
     const twins = waitingMerges.reduce((n, r) => n + (r.requested_changes.merges?.length || 1), 0);
     setConfirmModal({
-      open: true, title: 'Approve all product merges',
-      message: `Approve ${waitingMerges.length} merge request${waitingMerges.length === 1 ? '' : 's'} (${twins} twins)? Each product made from Tally gives its stock, Tally link and To load items to the one kept, and becomes inactive. Requests you sent yourself are left for someone else.`,
-      confirmText: 'Approve all', confirmVariant: 'emerald', onConfirm: approveMerges,
+      open: true, title: tr('Approve all product merges'),
+      message: tr`Approve ${waitingMerges.length} merge request${waitingMerges.length === 1 ? '' : 's'} (${twins} twins)? Each product made from Tally gives its stock, Tally link and To load items to the one kept, and becomes inactive. Requests you sent yourself are left for someone else.`,
+      confirmText: tr('Approve all'), confirmVariant: 'emerald', onConfirm: approveMerges,
     });
   }
   async function approveMerges() {
@@ -397,8 +423,8 @@ export default function AdminDashboard() {
     }
     toast({
       type: failed.length || skipped.length ? 'warning' : 'success',
-      message: [`${merged} twin${merged === 1 ? '' : 's'} merged.`, mine ? `${mine} request${mine === 1 ? '' : 's'} you sent are left for someone else.` : '',
-        skipped.length ? `Skipped: ${skipped.join('; ')}.` : '', failed.length ? `Not approved: ${failed.join('; ')}.` : ''].filter(Boolean).join(' '),
+      message: [tr`${merged} twin${merged === 1 ? '' : 's'} merged.`, mine ? tr`${mine} request${mine === 1 ? '' : 's'} you sent are left for someone else.` : '',
+        skipped.length ? tr`Skipped: ${skipped.join('; ')}.` : '', failed.length ? tr`Not approved: ${failed.join('; ')}.` : ''].filter(Boolean).join(' '),
     });
     setActionLoading(null);
     refreshWaiting?.();
@@ -406,35 +432,35 @@ export default function AdminDashboard() {
   }
 
   async function refreshDashboard() {
-    const [refreshResponse, changeRequestResponse, reviewResponse] = await Promise.all([
+    loadReview(true);
+    const [refreshResponse, changeRequestResponse] = await Promise.all([
       fetch('/api/stock/admin/dashboard'),
       fetch('/api/stock/change-requests', { cache: 'no-store' }),
-      // fresh=1: an approval just changed the books, so the cached copy is stale.
-      fetch(`/api/stock/admin/analytics?section=review&months=${REVIEW_MONTHS}&fresh=1`),
     ]);
 
     const refreshJson = await refreshResponse.json();
     const changeRequestJson = await changeRequestResponse.json();
-    const reviewJson = reviewResponse?.ok ? await reviewResponse.json() : null;
 
     if (!refreshResponse.ok) {
-      throw new Error(refreshJson.error || 'Failed to refresh dashboard');
+      throw new Error(refreshJson.error || tr('Failed to refresh dashboard'));
     }
 
     if (!changeRequestResponse.ok) {
-      throw new Error(changeRequestJson.error || 'Failed to refresh change requests');
+      throw new Error(changeRequestJson.error || tr('Failed to refresh change requests'));
     }
 
     setData(refreshJson);
     setChangeRequests(changeRequestJson.requests || []);
-    if (reviewJson) setReviewData(reviewJson);
   }
 
+  const previewRequest = useRef(0);
   function closePreview() {
+    previewRequest.current++;
     setPreviewState((current) => ({ ...current, open: false }));
   }
 
   async function openShipmentPreview(kind, row) {
+    const requestId = ++previewRequest.current;
     const shipmentType = kind === 'arrival' ? 'inbound_shipment' : 'outbound_shipment';
     const endpoint = kind === 'arrival'
       ? `/api/stock/inbound-shipments/${row.id}`
@@ -444,8 +470,8 @@ export default function AdminDashboard() {
       open: true,
       loading: true,
       kind,
-      title: `${kind === 'arrival' ? 'Arrival' : 'Dispatch'} ${row.shipment_number}`,
-      description: 'Loading approval detail…',
+      title: `${kind === 'arrival' ? tr('Arrival') : tr('Dispatch')} ${row.shipment_number}`,
+      description: tr('Loading approval detail…'),
       record: row,
       items: [],
       documents: [],
@@ -461,27 +487,29 @@ export default function AdminDashboard() {
       const shipmentJson = await shipmentResponse.json();
       const documentsJson = await documentsResponse.json();
 
-      if (!shipmentResponse.ok) throw new Error(shipmentJson.error || shipmentJson.detail || 'Failed to load shipment details');
-      if (!documentsResponse.ok) throw new Error(documentsJson.error || documentsJson.detail || 'Failed to load shipment documents');
+      if (requestId !== previewRequest.current) return;
+      if (!shipmentResponse.ok) throw new Error(shipmentJson.error || shipmentJson.detail || tr('Failed to load shipment details'));
+      if (!documentsResponse.ok) throw new Error(documentsJson.error || documentsJson.detail || tr('Failed to load shipment documents'));
 
       setPreviewState({
         open: true,
         loading: false,
         kind,
-        title: `${kind === 'arrival' ? 'Arrival' : 'Dispatch'} ${shipmentJson.shipment?.shipment_number || row.shipment_number}`,
-        description: kind === 'arrival' ? 'Inbound shipment detail preview' : 'Outbound shipment detail preview',
+        title: `${kind === 'arrival' ? tr('Arrival') : tr('Dispatch')} ${shipmentJson.shipment?.shipment_number || row.shipment_number}`,
+        description: kind === 'arrival' ? tr('Inbound shipment detail preview') : tr('Outbound shipment detail preview'),
         record: shipmentJson.shipment || row,
         items: shipmentJson.items || [],
         documents: documentsJson.documents || [],
         error: null,
       });
     } catch (error) {
+      if (requestId !== previewRequest.current) return;
       setPreviewState({
         open: true,
         loading: false,
         kind,
-        title: `${kind === 'arrival' ? 'Arrival' : 'Dispatch'} ${row.shipment_number}`,
-        description: 'Unable to load full shipment details',
+        title: `${kind === 'arrival' ? tr('Arrival') : tr('Dispatch')} ${row.shipment_number}`,
+        description: tr('Unable to load full shipment details'),
         record: row,
         items: [],
         documents: [],
@@ -495,8 +523,8 @@ export default function AdminDashboard() {
       open: true,
       loading: false,
       kind: 'user',
-      title: row.full_name || row.email || 'User',
-      description: 'User contact and access details',
+      title: row.full_name || row.email || tr('User'),
+      description: tr('User contact and access details'),
       record: row,
       items: [],
       documents: [],
@@ -535,7 +563,7 @@ export default function AdminDashboard() {
       });
       const json = await response.json();
       if (!response.ok) {
-        throw new Error(json.error || 'Failed to update user');
+        throw new Error(json.error || tr('Failed to update user'));
       }
 
       const updatedUser = {
@@ -575,7 +603,7 @@ export default function AdminDashboard() {
         status: 'active',
         canViewDashboard: true,
       },
-      `${user.full_name || user.email} is now approved and can sign in.`
+      tr`${user.full_name || user.email} is now approved and can sign in.`
     );
   }
 
@@ -586,7 +614,7 @@ export default function AdminDashboard() {
         status: 'inactive',
         canViewDashboard: false,
       },
-      `${user.full_name || user.email} access was set to inactive.`
+      tr`${user.full_name || user.email} access was set to inactive.`
     );
   }
 
@@ -613,8 +641,8 @@ export default function AdminDashboard() {
       open: true,
       loading: false,
       kind: 'change-request',
-      title: row.request_number || `Change Request #${row.id}`,
-      description: row.requested_changes?.merges ? 'Twin products to merge' : row.requested_changes?.merge ? 'Two products to merge into one' : row.request_type === 'transfer' ? 'Stock to move between godowns' : row.requested_changes?.lines ? 'A stock count to check' : 'Something to correct',
+      title: row.request_number || tr`Change Request #${row.id}`,
+      description: row.requested_changes?.merges ? tr('Twin products to merge') : row.requested_changes?.merge ? tr('Two products to merge into one') : row.request_type === 'transfer' ? tr('Stock to move between godowns') : row.requested_changes?.lines ? tr('A stock count to check') : tr('Something to correct'),
       record: row,
       items: [],
       documents: [],
@@ -626,12 +654,12 @@ export default function AdminDashboard() {
     setError(null);
 
     if (!values.name.trim() || !values.phone.trim()) {
-      toast({ type: 'error', message: 'Name and phone are required.' });
+      toast({ type: 'error', message: tr('Name and phone are required.') });
       return;
     }
 
     if (!values.email.trim()) {
-      toast({ type: 'error', message: 'Email is required.' });
+      toast({ type: 'error', message: tr('Email is required.') });
       return;
     }
 
@@ -642,7 +670,7 @@ export default function AdminDashboard() {
     }
 
     if (values.password !== confirmPassword) {
-      toast({ type: 'error', message: 'Password and confirm password do not match.' });
+      toast({ type: 'error', message: tr('Password and confirm password do not match.') });
       return;
     }
 
@@ -657,7 +685,7 @@ export default function AdminDashboard() {
       });
       const json = await response.json();
       if (!response.ok) {
-        throw new Error(json.error || 'Failed to save user');
+        throw new Error(json.error || tr('Failed to save user'));
       }
 
       createUserForm.reset({ name: '', phone: '', email: '', password: '', role: 'stock_maintainer', divisions: ['Adhesive'], department: '', status: 'active', defaultLocationId: '' });
@@ -673,8 +701,6 @@ export default function AdminDashboard() {
     }
   });
 
-  const arrivalPagination = paginateRows(data?.pendingArrivals || [], arrivalPage, pageSize);
-  const dispatchPagination = paginateRows(data?.pendingDispatches || [], dispatchPage, pageSize);
   const cancelledArrivalPagination = paginateRows(data?.cancelledArrivals || [], cancelledArrivalPage, pageSize);
   const changeRequestPagination = paginateRows(changeRequests || [], changeRequestPage, pageSize);
   const userPagination = paginateRows(data?.users || [], userPage, pageSize);
@@ -699,16 +725,8 @@ export default function AdminDashboard() {
   }, [previewState.kind, previewState.record, previewState.open, previewUserForm]);
 
   useEffect(() => {
-    setArrivalPage((current) => Math.min(current, arrivalPagination.pageCount));
-  }, [arrivalPagination.pageCount]);
-
-  useEffect(() => {
     setCancelledArrivalPage((current) => Math.min(current, cancelledArrivalPagination.pageCount));
   }, [cancelledArrivalPagination.pageCount]);
-
-  useEffect(() => {
-    setDispatchPage((current) => Math.min(current, dispatchPagination.pageCount));
-  }, [dispatchPagination.pageCount]);
 
   useEffect(() => {
     setChangeRequestPage((current) => Math.min(current, changeRequestPagination.pageCount));
@@ -742,7 +760,6 @@ export default function AdminDashboard() {
     }
 
     setHighlightedChangeRequestId(requestId);
-    setMobileSection('changes');
     openChangeRequestPreview(target);
     setProcessedDeepLink(deepLinkKey);
 
@@ -787,6 +804,13 @@ export default function AdminDashboard() {
   if (!data && error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
   if (!data) return <PageSkeleton />;
 
+  // Said, not left looking like "none found".
+  const reviewWait = reviewData ? null : reviewFailed ? <ErrorBox error="fetch failed" onRetry={() => loadReview()} /> : <ListSkeleton rows={5} />;
+  const inbound = previewState.kind === 'arrival';
+  const previewType = inbound ? 'inbound-shipments' : 'outbound-shipments';
+  const pendingPreview = !previewState.loading && !previewState.error && (inbound || previewState.kind === 'dispatch')
+    ? (inbound ? data.pendingArrivals : data.pendingDispatches)?.find((row) => Number(row.id) === Number(previewState.record?.id))
+    : null;
   const adminTabs = [
     { id: 'approvals', label: t('approvals'), icon: ShieldCheck, badge: pendingApprovals },
     { id: 'changes', label: t('changes'), icon: Clock, badge: pendingChangeRequests },
@@ -805,7 +829,6 @@ export default function AdminDashboard() {
     <div className={`${CLASSES.contentWrap} overflow-x-hidden`}>
       <PageHeader
         icon={UsersRound}
-        crumbs={[{ label: language === 'hi' ? 'स्टॉक' : 'Stock', href: '/stock' }, { label: t('adminTitle') }]}
         title={t('adminTitle')}
       />
 
@@ -841,195 +864,25 @@ export default function AdminDashboard() {
       <div className="grid grid-cols-1 gap-4">
         <section id="approval-queue" className={`space-y-6 ${mobileSection === 'approvals' ? '' : 'hidden'}`}>
           <div className="grid grid-cols-1 gap-6">
-            <AnalyticsCard
-              title={t('pendingArrivals')}
-              subtitle={t('inboundQueueSubtitle')}
-              insight={t('inboundQueueInsight')}
-            >
-              <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="sticky top-0 z-20 bg-muted">
-                    <tr className="border-b border-border">
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('date')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('purchases')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('supplier')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('quantities')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {arrivalPagination.rows.map((item) => (
-                      <tr
-                        key={item.id}
-                        className="group cursor-pointer transition-colors duration-100 hover:bg-muted/60"
-                        onClick={() => openShipmentPreview('arrival', item)}
-                      >
-                        <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDateTime(item.arrival_date || item.created_at).split(',')[0]}</td>
-                        <td className="px-4 py-2">
-                          <div className="flex flex-col gap-1">
-                            <span className="w-fit bg-muted px-2 py-1 rounded-lg border border-border font-semibold text-foreground text-[11px]">{item.shipment_number}</span>
-                            <span className="text-slate-500 dark:text-slate-400 text-xs font-medium">{item.maintainer_name || '-'}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-2">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs truncate max-w-[150px]">{item.supplier_name || '—'}</span>
-                            <span className="text-slate-500 dark:text-slate-400 text-xs font-medium">{item.truck_license_plate || '—'}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-2">
-                          <div className="flex flex-col gap-1">
-                            {Number(item.total_bag_qty) > 0 && <span className="text-violet-600 dark:text-violet-400 font-semibold text-xs font-sans">{item.total_bag_qty} <span className="text-xs">Bags</span></span>}
-                            {Number(item.total_sqft_qty) > 0 && <span className="text-sky-600 dark:text-sky-400 font-semibold text-xs font-sans">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs">Sqft</span></span>}
-                            {Number(item.total_whole_qty) > 0 && <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs font-sans">{item.total_whole_qty} <span className="text-xs text-slate-400">Whole</span></span>}
-                            {Number(item.total_broken_qty) > 0 && <span className="text-rose-700 dark:text-rose-400 font-semibold text-xs font-sans">{item.total_broken_qty} <span className="font-normal">Broken</span></span>}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                editEntry('purchases', item);
-                              }}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
-                            >
-                              {td('edit')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                promptApproveShipment('inbound-shipments', item);
-                              }}
-                              disabled={actionLoading === `inbound-shipments-${item.id}-approve`}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white transition disabled:opacity-50"
-                            >
-                              {t('approve')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                promptRejectShipment('inbound-shipments', item);
-                              }}
-                              disabled={actionLoading === `inbound-shipments-${item.id}-reject`}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
-                            >
-                              {t('reject')}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {arrivalPagination.total === 0 && (
-                      <tr><td colSpan="5" className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('noPending')}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Cards for Arrivals */}
-              <div className="md:hidden space-y-4">
-                {arrivalPagination.rows.map((item) => (
-                  <div
-                    key={`arrival-mob-${item.id}`}
-                    onClick={() => openShipmentPreview('arrival', item)}
-                    className="p-6 rounded-lg border border-slate-100 dark:border-white/5 bg-slate-50/30 dark:bg-slate-900/10 space-y-4 active:scale-[0.98] transition-transform"
-                  >
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <p className="text-xs font-medium text-slate-400 mb-1">{t('date')}</p>
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDateTime(item.arrival_date || item.created_at).split(',')[0]}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs font-medium text-slate-400 mb-1">Source</p>
-                        <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 max-w-[120px] truncate">{item.supplier_name || '—'}</p>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <p className="text-xs font-medium text-slate-400 mb-1">{t('shipmentNo')} & Maintainer</p>
-                        <p className="text-sm font-semibold text-foreground mb-1">{item.shipment_number}</p>
-                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.maintainer_name || '-'}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs font-medium text-slate-400 mb-1">{td('quantities')}</p>
-                        {Number(item.total_bag_qty) > 0 && <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">{item.total_bag_qty} Bags</p>}
-                        {Number(item.total_sqft_qty) > 0 && <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft</p>}
-                        {Number(item.total_whole_qty) > 0 && <p className="text-xs font-semibold text-slate-900 dark:text-white">{item.total_whole_qty} Whole</p>}
-                        {Number(item.total_broken_qty) > 0 && <p className="text-xs font-semibold text-rose-500">{item.total_broken_qty} Broken</p>}
-                      </div>
-                    </div>
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          editEntry('purchases', item);
-                        }}
-                        className="h-10 px-4 rounded-lg bg-muted text-blue-600"
-                        title="Edit"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          promptApproveShipment('inbound-shipments', item);
-                        }}
-                        disabled={actionLoading === `inbound-shipments-${item.id}-approve`}
-                        className="flex-1 h-10 flex items-center justify-center gap-2 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold"
-                      >
-                        <ShieldCheck className="h-4 w-4" /> Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          promptRejectShipment('inbound-shipments', item);
-                        }}
-                        disabled={actionLoading === `inbound-shipments-${item.id}-reject`}
-                        className="h-10 px-4 flex items-center gap-2 rounded-lg bg-muted text-rose-600 text-[13px] font-semibold"
-                      >
-                        <X className="h-4 w-4" /> Reject
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {arrivalPagination.total === 0 && (
-                  <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400 rounded-lg border border-dashed border-border">{t('noPending')}</div>
-                )}
-              </div>
-              <PaginationControls
-                page={arrivalPagination.page}
-                pageCount={arrivalPagination.pageCount}
-                total={arrivalPagination.total}
-                pageSize={pageSize}
-                onPageChange={setArrivalPage}
-                onPageSizeChange={setPageSize}
-                labels={{ showing: t('paginationShowing'), of: t('paginationOf'), previous: t('paginationPrevious'), next: t('paginationNext'), page: t('paginationPage') }}
-                className="mt-6 border-t pt-4 border-slate-100 dark:border-slate-800"
-              />
-            </AnalyticsCard>
+            <ApprovalQueue arrivals={data.pendingArrivals} dispatches={data.pendingDispatches} busy={actionLoading}
+              t={t} td={td} hi={language === 'hi'} pageSize={pageSize} setPageSize={setPageSize}
+              preview={openShipmentPreview} edit={editEntry} approve={promptApproveShipment} reject={promptRejectShipment} />
 
             {/* Cancelled Arrivals Section */}
             {cancelledArrivalPagination.total > 0 && (
               <AnalyticsCard
-                title="Cancelled Inbound Entries"
-                subtitle="Manage and delete cancelled inbound shipments"
+                title={tr('Cancelled Inbound Entries')}
+                subtitle={tr('Manage and delete cancelled inbound shipments')}
               >
                 <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
                   <table className="w-full text-left text-sm whitespace-nowrap">
                     <thead className="sticky top-0 z-20 bg-muted">
                       <tr className="border-b border-border">
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('date')}</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('purchases')}</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('supplier')}</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('quantities')}</th>
-                        <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
+                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('date')}</th>
+                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{td('purchases')}</th>
+                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{td('supplier')}</th>
+                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{td('quantities')}</th>
+                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -1039,7 +892,7 @@ export default function AdminDashboard() {
                           className="group cursor-pointer transition-colors duration-100 hover:bg-muted/60"
                           onClick={() => openShipmentPreview('arrival', item)}
                         >
-                          <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDateTime(item.arrival_date || item.created_at).split(',')[0]}</td>
+                          <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDate(item.arrival_date || item.created_at)}</td>
                           <td className="px-4 py-2">
                             <div className="flex flex-col gap-1">
                               <span className="w-fit bg-muted px-2 py-1 rounded-lg border border-border font-semibold text-amber-600 dark:text-amber-400 text-[11px]">{item.shipment_number}</span>
@@ -1055,9 +908,9 @@ export default function AdminDashboard() {
                           <td className="px-4 py-2">
                             <div className="flex flex-col gap-1">
                               {Number(item.total_sqft_qty || 0) > 0
-                                ? <span className="text-sky-600 dark:text-sky-400 font-semibold text-xs font-sans">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs">Sqft</span></span>
-                                : <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs font-sans">{item.total_whole_qty} <span className="text-xs text-slate-400">Whole</span></span>}
-                              {Number(item.total_broken_qty) > 0 && <span className="text-rose-700 dark:text-rose-400 font-semibold text-xs font-sans">{item.total_broken_qty} <span className="font-normal">Broken</span></span>}
+                                ? <span className="text-sky-600 dark:text-sky-400 font-semibold text-xs font-sans">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs">{tr('Sqft')}</span></span>
+                                : <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs font-sans">{item.total_whole_qty} <span className="text-xs text-slate-400">{tr('Whole')}</span></span>}
+                              {Number(item.total_broken_qty) > 0 && <span className="text-rose-700 dark:text-rose-400 font-semibold text-xs font-sans">{item.total_broken_qty} <span className="font-normal">{tr('Broken')}</span></span>}
                             </div>
                           </td>
                           <td className="px-4 py-2 text-right">
@@ -1090,22 +943,22 @@ export default function AdminDashboard() {
                       <div className="flex justify-between items-start mb-4">
                         <div>
                           <p className="text-xs font-medium text-slate-400 mb-1">{t('date')}</p>
-                          <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDateTime(item.arrival_date || item.created_at).split(',')[0]}</p>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDate(item.arrival_date || item.created_at)}</p>
                         </div>
-                        <Badge variant="outline" className="bg-muted text-amber-600 dark:text-amber-400 border-border">Cancelled</Badge>
+                        <Badge variant="outline" className="bg-muted text-amber-600 dark:text-amber-400 border-border">{tr('Cancelled')}</Badge>
                       </div>
                       <div className="flex justify-between items-start">
                         <div>
-                          <p className="text-xs font-medium text-slate-400 mb-1">{t('shipmentNo')} & Maintainer</p>
+                          <p className="text-xs font-medium text-slate-400 mb-1">{tr`${t('shipmentNo')} & Maintainer`}</p>
                           <p className="text-sm font-semibold text-amber-600 dark:text-amber-400 mb-1">{item.shipment_number}</p>
                           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.maintainer_name || '-'}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-xs font-medium text-slate-400 mb-1">Source & Quantities</p>
+                          <p className="text-xs font-medium text-slate-400 mb-1">{tr('Source & Quantities')}</p>
                           <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 max-w-[120px] truncate mb-1">{item.supplier_name || '—'}</p>
                           {Number(item.total_sqft_qty || 0) > 0
-                          ? <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft</p>
-                          : <p className="text-xs font-semibold text-slate-900 dark:text-white">{item.total_whole_qty} Whole</p>}
+                          ? <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{tr`${Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft`}</p>
+                          : <p className="text-xs font-semibold text-slate-900 dark:text-white">{tr`${item.total_whole_qty} Whole`}</p>}
                         </div>
                       </div>
                       <div className="flex gap-2 pt-2">
@@ -1118,7 +971,7 @@ export default function AdminDashboard() {
                           disabled={actionLoading === `inbound-shipments-${item.id}-delete`}
                           className="flex-1 h-10 flex items-center justify-center gap-2 rounded-lg bg-red-600 text-white text-[13px] font-semibold"
                         >
-                          <X className="h-4 w-4" /> Delete
+                          <X className="h-4 w-4" />{tr(' Delete')}
                         </button>
                       </div>
                     </div>
@@ -1137,179 +990,6 @@ export default function AdminDashboard() {
               </AnalyticsCard>
             )}
 
-            <AnalyticsCard
-              title={t('pendingDispatches')}
-              subtitle={t('outboundQueueSubtitle')}
-              insight={t('outboundQueueInsight')}
-            >
-              <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="sticky top-0 z-20 bg-muted">
-                    <tr className="border-b border-border">
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('date')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('dispatches')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('customer')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{td('quantities')}</th>
-                      <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {dispatchPagination.rows.map((item) => (
-                      <tr
-                        key={item.id}
-                        className="group cursor-pointer transition-colors duration-100 hover:bg-muted/60"
-                        onClick={() => openShipmentPreview('dispatch', item)}
-                      >
-                        <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDateTime(item.invoice_date || item.dispatch_date)}</td>
-                        <td className="px-4 py-2">
-                          <div className="flex flex-col gap-1">
-                            <span className="w-fit bg-brand-secondary/5 px-2 py-1 rounded-lg border border-brand-secondary/20 font-semibold text-brand-secondary dark:text-indigo-400 text-[11px]">{item.shipment_number}</span>
-                            <span className="text-slate-500 dark:text-slate-400 text-xs font-medium">{item.driver_name || '-'}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-2">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs truncate max-w-[150px]">{item.customer_name || '—'}</span>
-                            {Number(item.total_selling_price_excl) > 0 && <span className="text-emerald-600 dark:text-emerald-400 text-xs font-semibold">₹{Number(item.total_selling_price_excl).toLocaleString('en-IN')}</span>}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2">
-                          <div className="flex flex-col gap-1">
-                            {Number(item.total_sqft_qty || 0) > 0
-                                ? <span className="text-sky-600 dark:text-sky-400 font-semibold text-xs font-sans">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs">Sqft</span></span>
-                                : <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs font-sans">{item.total_whole_qty} <span className="text-xs text-slate-400">Whole</span></span>}
-                            {Number(item.total_broken_qty) > 0 && <span className="text-rose-700 dark:text-rose-400 font-semibold text-xs font-sans">{item.total_broken_qty} <span className="font-normal">Broken</span></span>}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                editEntry('dispatches', item);
-                              }}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-blue-600 hover:bg-blue-500 hover:text-white transition"
-                            >
-                              {td('edit')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                promptApproveShipment('outbound-shipments', item);
-                              }}
-                              disabled={actionLoading === `outbound-shipments-${item.id}-approve`}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white transition disabled:opacity-50"
-                            >
-                              {t('approve')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                promptRejectShipment('outbound-shipments', item);
-                              }}
-                              disabled={actionLoading === `outbound-shipments-${item.id}-reject`}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-rose-600 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
-                            >
-                              {t('reject')}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {dispatchPagination.total === 0 && (
-                      <tr><td colSpan="5" className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{t('noPending')}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Cards for Dispatches */}
-              <div className="md:hidden space-y-4">
-                {dispatchPagination.rows.map((item) => (
-                  <div
-                    key={`dispatch-mob-${item.id}`}
-                    onClick={() => openShipmentPreview('dispatch', item)}
-                    className="p-6 rounded-lg border border-slate-100 dark:border-white/5 bg-slate-50/30 dark:bg-slate-900/10 space-y-4 active:scale-[0.98] transition-transform"
-                  >
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <p className="text-xs font-medium text-slate-400 mb-1">{t('date')}</p>
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDateTime(item.invoice_date || item.dispatch_date)}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs font-medium text-slate-400 mb-1">Customer</p>
-                        <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 max-w-[120px] truncate">{item.customer_name || '—'}</p>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <p className="text-xs font-medium text-slate-400 mb-1">{t('dispatchNo')} & {t('driver')}</p>
-                        <p className="text-sm font-semibold text-brand-secondary dark:text-indigo-400 mb-1">{item.shipment_number}</p>
-                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.driver_name || '-'}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs font-medium text-slate-400 mb-1">{td('quantities')}</p>
-                        {Number(item.total_sqft_qty || 0) > 0
-                          ? <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft</p>
-                          : <p className="text-xs font-semibold text-slate-900 dark:text-white">{item.total_whole_qty} Whole</p>}
-                        {Number(item.total_broken_qty) > 0 && <p className="text-xs font-semibold text-rose-500">{item.total_broken_qty} Broken</p>}
-                      </div>
-                    </div>
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          editEntry('dispatches', item);
-                        }}
-                        className="h-10 px-4 rounded-lg bg-muted text-blue-600"
-                        title="Edit"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          promptApproveShipment('outbound-shipments', item);
-                        }}
-                        disabled={actionLoading === `outbound-shipments-${item.id}-approve`}
-                        className="flex-1 h-10 flex items-center justify-center gap-2 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold"
-                      >
-                        <ShieldCheck className="h-4 w-4" /> Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          promptRejectShipment('outbound-shipments', item);
-                        }}
-                        disabled={actionLoading === `outbound-shipments-${item.id}-reject`}
-                        className="h-10 px-4 flex items-center gap-2 rounded-lg bg-muted text-rose-600 text-[13px] font-semibold"
-                      >
-                        <X className="h-4 w-4" /> Reject
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {dispatchPagination.total === 0 && (
-                  <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400 rounded-lg border border-dashed border-border">{t('noPending')}</div>
-                )}
-              </div>
-              <PaginationControls
-                page={dispatchPagination.page}
-                pageCount={dispatchPagination.pageCount}
-                total={dispatchPagination.total}
-                pageSize={pageSize}
-                onPageChange={setDispatchPage}
-                onPageSizeChange={setPageSize}
-                labels={{ showing: t('paginationShowing'), of: t('paginationOf'), previous: t('paginationPrevious'), next: t('paginationNext'), page: t('paginationPage') }}
-                className="mt-6 border-t pt-4 border-slate-100 dark:border-slate-800"
-              />
-            </AnalyticsCard>
           </div>
         </section>
 
@@ -1322,7 +1002,7 @@ export default function AdminDashboard() {
             {waitingMerges.length > 1 ? (
               <div className="mb-3 flex justify-end">
                 <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={promptApproveMerges}>
-                  {actionLoading === 'merges' ? 'Approving…' : `Approve all product merges (${waitingMerges.length})`}
+                  {actionLoading === 'merges' ? tr('Approving…') : tr`Approve all product merges (${waitingMerges.length})`}
                 </button>
               </div>
             ) : null}
@@ -1330,12 +1010,12 @@ export default function AdminDashboard() {
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="sticky top-0 z-20 bg-muted">
                   <tr className="border-b border-border">
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('requestNo')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('source')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('type')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('status')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('requestedBy')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('requestNo')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('source')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('type')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('status')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('requestedBy')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1436,22 +1116,22 @@ export default function AdminDashboard() {
             than once, and one tile carrying two product rows. Read-only - both
             widgets list what to go and check, and neither changes anything. */}
         <section id="freight-review" className={`space-y-6 ${mobileSection === 'freight' ? '' : 'hidden'}`}>
-          {canViewAnalytics && (
+          {canViewAnalytics && (reviewWait || (
             <FreightTripsWidget
               trips={reviewData?.freight?.trips || []}
               summary={reviewData?.freight?.summary || {}}
             />
-          )}
+          ))}
         </section>
 
         <section id="duplicate-products" className={`space-y-6 ${mobileSection === 'duplicates' ? '' : 'hidden'}`}>
-          {canViewAnalytics && (
+          {canViewAnalytics && (reviewWait || (
             <DuplicateItemsWidget
               pairs={reviewData?.duplicateItems?.pairs || []}
               summary={reviewData?.duplicateItems?.summary || {}}
               onMerge={viewerFlags.canApprove ? setMergePair : null}
             />
-          )}
+          ))}
           <ProductMergeDialog pair={mergePair} onClose={() => setMergePair(null)} onDone={() => refreshDashboard().catch(() => {})} />
         </section>
 
@@ -1467,7 +1147,7 @@ export default function AdminDashboard() {
                   onClick={() => setShowUserForm((current) => !current)}
                   className="px-6 py-2 rounded-lg bg-brand-primary text-primary-foreground text-[13px] font-semibold hover:brightness-110 active:scale-[0.96] transition outline-none border-none"
                 >
-                  {showUserForm ? (language === 'hi' ? 'फॉर्म बंद करें' : 'Close Form') : t('addUserContact')}
+                  {showUserForm ? (language === 'hi' ? 'फॉर्म बंद करें' : tr('Close Form')) : t('addUserContact')}
                 </button>
               )
             }
@@ -1477,24 +1157,24 @@ export default function AdminDashboard() {
                 <form onSubmit={handleSaveUser} className="space-y-8">
                   <div className="flex items-center gap-4 mb-6">
                     <div className="w-10 h-px bg-muted" />
-                    <h4 className="text-xs font-semibold text-foreground">{language === 'hi' ? 'नया उपयोगकर्ता' : 'New user'}</h4>
+                    <h4 className="text-xs font-semibold text-foreground">{language === 'hi' ? 'नया उपयोगकर्ता' : tr('New user')}</h4>
                   </div>
 
                   <div className="grid gap-6 md:grid-cols-2">
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('name')}</Label>
-                      <Input {...createUserForm.register('name')} placeholder="Full legal name" />
+                      <Input {...createUserForm.register('name')} placeholder={tr('Full legal name')} />
                     </div>
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('phone')}</Label>
-                      <Input {...createUserForm.register('phone')} placeholder="10-digit primary contact" />
+                      <Input {...createUserForm.register('phone')} placeholder={tr('10-digit primary contact')} />
                     </div>
                   </div>
 
                   <div className="grid gap-6 md:grid-cols-2">
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('email')}</Label>
-                      <Input {...createUserForm.register('email')} type="email" placeholder="Official email address" />
+                      <Input {...createUserForm.register('email')} type="email" placeholder={tr('Official email address')} />
                     </div>
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('role')}</Label>
@@ -1506,17 +1186,17 @@ export default function AdminDashboard() {
                           <SelectValue placeholder={t('role')} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="stock_maintainer">{language === 'hi' ? 'स्टॉक मेंटेनर' : 'Stock Maintainer'}</SelectItem>
-                          <SelectItem value="salesperson">{language === 'hi' ? 'सेल्सपर्शन' : 'Salesperson'}</SelectItem>
-                          <SelectItem value="read_only_admin">{language === 'hi' ? 'केवल-पढ़ने वाला एडमिन' : 'Read-Only Admin'}</SelectItem>
-                          <SelectItem value="manager">{language === 'hi' ? 'मैनेजर' : 'Manager'}</SelectItem>
-                          <SelectItem value="admin">{language === 'hi' ? 'सिस्टम एडमिन' : 'System Admin'}</SelectItem>
+                          <SelectItem value="stock_maintainer">{language === 'hi' ? 'स्टॉक मेंटेनर' : tr('Stock Maintainer')}</SelectItem>
+                          <SelectItem value="salesperson">{language === 'hi' ? 'सेल्सपर्शन' : tr('Salesperson')}</SelectItem>
+                          <SelectItem value="read_only_admin">{language === 'hi' ? 'केवल-पढ़ने वाला एडमिन' : tr('Read-Only Admin')}</SelectItem>
+                          <SelectItem value="manager">{language === 'hi' ? 'मैनेजर' : tr('Manager')}</SelectItem>
+                          <SelectItem value="admin">{language === 'hi' ? 'सिस्टम एडमिन' : tr('System Admin')}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">
-                        {language === 'hi' ? 'मुख्य शाखा' : 'Home Branch'}
+                        {language === 'hi' ? 'मुख्य शाखा' : tr('Home Branch')}
                       </Label>
                       {/* Optional. Blank means no fixed branch, and the punch
                           location is resolved from GPS exactly as before. */}
@@ -1527,10 +1207,10 @@ export default function AdminDashboard() {
                         }
                       >
                         <SelectTrigger>
-                          <SelectValue placeholder={language === 'hi' ? 'कोई नहीं' : 'No home branch'} />
+                          <SelectValue placeholder={language === 'hi' ? 'कोई नहीं' : tr('No home branch')} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="none">{language === 'hi' ? 'कोई मुख्य शाखा नहीं' : 'No home branch'}</SelectItem>
+                          <SelectItem value="none">{language === 'hi' ? 'कोई मुख्य शाखा नहीं' : tr('No home branch')}</SelectItem>
                           {branchOptions.map((branch) => (
                             <SelectItem key={branch.id} value={String(branch.id)}>{branch.name}</SelectItem>
                           ))}
@@ -1541,7 +1221,7 @@ export default function AdminDashboard() {
 
                   {createUserForm.watch('role') === 'salesperson' && (
                     <div className="space-y-2">
-                      <Label className="text-xs font-medium text-slate-400 px-1">{language === 'hi' ? 'डिवीज़न' : 'Divisions'}</Label>
+                      <Label className="text-xs font-medium text-slate-400 px-1">{language === 'hi' ? 'डिवीज़न' : tr('Divisions')}</Label>
                       <div className="flex flex-wrap gap-2 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         {['Adhesive', ...(suggestions?.divisionName || []).filter((n) => n !== 'Adhesive')].map((name) => {
                           const selected = (createUserForm.watch('divisions') || []).includes(name);
@@ -1557,7 +1237,6 @@ export default function AdminDashboard() {
                                   const current = createUserForm.getValues('divisions') || [];
                                   createUserForm.setValue('divisions', selected ? current.filter((d) => d !== name) : [...current, name], { shouldDirty: true });
                                 }}
-                                className="accent-slate-900 dark:accent-slate-100"
                               />
                               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{name}</span>
                             </label>
@@ -1571,8 +1250,8 @@ export default function AdminDashboard() {
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('password')}</Label>
                       <div className="relative">
-                        <Input {...createUserForm.register('password')} type={showPrimaryPassword ? 'text' : 'password'} className="pr-10" placeholder="Secure token" />
-                        <button type="button" onClick={() => setShowPrimaryPassword(!showPrimaryPassword)} title={showPrimaryPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
+                        <Input {...createUserForm.register('password')} type={showPrimaryPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Secure token')} />
+                        <button type="button" onClick={() => setShowPrimaryPassword(!showPrimaryPassword)} title={showPrimaryPassword ? tr('Hide password') : tr('Show password')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
                           {showPrimaryPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
@@ -1580,8 +1259,8 @@ export default function AdminDashboard() {
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('confirmPassword')}</Label>
                       <div className="relative">
-                        <Input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type={showConfirmPassword ? 'text' : 'password'} className="pr-10" placeholder="Verify token" />
-                        <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} title={showConfirmPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
+                        <Input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type={showConfirmPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Verify token')} />
+                        <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} title={showConfirmPassword ? tr('Hide password') : tr('Show password')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
                           {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
@@ -1594,7 +1273,7 @@ export default function AdminDashboard() {
                       disabled={actionLoading === 'user-save'}
                       className={`flex-1 ${SUBMIT_BUTTON_CLASS}`}
                     >
-                       {actionLoading === 'user-save' ? (language === 'hi' ? 'प्रसंस्करण...' : 'Processing...') : (language === 'hi' ? 'पहचान अधिकृत करें' : 'Authorize Identity')}
+                       {actionLoading === 'user-save' ? (language === 'hi' ? 'प्रसंस्करण...' : 'Processing...') : (language === 'hi' ? 'पहचान अधिकृत करें' : tr('Authorize Identity'))}
                     </button>
                     <button
                       type="button"
@@ -1607,7 +1286,7 @@ export default function AdminDashboard() {
                       }}
                       className={`!w-auto ${SUBMIT_SECONDARY_CLASS}`}
                     >
-                       {language === 'hi' ? 'रद्द करें' : 'Cancel'}
+                       {language === 'hi' ? 'रद्द करें' : tr('Cancel')}
                     </button>
                   </div>
                   <input type="hidden" {...createUserForm.register('status')} readOnly />
@@ -1619,10 +1298,10 @@ export default function AdminDashboard() {
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="sticky top-0 z-20 bg-muted">
                   <tr className="border-b border-border">
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('user')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('role')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{t('status')}</th>
-                    <th className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('user')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('role')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('status')}</th>
+                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1675,7 +1354,7 @@ export default function AdminDashboard() {
                                 : 'bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white'
                                 }`}
                             >
-                              {u.is_active ? 'Suspend' : 'Restore'}
+                              {u.is_active ? tr('Suspend') : tr('Restore')}
                             </button>
                           )}
                         </div>
@@ -1735,7 +1414,7 @@ export default function AdminDashboard() {
                             }`}
                         >
                           {u.is_active ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-                          <span>{u.is_active ? 'Suspend' : 'Restore'}</span>
+                          <span>{u.is_active ? tr('Suspend') : tr('Restore')}</span>
                         </button>
                       )}
                     </div>
@@ -1760,35 +1439,16 @@ export default function AdminDashboard() {
         </section>
       </div>
 
-      {confirmModal.open && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/25 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 shadow-float max-w-md w-full p-6 sm:p-8 animate-in fade-in-0 zoom-in-95 duration-200">
-            <h3 className="text-xl font-semibold text-slate-900 dark:text-white tracking-tight mb-2">{confirmModal.title}</h3>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-8 leading-relaxed">{confirmModal.message}</p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setConfirmModal({ ...confirmModal, open: false })}
-                className="px-6 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition active:scale-[0.96]"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  confirmModal.onConfirm();
-                  setConfirmModal({ ...confirmModal, open: false });
-                }}
-                className={`px-4 py-2 rounded-lg text-white font-semibold text-sm transition-colors ${
-                  confirmModal.confirmVariant === 'rose' ? 'bg-rose-600 hover:bg-rose-700' :
-                  confirmModal.confirmVariant === 'amber' ? 'bg-amber-600 hover:bg-amber-700' :
-                  'bg-emerald-600 hover:bg-emerald-700'
-                }`}
-              >
-                {confirmModal.confirmText}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ReasonDialog
+        request={confirmModal.open ? {
+          title: confirmModal.title, description: confirmModal.message, details: confirmModal.details, confirmText: confirmModal.confirmText,
+          tone: confirmModal.confirmVariant, onSubmit: confirmModal.onConfirm,
+          inputType: confirmModal.reason ? 'text' : 'none', required: confirmModal.reason,
+          placeholder: language === 'hi' ? 'अस्वीकृति का कारण' : tr('Reason for rejection'),
+          dismissText: language === 'hi' ? 'वापस' : tr('Cancel'),
+        } : null}
+        onClose={() => setConfirmModal({ open: false })}
+      />
 
       <EntryPreviewSheet
         open={previewState.open}
@@ -1806,15 +1466,21 @@ export default function AdminDashboard() {
             <div className="text-xs font-semibold text-rose-500">{previewState.error}</div>
           ) : null
         }
-        footer={previewState.kind === 'change-request' && isOpenRequest(previewState.record) ? (
+        footer={pendingPreview ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => editEntry(inbound ? 'purchases' : 'dispatches', pendingPreview)}>{td('edit')}</button>
+            <button className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => promptRejectShipment(previewType, pendingPreview)}>{t('reject')}</button>
+            <button className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => promptApproveShipment(previewType, pendingPreview)}>{t('approve')}</button>
+          </div>
+        ) : previewState.kind === 'change-request' && isOpenRequest(previewState.record) ? (
           <div className="flex flex-wrap justify-end gap-2">
             {previewState.record.requested_changes?.lines || previewState.record.requested_changes?.merge ? (
               <>
                 <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
-                  <X className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? 'Reject merge' : td('rejectCount')}
+                  <X className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? tr('Reject merge') : td('rejectCount')}
                 </button>
                 <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
-                  <ShieldCheck className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? 'Approve merge' : td('approveCount')}
+                  <ShieldCheck className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? tr('Approve merge') : td('approveCount')}
                 </button>
               </>
             ) : (
@@ -1836,24 +1502,24 @@ export default function AdminDashboard() {
           previewState.kind === 'change-request'
             ? [
               {
-                title: 'Request',
+                title: tr('Request'),
                 children: (
                   <PreviewKeyValueGrid
                     items={[
-                      { label: 'Request ID', value: previewState.record?.request_number || `CR-${previewState.record?.id}`, isBold: true },
-                      { label: 'Status', value: previewState.record?.status, isStatus: true },
-                      { label: 'About', value: requestSource(previewState.record) },
-                      { label: 'Priority', value: previewState.record?.priority || 'normal' },
-                      { label: 'Requested by', value: previewState.record?.requested_by_name },
-                      { label: 'Created', value: formatDateTime(previewState.record?.created_at) },
-                      { label: 'Reason', value: previewState.record?.reason },
-                      { label: 'Reviewer’s note', value: previewState.record?.reviewed_notes },
+                      { label: tr('Request ID'), value: previewState.record?.request_number || `CR-${previewState.record?.id}`, isBold: true },
+                      { label: tr('Status'), value: previewState.record?.status, isStatus: true },
+                      { label: tr('About'), value: requestSource(previewState.record) },
+                      { label: tr('Priority'), value: previewState.record?.priority || 'normal' },
+                      { label: tr('Requested by'), value: previewState.record?.requested_by_name },
+                      { label: tr('Created'), value: formatDateTime(previewState.record?.created_at) },
+                      { label: tr('Reason'), value: previewState.record?.reason },
+                      { label: tr('Reviewer’s note'), value: previewState.record?.reviewed_notes },
                     ]}
                   />
                 ),
               },
               previewState.record?.requested_changes?.merges ? {
-                title: `Merging ${previewState.record.requested_changes.merges.length} twins (approving re-checks each)`,
+                title: tr`Merging ${previewState.record.requested_changes.merges.length} twins (approving re-checks each)`,
                 children: (
                   <ul className="divide-y divide-border rounded-lg border border-border">
                     {previewState.record.requested_changes.merges.map((m) => {
@@ -1861,25 +1527,25 @@ export default function AdminDashboard() {
                       return (
                         <li key={m.dropId} className="grid gap-1 px-4 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-3">
                           <span className="min-w-0"><span className="block truncate font-medium">{m.dropName} <span className="text-xs text-muted-foreground">#{m.dropId}</span></span>
-                            <span className="text-xs text-muted-foreground">{stock(m.dropId).map((x) => `${x.location}: ${x.qty}`).join(' · ') || 'No stock'} · then inactive</span></span>
-                          <span className="text-xs text-muted-foreground">into</span>
+                            <span className="text-xs text-muted-foreground">{stock(m.dropId).map((x) => `${x.location}: ${x.qty}`).join(' · ') || tr('No stock')}{tr(' · then inactive')}</span></span>
+                          <span className="text-xs text-muted-foreground">{tr('into')}</span>
                           <span className="min-w-0"><span className="block truncate font-medium">{m.keepName} <span className="text-xs text-muted-foreground">#{m.keepId}</span></span>
-                            <span className="text-xs text-muted-foreground">{stock(m.keepId).map((x) => `${x.location}: ${x.qty}`).join(' · ') || 'No stock'}</span>
-                            {m.skipped ? <span className="block text-xs text-rose-700 dark:text-rose-400">Skipped: {m.skipped}</span> : null}</span>
+                            <span className="text-xs text-muted-foreground">{stock(m.keepId).map((x) => `${x.location}: ${x.qty}`).join(' · ') || tr('No stock')}</span>
+                            {m.skipped ? <span className="block text-xs text-rose-700 dark:text-rose-400">{tr`Skipped: ${m.skipped}`}</span> : null}</span>
                         </li>
                       );
                     })}
                   </ul>
                 ),
               } : previewState.record?.requested_changes?.merge ? {
-                title: 'Merging (as asked; approving re-checks it)',
+                title: tr('Merging (as asked; approving re-checks it)'),
                 children: (
                   <div className="grid gap-3 sm:grid-cols-2">
                     {(previewState.record.requested_changes.products || []).map((product) => {
                       const keep = product.id === previewState.record.requested_changes.keepId;
                       return (
                         <div key={product.id}>
-                          <p className="mb-1 text-xs font-semibold">{keep ? 'Kept' : 'Merged into the other, then inactive'}</p>
+                          <p className="mb-1 text-xs font-semibold">{keep ? tr('Kept') : tr('Merged into the other, then inactive')}</p>
                           <MergeSide product={product} tone={keep ? 'keep' : 'drop'} />
                         </div>
                       );
@@ -1887,7 +1553,7 @@ export default function AdminDashboard() {
                   </div>
                 ),
               } : previewState.record?.request_type === 'transfer' ? {
-                title: `Moving (${previewState.record.requested_changes.lines.length})`,
+                title: tr`Moving (${previewState.record.requested_changes.lines.length})`,
                 children: (
                   <ul className="divide-y divide-border rounded-lg border border-border">
                     {previewState.record.requested_changes.lines.map((line) => (
@@ -1903,18 +1569,18 @@ export default function AdminDashboard() {
                   </ul>
                 ),
               } : previewState.record?.requested_changes?.lines ? {
-                title: `Counted differently (${previewState.record.requested_changes.lines.length})`,
+                title: tr`Counted differently (${previewState.record.requested_changes.lines.length})`,
                 children: (
                   <>
                   {previewState.record.requested_changes.sheetNumber ? (
                     <p className="mb-2 text-sm text-muted-foreground">
-                      {previewState.record.requested_changes.counted} counted: {previewState.record.requested_changes.matched} match the app, {previewState.record.requested_changes.lines.length} differ. {previewState.record.requested_changes.uncounted} not counted stay as they are.
+                      {tr`${previewState.record.requested_changes.counted} counted: ${previewState.record.requested_changes.matched} match the app, ${previewState.record.requested_changes.lines.length} differ. ${previewState.record.requested_changes.uncounted} not counted stay as they are.`}
                     </p>
                   ) : null}
                   <ul className="divide-y divide-border rounded-lg border border-border">
                     {previewState.record.requested_changes.lines.map((line) => (
                       <li key={line.itemId} className="flex items-start justify-between gap-4 px-4 py-2 text-sm">
-                        <span className="min-w-0"><span className="block truncate font-medium">{line.name}</span><span className="text-xs text-muted-foreground">{line.sku}{line.countedBy ? ` · counted by ${line.countedBy}` : ''}</span></span>
+                        <span className="min-w-0"><span className="block truncate font-medium">{line.name}</span><span className="text-xs text-muted-foreground">{line.sku}{line.countedBy ? tr` · counted by ${line.countedBy}` : ''}</span></span>
                         <span className="shrink-0 text-right tabular-nums">
                           {Object.entries(line.counted).map(([field, value]) => (
                             <span key={field} className="block">{td(`count_${field}`)}: {line.system[field]} → <b className={value < line.system[field] ? 'text-rose-600' : 'text-emerald-600'}>{value}</b></span>
@@ -1930,27 +1596,27 @@ export default function AdminDashboard() {
             : previewState.kind === 'user'
               ? [
                 {
-                  title: 'Profile',
+                  title: tr('Profile'),
                   children: (
                     <div className="space-y-6">
                       <PreviewKeyValueGrid
                         items={[
-                          { label: 'Full Name', value: previewState.record?.full_name, isBold: true },
-                          { label: 'Email Address', value: previewState.record?.email },
-                          { label: 'Phone', value: previewState.record?.phone_number },
-                          { label: 'Department', value: previewState.record?.department || 'Adhesive' },
+                          { label: tr('Full Name'), value: previewState.record?.full_name, isBold: true },
+                          { label: tr('Email Address'), value: previewState.record?.email },
+                          { label: tr('Phone'), value: previewState.record?.phone_number },
+                          { label: tr('Department'), value: previewState.record?.department || 'Adhesive' },
                           {
-                            label: 'Home Branch',
+                            label: tr('Home Branch'),
                             value:
                               branchOptions.find((b) => String(b.id) === String(previewState.record?.default_location_id))?.name
-                              || 'No home branch',
+                              || tr('No home branch'),
                           },
-                          { label: 'Status', value: previewState.record?.is_active ? 'Active' : 'Suspended' },
+                          { label: tr('Status'), value: previewState.record?.is_active ? tr('Active') : tr('Suspended') },
                         ]}
                       />
 
                       <div>
-                        <h4 className="mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100">Edit details</h4>
+                        <h4 className="mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100">{tr('Edit details')}</h4>
                         <form onSubmit={(e) => {
                           e.preventDefault();
                           const sells = previewUserForm.watch('role') === 'salesperson' || previewUserForm.watch('canSell') === true;
@@ -1981,7 +1647,7 @@ export default function AdminDashboard() {
                               <Input id="edit-user-phone" type="tel" {...previewUserForm.register('phone')} />
                             </div>
                             <div className="space-y-2">
-                              <Label className={FORM_LABEL_CLASS}>System Role</Label>
+                              <Label className={FORM_LABEL_CLASS}>{tr('System Role')}</Label>
                               <Select
                                 value={previewUserForm.watch('role') || 'stock_maintainer'}
                                 onValueChange={(value) => previewUserForm.setValue('role', value, { shouldDirty: true })}
@@ -1990,16 +1656,16 @@ export default function AdminDashboard() {
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="stock_maintainer">Stock Maintainer</SelectItem>
-                                  <SelectItem value="salesperson">Salesperson</SelectItem>
-                                  <SelectItem value="read_only_admin">Read-Only Admin</SelectItem>
-                                  <SelectItem value="manager">Manager</SelectItem>
-                                  <SelectItem value="admin">Admin</SelectItem>
+                                  <SelectItem value="stock_maintainer">{tr('Stock Maintainer')}</SelectItem>
+                                  <SelectItem value="salesperson">{tr('Salesperson')}</SelectItem>
+                                  <SelectItem value="read_only_admin">{tr('Read-Only Admin')}</SelectItem>
+                                  <SelectItem value="manager">{tr('Manager')}</SelectItem>
+                                  <SelectItem value="admin">{tr('Admin')}</SelectItem>
                                 </SelectContent>
                               </Select>
                             </div>
                             <div className="space-y-2">
-                              <Label className={FORM_LABEL_CLASS}>Home Branch</Label>
+                              <Label className={FORM_LABEL_CLASS}>{tr('Home Branch')}</Label>
                               {/* A soft default, never a restriction: it is the
                                   GPS-denied fallback, the kiosk's branch-first
                                   ordering, and per-branch reporting. */}
@@ -2010,10 +1676,10 @@ export default function AdminDashboard() {
                                 }
                               >
                                 <SelectTrigger>
-                                  <SelectValue placeholder="No home branch" />
+                                  <SelectValue placeholder={tr('No home branch')} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="none">No home branch</SelectItem>
+                                  <SelectItem value="none">{tr('No home branch')}</SelectItem>
                                   {branchOptions.map((branch) => (
                                     <SelectItem key={branch.id} value={String(branch.id)}>{branch.name}</SelectItem>
                                   ))}
@@ -2021,7 +1687,7 @@ export default function AdminDashboard() {
                               </Select>
                             </div>
                             <div className="space-y-2">
-                              <Label className={FORM_LABEL_CLASS}>Divisions</Label>
+                              <Label className={FORM_LABEL_CLASS}>{tr('Divisions')}</Label>
                               <div className="flex flex-wrap gap-2 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 min-h-[44px]">
                                 {['Adhesive', ...(suggestions?.divisionName || []).filter((n) => n !== 'Adhesive')].map((name) => {
                                   const selected = (previewUserForm.watch('divisions') || []).includes(name);
@@ -2037,7 +1703,6 @@ export default function AdminDashboard() {
                                           const current = previewUserForm.getValues('divisions') || [];
                                           previewUserForm.setValue('divisions', selected ? current.filter((d) => d !== name) : [...current, name], { shouldDirty: true });
                                         }}
-                                        className="accent-slate-900 dark:accent-slate-100"
                                       />
                                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{name}</span>
                                     </label>
@@ -2056,12 +1721,12 @@ export default function AdminDashboard() {
                                 type="checkbox"
                                 checked={previewUserForm.watch('canSell') === true}
                                 onChange={(e) => previewUserForm.setValue('canSell', e.target.checked, { shouldDirty: true })}
-                                className="accent-slate-900 dark:accent-slate-100 mt-1"
+                                className=" mt-1"
                               />
                               <span className="space-y-1">
-                                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Also sells</span>
+                                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">{tr('Also sells')}</span>
                                 <span className="block text-[11px] font-medium text-slate-400">
-                                  Can be picked as the salesperson on a dispatch and sees their own performance. Keeps every existing permission.
+                                  {tr('Can be picked as the salesperson on a dispatch and sees their own performance. Keeps every existing permission.')}
                                 </span>
                               </span>
                             </label>
@@ -2069,10 +1734,10 @@ export default function AdminDashboard() {
 
                           {(previewUserForm.watch('role') === 'salesperson' || previewUserForm.watch('canSell') === true) && (
                             <div className="space-y-4">
-                              <p className="text-xs font-medium text-slate-400">Salesperson Targets</p>
+                              <p className="text-xs font-medium text-slate-400">{tr('Salesperson Targets')}</p>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                  <Label className={FORM_LABEL_CLASS}>Monthly Salary (₹)</Label>
+                                  <Label className={FORM_LABEL_CLASS}>{tr('Monthly Salary (₹)')}</Label>
                                   <input
                                     type="number"
                                     min="0"
@@ -2084,7 +1749,7 @@ export default function AdminDashboard() {
                                   />
                                 </div>
                                 <div className="space-y-2">
-                                  <Label className={FORM_LABEL_CLASS}>Monthly Sales Goal (₹)</Label>
+                                  <Label className={FORM_LABEL_CLASS}>{tr('Monthly Sales Goal (₹)')}</Label>
                                   <input
                                     type="number"
                                     min="0"
@@ -2105,7 +1770,7 @@ export default function AdminDashboard() {
                               disabled={actionLoading === `user-${previewState.record?.id}-update`}
                               className={`flex-1 ${SUBMIT_BUTTON_CLASS}`}
                             >
-                              {actionLoading === `user-${previewState.record?.id}-update` ? 'Saving...' : 'Save changes'}
+                              {actionLoading === `user-${previewState.record?.id}-update` ? 'Saving...' : tr('Save changes')}
                             </button>
                             <button
                               type="button"
@@ -2121,7 +1786,7 @@ export default function AdminDashboard() {
                               })}
                               className={`!w-auto ${SUBMIT_SECONDARY_CLASS}`}
                             >
-                              Reset
+                              {tr('Reset')}
                             </button>
                           </div>
                         </form>
@@ -2130,7 +1795,7 @@ export default function AdminDashboard() {
                       <div className="p-6 rounded-lg border border-border bg-muted">
                         <div className="flex items-center gap-2 mb-4">
                           <ShieldCheck className="h-5 w-5 text-brand-primary" />
-                          <h4 className="text-xs font-semibold text-foreground">Access and password</h4>
+                          <h4 className="text-xs font-semibold text-foreground">{tr('Access and password')}</h4>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -2139,7 +1804,7 @@ export default function AdminDashboard() {
                             disabled={actionLoading === `user-${previewState.record?.id}-update` || previewState.record?.is_active}
                             className="flex-1 py-4 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold disabled:opacity-50"
                           >
-                            Restore Access
+                            {tr('Restore Access')}
                           </button>
                           <button
                             type="button"
@@ -2147,7 +1812,7 @@ export default function AdminDashboard() {
                             disabled={actionLoading === `user-${previewState.record?.id}-update` || !previewState.record?.is_active || isMe(previewState.record)}
                             className="flex-1 py-4 rounded-lg bg-amber-600 text-white text-[13px] font-semibold disabled:opacity-50"
                           >
-                            Suspend Access
+                            {tr('Suspend Access')}
                           </button>
                         </div>
                         <div className="mt-2">
@@ -2156,7 +1821,7 @@ export default function AdminDashboard() {
                             onClick={() => setResetPasswordModal({ open: true, email: previewState.record?.email || '', newPassword: '', confirm: '', loading: false, error: null, success: false })}
                             className="w-full py-4 rounded-lg bg-slate-700 text-white text-[13px] font-semibold hover:bg-slate-600"
                           >
-                            Reset Password
+                            {tr('Reset Password')}
                           </button>
                         </div>
                       </div>
@@ -2196,9 +1861,9 @@ export default function AdminDashboard() {
                           <table className="w-full text-left text-xs">
                             <thead>
                               <tr className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800">
-                                <th className="px-4 py-2 font-semibold uppercase tracking-wider text-slate-400">SKU</th>
-                                <th className="px-4 py-2 font-semibold uppercase tracking-wider text-slate-400">{td('name')}</th>
-                                <th className="px-4 py-2 text-right font-semibold uppercase tracking-wider text-slate-400">{td('quantities')}</th>
+                                <th className="px-4 py-2 font-medium text-muted-foreground">{tr('SKU')}</th>
+                                <th className="px-4 py-2 font-medium text-muted-foreground">{td('name')}</th>
+                                <th className="px-4 py-2 text-right font-medium text-muted-foreground">{td('quantities')}</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2234,41 +1899,41 @@ export default function AdminDashboard() {
       {resetPasswordModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
           <div className="w-full max-w-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-float">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">Reset Password</h3>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">{tr('Reset Password')}</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-6">{resetPasswordModal.email}</p>
 
             {resetPasswordModal.success ? (
               <div className="space-y-4">
-                <p className="text-xs font-semibold text-emerald-600">Password reset successfully. The user can now sign in with the new password.</p>
+                <p className="text-xs font-semibold text-emerald-600">{tr('Password reset successfully. The user can now sign in with the new password.')}</p>
                 <button
                   type="button"
                   onClick={() => setResetPasswordModal((s) => ({ ...s, open: false }))}
                   className="w-full py-4 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[13px] font-semibold"
                 >
-                  Close
+                  {tr('Close')}
                 </button>
               </div>
             ) : (
               <div className="space-y-4">
                 <div>
-                  <label className="text-xs font-medium text-slate-400 block mb-1">New Password</label>
+                  <label className="text-xs font-medium text-slate-400 block mb-1">{tr('New Password')}</label>
                   <input
                     type="password"
                     value={resetPasswordModal.newPassword}
                     onChange={(e) => setResetPasswordModal((s) => ({ ...s, newPassword: e.target.value, error: null }))}
                     className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-primary"
-                    placeholder="Min 8 characters"
+                    placeholder={tr('Min 8 characters')}
                     disabled={resetPasswordModal.loading}
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-slate-400 block mb-1">Confirm Password</label>
+                  <label className="text-xs font-medium text-slate-400 block mb-1">{tr('Confirm Password')}</label>
                   <input
                     type="password"
                     value={resetPasswordModal.confirm}
                     onChange={(e) => setResetPasswordModal((s) => ({ ...s, confirm: e.target.value, error: null }))}
                     className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-primary"
-                    placeholder="Repeat password"
+                    placeholder={tr('Repeat password')}
                     disabled={resetPasswordModal.loading}
                   />
                 </div>
@@ -2282,7 +1947,7 @@ export default function AdminDashboard() {
                     disabled={resetPasswordModal.loading}
                     className="flex-1 py-4 rounded-lg border border-slate-200 dark:border-slate-700 text-[13px] font-semibold text-slate-600 dark:text-slate-400 disabled:opacity-50"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </button>
                   <button
                     type="button"
@@ -2290,7 +1955,7 @@ export default function AdminDashboard() {
                     disabled={resetPasswordModal.loading || !resetPasswordModal.newPassword}
                     className="flex-1 py-4 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[13px] font-semibold disabled:opacity-50"
                   >
-                    {resetPasswordModal.loading ? 'Saving…' : 'Set Password'}
+                    {resetPasswordModal.loading ? tr('Saving…') : tr('Set Password')}
                   </button>
                 </div>
               </div>

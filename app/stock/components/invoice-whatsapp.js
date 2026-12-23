@@ -9,9 +9,9 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { invoiceTemplate, showPhone, waPhone } from '@/lib/whatsapp.mjs';
 import { PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { useInvoiceText } from './invoice-document';
+import { formatDayTime } from '@/lib/dates.mjs';
 
-const when = (value, language) =>
-  new Date(value).toLocaleString(language === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+const when = (value, language) => formatDayTime(value, { locale: language === 'hi' ? 'hi-IN' : 'en-IN' });
 
 /**
  * The send dialog: confirm or change the customer's number, then WhatsApp opens

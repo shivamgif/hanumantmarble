@@ -44,10 +44,10 @@ export function ReasonDialog({ request, onClose }) {
           // Placed without translate: the scale-in animation sets transform too
           // and wiped the centring, pushing the dialog off a phone screen.
           // Near the top, so a phone keyboard never covers it.
-          className="fixed inset-x-0 top-[12vh] z-[9999] mx-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in"
+          className="fixed inset-x-0 top-[12vh] z-[9999] mx-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in"
           onOpenAutoFocus={(e) => {
             e.preventDefault();
-            e.currentTarget.querySelector('textarea, input')?.focus();
+            e.currentTarget.querySelector('textarea, input, button[type="button"]')?.focus();
           }}
         >
           <Dialog.Title className="text-base font-bold tracking-tight">{request.title}</Dialog.Title>
@@ -81,7 +81,7 @@ export function ReasonDialog({ request, onClose }) {
                 className="mt-4 w-full resize-none rounded-lg border border-border/60 bg-background px-4 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-brand-primary/50 focus:ring-4 focus:ring-brand-primary/10"
               />
             )}
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <Dialog.Close asChild>
                 <button
                   type="button"

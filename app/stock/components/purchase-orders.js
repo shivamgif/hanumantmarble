@@ -10,7 +10,9 @@ import { addMissing, itemKind, KIND_UNIT, lineUnit, leftToReceive, orderMessage 
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { waMeUrl } from '@/lib/whatsapp.mjs';
 import { ItemSuggestCombobox } from './stock-form-fields';
-import { ERROR_BOX_CLASS, fillText, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { ERROR_BOX_CLASS, fillText, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, segmentClass } from '../lib/stock-utils';
+import { Segments } from './tab-track';
+import { formatDay } from '@/lib/dates.mjs';
 
 const onHand = (item) => Number(item.unit_of_measure === 'sqft' ? item.current_sqft : item.current_whole_qty) || 0;
 const STATE_TONE = { ordered: 'text-amber-700 dark:text-amber-400', part: 'text-sky-700 dark:text-sky-400', received: 'text-emerald-700 dark:text-emerald-400', cancelled: 'text-slate-500' };
@@ -58,14 +60,14 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-lg border border-border p-4">
-      <div role="tablist" className="flex gap-1 rounded-lg bg-muted p-1">
+      <Segments>
         {Object.keys(KIND_UNIT).map((key) => (
           <button key={key} type="button" role="tab" aria-selected={kind === key} onClick={() => pickKind(key)}
-            className={`h-8 flex-1 rounded-md px-2 text-sm ${kind === key ? 'glass-chip font-semibold text-foreground' : 'text-muted-foreground'}`}>
+            className={segmentClass(kind === key)}>
             {t(`kind_${key}`)}
           </button>
         ))}
-      </div>
+      </Segments>
       <label className="block">
         <span className={FORM_LABEL_CLASS}>{t('supplier')}</span>
         <input list="po-suppliers" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} required className={FORM_INPUT_CLASS} />
@@ -140,7 +142,7 @@ export function PurchaseOrdersSheet({ open, onOpenChange, startNew, canOrder, ca
         </SheetHeader>
         <div className="mt-4 space-y-4">
           {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
-          {adding ? (
+          {adding && !activeItems ? <ListSkeleton rows={3} /> : adding ? (
             <NewOrder activeItems={activeItems} suppliers={suppliers} onSaved={() => { setAdding(false); load(); }} onCancel={() => setAdding(false)} t={t} />
           ) : canOrder ? (
             <button type="button" onClick={() => setAdding(true)} className={PILL_PRIMARY_BUTTON_CLASS}><Plus className="h-3.5 w-3.5" /> {t('newOrder')}</button>
@@ -158,7 +160,7 @@ export function PurchaseOrdersSheet({ open, onOpenChange, startNew, canOrder, ca
                       <span className="font-semibold text-foreground">{order.supplier_name}</span>
                       <span className={`text-xs font-medium ${STATE_TONE[order.state]}`}>{t(`order_${order.state}`)}</span>
                     </p>
-                    <p className="text-xs text-muted-foreground">{order.po_number} · {order.order_date?.split('-').reverse().join('-')}</p>
+                    <p className="text-xs text-muted-foreground">{order.po_number} · {formatDay(order.order_date)}</p>
                     <ul className="text-xs text-muted-foreground">
                       {withUnits((open ? left : order.items).slice(0, 6)).map((item) => (
                         <li key={item.itemId} className="flex justify-between gap-2"><span className="truncate">{item.name}</span><span className="shrink-0 tabular-nums">{item.qty} {lineUnit(item)}</span></li>

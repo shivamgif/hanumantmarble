@@ -6,7 +6,10 @@ import { COUNT_REASONS, systemCount } from '@/lib/stock-count.mjs';
 import { sheetMark } from '@/lib/count-sheet.mjs';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { Chip, HEAD_CLASS, LIST_CLASS, rowClass } from './tally-batch';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, countFieldLabel, fillText } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, countFieldLabel, fillText, segmentClass } from '../lib/stock-utils';
+import { Segments } from './tab-track';
+import { formatDay } from '@/lib/dates.mjs';
+import { SelectField } from '@/components/ui/select';
 
 // Stock → Count sheets: a godown counted blind by several people. The sheet
 // never shows the app's figures (the server does not send them); each product
@@ -72,23 +75,23 @@ export function CountSheets({ t, onToast, allItems = [], onBack }) {
 
       {data?.canStart ? (
         <form onSubmit={start} className="grid gap-3 rounded-lg border border-border p-4 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto] lg:items-end">
-          <label className="grid gap-1.5"><span className={FORM_LABEL_CLASS}>{t('csGodown')}</span>
-            <select required value={form.locationId} onChange={set('locationId')} className={FORM_INPUT_CLASS}>
+          <label className="grid"><span className={FORM_LABEL_CLASS}>{t('csGodown')}</span>
+            <SelectField required value={form.locationId} onChange={set('locationId')} className={FORM_INPUT_CLASS}>
               <option value="">{t('csPick')}</option>
               {data.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
+            </SelectField>
           </label>
-          <label className="grid gap-1.5"><span className={FORM_LABEL_CLASS}>{t('csBrand')}</span>
-            <select value={form.brandId} onChange={set('brandId')} className={FORM_INPUT_CLASS}>
+          <label className="grid"><span className={FORM_LABEL_CLASS}>{t('csBrand')}</span>
+            <SelectField value={form.brandId} onChange={set('brandId')} className={FORM_INPUT_CLASS}>
               <option value="">{t('csAnyBrand')}</option>
               {data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </SelectField>
           </label>
-          <label className="grid gap-1.5"><span className={FORM_LABEL_CLASS}>{t('csType')}</span>
-            <select value={form.typeId} onChange={set('typeId')} className={FORM_INPUT_CLASS}>
+          <label className="grid"><span className={FORM_LABEL_CLASS}>{t('csType')}</span>
+            <SelectField value={form.typeId} onChange={set('typeId')} className={FORM_INPUT_CLASS}>
               <option value="">{t('csAnyType')}</option>
               {data.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
+            </SelectField>
           </label>
           <button type="submit" disabled={busy || !form.locationId || (!form.brandId && !form.typeId)} className={PILL_PRIMARY_BUTTON_CLASS}><Plus className="h-4 w-4" /> {t('csStart')}</button>
           <label className="flex items-center gap-2 text-sm sm:col-span-2 lg:col-span-4">
@@ -108,7 +111,7 @@ export function CountSheets({ t, onToast, allItems = [], onBack }) {
           <div className={`${HEAD_CLASS} md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]`}><span>{t('csSheet')}</span><span>{t('csWhat')}</span><span>{t('csCounted')}</span><span>{t('csStatus')}</span></div>
           {data.sheets.map((s) => (
             <button key={s.id} type="button" onClick={() => setOpenId(s.id)} className={`${rowClass(false)} w-full text-left md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]`}>
-              <span className="font-medium">{s.sheet_number}<span className="block text-xs font-normal text-muted-foreground">{s.request_number || new Date(s.created_at).toLocaleDateString('en-IN')}</span></span>
+              <span className="font-medium">{s.sheet_number}<span className="block text-xs font-normal text-muted-foreground">{s.request_number || formatDay(s.created_at)}</span></span>
               <span>{s.location_name}<span className="block text-xs text-muted-foreground">{[s.brand_name, s.type_name].filter(Boolean).join(' · ')}</span></span>
               <span className="tabular-nums">{fillText(t('csOf'), { n: s.counted, total: s.listed })}
                 <span className="mt-1 block h-1.5 w-full max-w-40 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${Math.min(100, (100 * s.counted) / Math.max(1, s.listed))}%` }} /></span>
@@ -357,21 +360,21 @@ function SheetView({ id, t, onToast, allItems, canCancel, onClose }) {
       {isOpening ? <p className="text-sm font-medium">{fillText(t('csOpening'), { by: openingBy })}</p> : null}
       <p className="text-sm">{t('csRule')}</p>
 
-      <div className="sticky top-[var(--stock-header,0px)] z-10 grid translate-y-[var(--stock-tuck,0px)] transition-transform duration-200 motion-reduce:transition-none gap-2 bg-card py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="sticky top-[var(--stock-header,0px)] z-10 grid translate-y-[var(--stock-tuck,0px)] transition-transform duration-200 motion-reduce:transition-none gap-2 glass-toolbar py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); setShown(PAGE); }} placeholder={t('csSearch')} aria-label={t('csSearch')} className={`${FORM_INPUT_CLASS} pl-10`} />
         </div>
-        <select aria-label={t('csSort')} value={sort} onChange={(e) => { setSort(e.target.value); setShown(PAGE); }} className={`${FORM_INPUT_CLASS} sm:w-48`}>
+        <SelectField aria-label={t('csSort')} value={sort} onChange={(e) => { setSort(e.target.value); setShown(PAGE); }} className={`${FORM_INPUT_CLASS} sm:w-48`}>
           <option value="name">{t('csSortName')}</option>
           <option value="qty">{t('csSortQty')}</option>
-        </select>
-        <div className="inline-flex w-fit rounded-lg border border-border bg-muted/60 p-0.5" role="group" aria-label={t('csShow')}>
+        </SelectField>
+        <Segments className="w-fit" aria-label={t('csShow')}>
           {[['todo', 'csTodo', total - counted], ['done', 'csDone', counted], ['all', 'csEvery', total]].map(([key, label, n]) => (
             <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setShown(PAGE); }}
-              className={`h-8 rounded-md px-3 text-[13px] ${filter === key ? 'bg-card font-semibold shadow-sm' : 'text-muted-foreground'}`}>{fillText(t(label), { n })}</button>
+              className={segmentClass(filter === key)}>{fillText(t(label), { n })}</button>
           ))}
-        </div>
+        </Segments>
       </div>
 
       <div className={LIST_CLASS}>
@@ -383,13 +386,13 @@ function SheetView({ id, t, onToast, allItems, canCancel, onClose }) {
       {items.length > shown ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setShown((n) => n + PAGE)}>{fillText(t('csMore'), { n: Math.min(PAGE, items.length - shown) })}</button> : null}
 
       {open ? (
-        <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card/95 p-3 shadow-float backdrop-blur">
+        <div className="glass sticky bottom-[calc(var(--stock-dock,0px)+1rem)] z-10 flex flex-wrap items-center gap-3 rounded-lg border p-3">
           <span className="text-sm font-medium tabular-nums">{sheet.location_name} · {t('csCounted')} {fillText(t('csOf'), { n: counted, total })}</span>
           <span className="mt-0 block h-1.5 w-32 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${(100 * counted) / Math.max(1, total)}%` }} /></span>
           <span className="flex-1" />
-          <select aria-label={t('countReason')} value={reason} onChange={(e) => setReason(e.target.value)} className={`${FORM_INPUT_CLASS} w-44`}>
+          <SelectField aria-label={t('countReason')} value={reason} onChange={(e) => setReason(e.target.value)} className={`${FORM_INPUT_CLASS} w-44`}>
             {COUNT_REASONS.map((r) => <option key={r} value={r}>{t(`reason_${r}`)}</option>)}
-          </select>
+          </SelectField>
           {canCancel ? <button type="button" className={PILL_BUTTON_CLASS} disabled={busy} onClick={askCancel}>{t('csCancel')}</button> : null}
           <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={busy || !counted || unsaved > 0 || pending} onClick={askSend}>{t('sendCount')}</button>
         </div>

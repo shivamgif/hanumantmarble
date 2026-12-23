@@ -4,7 +4,7 @@ import { getRoleFlags, normalizeStockRole, recordTimelineEvent, stockRoute } fro
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { accountsError, cancelSourceVoucher, withBooks } from '@/lib/accounts-db';
 import { istToday } from '@/lib/attendance.mjs';
-import { fiscalYearOf, serializeBusiness } from '@/lib/gst-invoice.mjs';
+import { fiscalYearOf, maskAadhaar, serializeBusiness } from '@/lib/gst-invoice.mjs';
 import { formatNoteNumber } from '@/lib/notes.mjs';
 import { loadNote, loadOriginal, moveReturnedGoods, noteLines, postNote, prepareNote } from '@/lib/notes-db';
 import { notesGuard, sellerFor } from '@/lib/sales-invoices';
@@ -32,7 +32,7 @@ export const GET = stockRoute(async function GET(request, context) {
     let party;
     if (original.partyKind === 'customer') {
       seller = await sellerFor(row);
-      party = { name: row.bill_to_name, address: row.bill_to_address, gstin: row.bill_to_gstin, stateCode: row.bill_to_state_code };
+      party = { name: row.bill_to_name, address: maskAadhaar(row.bill_to_address), gstin: row.bill_to_gstin, stateCode: row.bill_to_state_code };
     } else {
       const [business] = await sql('SELECT * FROM stock_businesses WHERE id = $1', [note.business_id]);
       const [supplier] = await sql('SELECT name, address, gst_number FROM stock_suppliers WHERE id = $1', [note.supplier_id]);

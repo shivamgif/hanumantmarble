@@ -7,15 +7,17 @@ import { CountSheets } from './count-sheets';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, PANEL_ACTIONS_CLASS, countedUnit, fillText } from '../lib/stock-utils';
+import { CHIP_ROW_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, countedUnit, fillText, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS } from '../lib/stock-utils';
 import { showroomSplit } from '@/lib/stock-showroom';
+import { SelectField } from '@/components/ui/select';
+import { tr } from '@/lib/translations';
 
 const fmtQty = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 // Bags show kg per bag, stone the last slab size received (it varies per
 // delivery), tiles their size.
 function stockSpec(item) {
-  if (item.unit_of_measure === 'bag') return item.weight_per_unit_kg ? `${item.weight_per_unit_kg} kg/bag` : item.type_name;
+  if (item.unit_of_measure === 'bag') return item.weight_per_unit_kg ? `${fmtQty(item.weight_per_unit_kg)} kg/bag` : item.type_name;
   if (item.unit_of_measure === 'sqft') return item.last_slab_size_label ? `${item.last_slab_size_label} (last)` : item.type_name;
   return item.size_label;
 }
@@ -26,18 +28,18 @@ function stockQty(item, t) {
   const reorder = Number(item.reorder_level || 0);
   if (item.unit_of_measure === 'bag') {
     const n = Number(item.current_whole_qty || 0);
-    return { value: fmtQty(n), unit: countedUnit(item), low: reorder > 0 && n <= reorder };
+    return { value: fmtQty(n), unit: tr(countedUnit(item)), low: reorder > 0 && n <= reorder };
   }
   if (item.unit_of_measure === 'sqft') {
     const n = Number(item.current_sqft || 0);
-    return { value: fmtQty(n), unit: 'sqft', low: reorder > 0 && n <= reorder };
+    return { value: fmtQty(n), unit: tr('sqft'), low: reorder > 0 && n <= reorder };
   }
   const n = Number(item.current_whole_qty || 0);
   const pieces = Number(item.current_piece_remainder || 0);
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, insightsLabel, restoreInsights, location = '', setLocation, onQuote = null, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
+export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = null, insightsLabel, restoreInsights, location = '', setLocation, onQuote = null, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
   // The godown being counted: this person's own unless they pick another. Kept by the
   // page beside the typed quantities, so a visit to another tab can't part them.
   const { from: picked = '', to: toPicked = '' } = entry;
@@ -64,9 +66,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
 
   return (
     <div className="stock-tab-panel" key="stock-panel-items">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
-        {tabs}
-        <div className={PANEL_ACTIONS_CLASS}>
+      <div className={`inventory-actions mb-2 ${CHIP_ROW_CLASS}`}>
         {['admin', 'manager'].includes(userRole) ? (
           <button type="button" aria-pressed={mode === 'rates'} onClick={() => switchMode('rates')} className={PILL_BUTTON_CLASS}><IndianRupee className="h-4 w-4" /> {t('editRates')}</button>
         ) : null}
@@ -105,12 +105,11 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
             exportToCSV(`Inventory_Export_${dateStr}.csv`, pagination.allRows, columns);
           }}
           className={PILL_BUTTON_CLASS}
-          title="Export Inventory to CSV"
+          title={tr('Export Inventory to CSV')}
         >
           <Download className="h-4 w-4" />
-          Export
+          {t('exportCsv')}
         </button>
-        </div>
       </div>
       {mode === 'sheets' ? (
         <div className="glass-panel rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
@@ -128,42 +127,42 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
             toGodownId={toGodownId} onToGodown={(id) => setEntry((e) => ({ ...e, to: id }))} entry={entry} setEntry={setEntry}
           />
         ) : null}
-        {kpis && !mode && <div className="border-b border-border px-4 py-4 max-md:hidden">{kpis}</div>}
+        {kpis && !mode && <div className="border-b border-border px-4 py-2">{kpis}</div>}
         {/* Stays just under the app bar while the list scrolls. */}
-        <div className="sticky top-[var(--stock-header,0px)] z-10 translate-y-[var(--stock-tuck,0px)] border-b border-border bg-card px-4 py-2 transition-transform duration-200 motion-reduce:transition-none">
+        <div className={LIST_TOOLBAR_CLASS}>
           <div className="flex gap-2">
-            <div className="relative min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1 [&_input]:pl-9 [&_input]:pr-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
                 type="search"
                 aria-label={tc.searchItems}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={tc.searchItems}
+                placeholder={t('name') + ' / SKU'}
                 className={`${FORM_INPUT_CLASS} pl-10`}
               />
             </div>
             {setLocation && godowns.length > 1 && !mode ? (
-              <select
+              <SelectField
                 value={location}
                 onChange={(event) => setLocation(event.target.value)}
                 aria-label={t('allLocations')}
-                className={`${FORM_INPUT_CLASS} w-auto max-w-[9.5rem] shrink-0 truncate`}
+                className={`${FORM_INPUT_CLASS} w-auto max-w-[45%] shrink-0 truncate sm:max-w-[12rem]`}
               >
                 <option value="">{t('allLocations')}</option>
                 {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
+              </SelectField>
             ) : null}
           </div>
         </div>
-        {/* Phones: goal, sell-first and the totals wait behind one line, so stock rows come first. */}
-        {!mode && (insights || kpis) ? (
-          <details id="stock-insights" open={restoreInsights} className="group/insights border-b border-border md:hidden">
+        {/* Seller detail stays available alongside the visible stock totals. */}
+        {!mode && insights ? (
+          <details id="stock-insights" open={restoreInsights} className="group/insights border-b border-border">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
               <span className="tabular-nums">{insightsLabel || t('insights')}</span>
               <ChevronDown className="h-4 w-4 transition-transform group-open/insights:rotate-180" aria-hidden="true" />
             </summary>
-            <div className="space-y-4 px-4 pb-4">{insights}{kpis}</div>
+            <div className="space-y-4 px-4 pb-4">{insights}</div>
           </details>
         ) : null}
 
@@ -179,10 +178,10 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       {item.name}
-                      {item.unit_of_measure === 'bag' && <span className="ml-2 rounded-lg border border-border px-1 py-px align-middle text-[10px] font-medium text-slate-600 dark:text-slate-300">{countedUnit(item)}</span>}
+                      {item.unit_of_measure === 'bag' && <span className="ml-2 rounded-lg border border-border px-1 py-px align-middle text-xs font-medium text-slate-600 dark:text-slate-300">{tr(countedUnit(item))}</span>}
                     </p>
                     <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{[stockSpec(item), item.division_name || item.brand_name].filter(Boolean).join(' · ')}</p>
-                    <p className="text-[11px] text-slate-400">{item.sku}</p>
+                    <p className="text-xs text-muted-foreground">{item.sku}</p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className={`text-base font-semibold tabular-nums ${q.low ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-slate-50'}`}>
@@ -209,9 +208,9 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
           })}
         </ul>
 
-        <div className="hidden max-h-[60vh] overflow-y-auto md:block">
+        <div className="hidden max-xl:overflow-x-auto md:block">
           <table className="w-full border-collapse text-left">
-            <thead className="sticky top-0 z-20 bg-muted">
+            <thead className={LIST_HEAD_CLASS}>
               <tr className="border-b border-border">
                 {[
                   { id: 'name', label: t('name') },
@@ -219,12 +218,12 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
                   { id: 'broken', label: t('broken'), align: 'right' },
                   { id: 'showroom', label: tc.atShowroom ?? 'At Showroom', align: 'right' },
                   { id: 'reorder', label: t('reorder'), align: 'right' },
-                ].map((col) => (
+                ].slice(0, mode ? 1 : undefined).map((col) => (
                   <th key={col.id} className={`whitespace-nowrap px-4 py-2 ${col.align === 'right' ? 'text-right' : ''}`}>
                     <button
                       type="button"
                       onClick={() => toggleSort(col.id)}
-                      className={`text-[11px] font-semibold uppercase tracking-wider hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150 inline-flex items-center gap-1 group/th focus-ring rounded-lg ${sort.key === col.id ? 'text-slate-900 dark:text-slate-100' : 'text-muted-foreground'}`}
+                      className={`text-xs font-medium hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150 inline-flex items-center gap-1 group/th focus-ring rounded-lg ${sort.key === col.id ? 'text-slate-900 dark:text-slate-100' : 'text-muted-foreground'}`}
                     >
                       {col.label}
                       {sort.key === col.id ? (
@@ -237,6 +236,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
                     </button>
                   </th>
                 ))}
+                {mode ? <th colSpan={4} aria-hidden="true" /> : null}
                 {onQuote && !mode ? <th className="w-12 px-2 py-2"><span className="sr-only">{t('addToEstimate')}</span></th> : null}
               </tr>
             </thead>
@@ -263,14 +263,14 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-slate-900 dark:text-slate-100">{item.name}</span>
                         {item.unit_of_measure === 'bag' && (
-                          <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-px text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-px text-xs font-medium text-slate-600 dark:text-slate-300">
                             <Package className="h-2.5 w-2.5" />
-                            {countedUnit(item)}
+                            {tr(countedUnit(item))}
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="">{item.sku}</span>
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="select-text">{item.sku}</span>
                         {/* Set: the type and the division can both be "Sanitaryware" — say it once (and keep keys unique). */}
                         {[...new Set([stockSpec(item), item.division_name || item.brand_name, Number(item.list_rate) > 0 && `₹${fmtQty(item.list_rate)}`].filter(Boolean))].map((bit) => (
                           <span key={bit} className="contents"><span aria-hidden="true">·</span><span>{bit}</span></span>
@@ -280,19 +280,19 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
                     {mode ? <td colSpan={4} className="px-4 py-2"><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} godownId={godownId} /></td> : <>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <div className={`tabular-nums text-sm font-semibold ${q.low ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`} title={q.low ? `At or below reorder level (${item.reorder_level})` : undefined}>
-                        {q.value} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">{q.unit}</span>
+                        {q.value} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">{q.unit}</span>
                       </div>
-                      {q.extra ? <div className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{q.extra}</div> : null}
-                      {item.promised_qty > 0 ? <div className="text-[11px] tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t(location ? 'promisedAll' : 'promised')}</div> : null}
+                      {q.extra ? <div className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{q.extra}</div> : null}
+                      {item.promised_qty > 0 ? <div className="text-xs tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t(location ? 'promisedAll' : 'promised')}</div> : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       {!isTile ? (
-                        <div className="tabular-nums text-sm text-slate-300 dark:text-slate-600">—</div>
+                        <div className="tabular-nums text-sm text-muted-foreground">—</div>
                       ) : (
-                        <div className={`tabular-nums text-sm ${item.current_broken_qty > 0 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-slate-300 dark:text-slate-600'}`}>
+                        <div className={`tabular-nums text-sm ${item.current_broken_qty > 0 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
                           {item.current_broken_qty}
                           {Number(item.current_broken_piece_remainder || 0) > 0 && (
-                            <span className="ml-1 text-[11px] font-normal">+{item.current_broken_piece_remainder}pc</span>
+                            <span className="ml-1 text-xs font-normal">+{item.current_broken_piece_remainder}pc</span>
                           )}
                         </div>
                       )}
@@ -301,14 +301,14 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
                       {/* Stock physically at the showroom: display pieces, cassette
                           slabs. Owned and sellable, but not in the warehouse count. */}
                       {!total ? (
-                        <div className="tabular-nums text-sm text-slate-300 dark:text-slate-600">—</div>
+                        <div className="tabular-nums text-sm text-muted-foreground">—</div>
                       ) : (
                         <div className="tabular-nums text-sm font-medium text-slate-900 dark:text-slate-100">
                           {fmtQty(total)}
-                          <span className="ml-1 text-[11px] font-normal text-slate-500 dark:text-slate-400">{unit}</span>
+                          <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{unit}</span>
                           {/* Installed stock is physically there but not sellable. */}
                           {installed > 0 && (
-                            <div className="text-[11px] font-normal text-amber-700 dark:text-amber-400">
+                            <div className="text-xs font-normal text-amber-700 dark:text-amber-400">
                               {fmtQty(installed)} installed{cassette > 0 ? ` · ${fmtQty(cassette)} on cassette` : ''}
                             </div>
                           )}
@@ -344,7 +344,7 @@ export function StockItemsTable({ tabs, allItems = [], kpis, insights = null, in
               <p className="text-sm text-slate-600 dark:text-slate-300">{tc.noStockItems}</p>
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={() => { setSearch(''); resetEmpty(); }}
                 className="text-sm font-medium text-brand-primary hover:underline underline-offset-4"
               >
                 {tc.resetSearch}

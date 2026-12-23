@@ -8,18 +8,16 @@ import { MonthPicker } from '@/components/ui/month-picker';
 import { groupByProduct } from '../lib/product-sales';
 import { istToday } from '@/lib/analytics-range.mjs';
 import { FORM_INPUT_CLASS, PILL_BUTTON_CLASS, exportToCSV } from '../lib/stock-utils';
+import { formatDay } from '@/lib/dates.mjs';
+import { tr } from '@/lib/translations';
 
 const currentMonth = () => istToday().slice(0, 7);
 
 const int = (value) => Number(value || 0).toLocaleString('en-IN');
 const sqft = (value) => Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const rupees = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-// sale_date is 'YYYY-MM-DD' text from the query: reorder it, never re-parse it into a Date,
-// which is what shifted the day by a timezone in the first place. The slice tolerates a timestamp.
-const saleDate = (value) => {
-  const [y, m, d] = String(value || '').slice(0, 10).split('-');
-  return y && m && d ? `${d}.${m}.${y}` : '—';
-};
+// sale_date is a day, sometimes with a midnight time after it: only the day is read.
+const saleDate = (value) => formatDay(String(value || '').slice(0, 10)) || '—';
 
 function QtyCells({ row }) {
   return (
@@ -28,7 +26,7 @@ function QtyCells({ row }) {
         {row.boxQty || row.brokenQty ? (
           <>
             {int(row.boxQty)}
-            {row.brokenQty ? <span className="ml-1 text-[11px] font-bold text-rose-500">+{int(row.brokenQty)} brk</span> : null}
+            {row.brokenQty ? <span className="ml-1 text-[11px] font-bold text-rose-500">{tr`+${int(row.brokenQty)} brk`}</span> : null}
           </>
         ) : <span className="text-slate-400">—</span>}
       </td>
@@ -60,7 +58,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
     fetch(`/api/stock/product-sales?month=${month}`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'Failed to load product sales');
+        if (!res.ok) throw new Error(json.error || tr('Failed to load product sales'));
         return json;
       })
       .then((json) => {
@@ -76,16 +74,16 @@ export function ProductSalesReport({ open, onOpenChange }) {
 
   const handleExport = useCallback((exportRows) => {
     exportToCSV(`Product_Sales_${month}.csv`, exportRows, [
-      { id: 'product', label: 'Product', value: (r) => r.item_name || '' },
+      { id: 'product', label: tr('Product'), value: (r) => r.item_name || '' },
       { id: 'sku', label: 'SKU', value: (r) => r.sku || '' },
-      { id: 'date', label: 'Sale Date', value: (r) => r.sale_date || '' },
-      { id: 'customer', label: 'Customer', value: (r) => r.customer_name || '' },
-      { id: 'boxes', label: 'Boxes', value: (r) => r.box_qty || '0' },
-      { id: 'broken', label: 'Broken', value: (r) => r.broken_qty || '0' },
-      { id: 'bags', label: 'Bags', value: (r) => r.bag_qty || '0' },
-      { id: 'sqft', label: 'Sqft', value: (r) => Number(r.sqft_qty || 0).toFixed(3) },
-      { id: 'dispatches', label: 'Dispatches', value: (r) => r.dispatch_count || '0' },
-      ...(canSeeRevenue ? [{ id: 'revenue', label: 'Revenue (Excl GST)', value: (r) => r.revenue_excl || '0' }] : []),
+      { id: 'date', label: tr('Sale Date'), value: (r) => r.sale_date || '' },
+      { id: 'customer', label: tr('Customer'), value: (r) => r.customer_name || '' },
+      { id: 'boxes', label: tr('Boxes'), value: (r) => r.box_qty || '0' },
+      { id: 'broken', label: tr('Broken'), value: (r) => r.broken_qty || '0' },
+      { id: 'bags', label: tr('Bags'), value: (r) => r.bag_qty || '0' },
+      { id: 'sqft', label: tr('Sqft'), value: (r) => Number(r.sqft_qty || 0).toFixed(3) },
+      { id: 'dispatches', label: tr('Dispatches'), value: (r) => r.dispatch_count || '0' },
+      ...(canSeeRevenue ? [{ id: 'revenue', label: tr('Revenue (Excl GST)'), value: (r) => r.revenue_excl || '0' }] : []),
     ]);
   }, [month, canSeeRevenue]);
 
@@ -100,9 +98,9 @@ export function ProductSalesReport({ open, onOpenChange }) {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] 2xl:w-[55vw] md:max-w-[1100px]">
         <SheetHeader className="border-b border-border pb-4">
-          <SheetTitle className="text-base">Sales by Product</SheetTitle>
+          <SheetTitle className="text-base">{tr('Sales by Product')}</SheetTitle>
           <SheetDescription className="text-xs">
-            Quantity sold per product for the selected month, net of returns. Expand a product for its individual sales.
+            {tr('Quantity sold per product for the selected month, net of returns. Expand a product for its individual sales.')}
           </SheetDescription>
         </SheetHeader>
 
@@ -116,12 +114,12 @@ export function ProductSalesReport({ open, onOpenChange }) {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Filter products…"
+            placeholder={tr('Filter products…')}
             className={`${FORM_INPUT_CLASS} w-auto flex-1 min-w-[160px]`}
-            aria-label="Filter products"
+            aria-label={tr('Filter products')}
           />
           <span className="rounded-lg bg-muted border border-border px-4 py-1 text-xs font-semibold tabular-nums text-foreground">
-            {visible.length} products
+            {tr`${visible.length} products`}
           </span>
           <button
             type="button"
@@ -130,7 +128,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
             className={`${PILL_BUTTON_CLASS} ml-auto`}
           >
             <Download className="h-4 w-4" />
-            Export
+            {tr('Export')}
           </button>
         </div>
 
@@ -141,9 +139,9 @@ export function ProductSalesReport({ open, onOpenChange }) {
         {/* Mobile */}
         <div className="space-y-4 md:hidden">
           {loading ? (
-            <p className="py-8 text-center text-sm text-slate-400">Loading…</p>
+            <div className="skeleton h-40 rounded-lg" />
           ) : !visible.length && !error ? (
-            <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">{query ? 'No products match that filter.' : 'No sales in this month.'}</p>
+            <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">{query ? tr('No products match that filter.') : tr('No sales in this month.')}</p>
           ) : null}
           {visible.map((p) => {
             const expanded = expandedId === p.itemId;
@@ -153,12 +151,12 @@ export function ProductSalesReport({ open, onOpenChange }) {
                   <p className="text-xs font-bold text-slate-900 dark:text-white">{p.itemName}</p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">{p.sku}</p>
                   <p className="mt-1 flex flex-wrap gap-x-2 text-xs font-bold tabular-nums">
-                    {p.boxQty || p.brokenQty ? <span className="text-slate-900 dark:text-white">{int(p.boxQty)} <span className="text-[11px] text-slate-500">Boxes</span></span> : null}
-                    {p.bagQty ? <span className="text-violet-600 dark:text-violet-400">{int(p.bagQty)} <span className="text-[11px] text-slate-500">Bags</span></span> : null}
-                    {p.sqftQty ? <span className="text-sky-500">{sqft(p.sqftQty)} <span className="text-[11px] text-slate-500">Sqft</span></span> : null}
+                    {p.boxQty || p.brokenQty ? <span className="text-slate-900 dark:text-white">{int(p.boxQty)} <span className="text-[11px] text-slate-500">{tr('Boxes')}</span></span> : null}
+                    {p.bagQty ? <span className="text-violet-600 dark:text-violet-400">{int(p.bagQty)} <span className="text-[11px] text-slate-500">{tr('Bags')}</span></span> : null}
+                    {p.sqftQty ? <span className="text-sky-500">{sqft(p.sqftQty)} <span className="text-[11px] text-slate-500">{tr('Sqft')}</span></span> : null}
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    {p.sales.length} sales
+                    {tr`${p.sales.length} sales`}
                     {canSeeRevenue ? <span className="ml-2 font-bold text-emerald-600 dark:text-emerald-400">{rupees(p.revenueExcl)}</span> : null}
                   </p>
                 </button>
@@ -171,7 +169,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
                           {c.name}
                         </span>
                         <span className="font-bold tabular-nums">
-                          {c.sqftQty ? `${sqft(c.sqftQty)} sqft` : c.bagQty ? `${int(c.bagQty)} bags` : `${int(c.boxQty)} boxes`}
+                          {c.sqftQty ? tr`${sqft(c.sqftQty)} sqft` : c.bagQty ? tr`${int(c.bagQty)} bags` : tr`${int(c.boxQty)} boxes`}
                         </span>
                       </li>
                     ))}
@@ -188,14 +186,14 @@ export function ProductSalesReport({ open, onOpenChange }) {
             <thead className="sticky top-0 z-10 bg-muted">
               <tr className="border-b border-border">
                 {[
-                  { id: 'product', label: 'Product' },
-                  { id: 'boxes', label: 'Boxes', align: 'right' },
-                  { id: 'bags', label: 'Bags', align: 'right' },
-                  { id: 'sqft', label: 'Sqft', align: 'right' },
-                  { id: 'sales', label: 'Sales', align: 'right' },
-                  ...(canSeeRevenue ? [{ id: 'revenue', label: 'Revenue', align: 'right' }] : []),
+                  { id: 'product', label: tr('Product') },
+                  { id: 'boxes', label: tr('Boxes'), align: 'right' },
+                  { id: 'bags', label: tr('Bags'), align: 'right' },
+                  { id: 'sqft', label: tr('Sqft'), align: 'right' },
+                  { id: 'sales', label: tr('Sales'), align: 'right' },
+                  ...(canSeeRevenue ? [{ id: 'revenue', label: tr('Revenue'), align: 'right' }] : []),
                 ].map((col) => (
-                  <th key={col.id} className={`px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 ${col.align === 'right' ? 'text-right' : ''}`}>
+                  <th key={col.id} className={`px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 ${col.align === 'right' ? 'text-right' : ''}`}>
                     {col.label}
                   </th>
                 ))}
@@ -224,7 +222,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
                     {canSeeRevenue ? (
                       <td className="px-4 py-2 text-right">
                         <div className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{rupees(p.revenueExcl)}</div>
-                        <div className="text-[11px] font-bold tabular-nums text-emerald-500/70">{rupees(p.revenueExcl * 1.18)} incl. GST</div>
+                        <div className="text-[11px] font-bold tabular-nums text-emerald-500/70">{tr`${rupees(p.revenueExcl * 1.18)} incl. GST`}</div>
                       </td>
                     ) : null}
                   </tr>,
@@ -249,7 +247,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
               ) : !visible.length && !error ? (
                 <tr>
                   <td colSpan={colSpan} className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                    {query ? 'No products match that filter.' : 'No sales in this month.'}
+                    {query ? tr('No products match that filter.') : tr('No sales in this month.')}
                   </td>
                 </tr>
               ) : null}

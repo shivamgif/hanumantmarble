@@ -1,5 +1,6 @@
 'use client';
 
+import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Building2, Camera, Coffee, Fingerprint, LogIn, LogOut, MapPinOff, Play } from 'lucide-react';
@@ -316,7 +317,7 @@ export function AttendanceClock({ onPunched }) {
       applyState({ ...json, onBreak: Boolean(json.entry?.break_started_at) });
       haptic('success');
       const stale = json.staleClosed;
-      const staleNote = stale ? t('staleClosed', { date: stale.work_date, time: clockTime(stale.clock_out_at) }) : '';
+      const staleNote = stale ? t('staleClosed', { date: displayDate(stale.work_date), time: clockTime(stale.clock_out_at) }) : '';
       if (stale && action !== 'in') {
         // Only the old shift was closed; nothing was punched today.
         setFlash(`${staleNote} ${t('notInToday')}`);
@@ -359,7 +360,7 @@ export function AttendanceClock({ onPunched }) {
               <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
                 {isIn ? (onBreak ? t('onBreak') : t('clockedIn')) : t('notClockedIn')}
               </p>
-              <p className="mt-1 text-4xl font-bold tabular-nums text-slate-900 dark:text-white">
+              <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">
                 {formatMinutes(liveMinutes)}
               </p>
             </>
@@ -369,7 +370,7 @@ export function AttendanceClock({ onPunched }) {
               one. Otherwise show their home branch. Show nothing at all rather
               than inventing a default. */}
           {branch ? (
-            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+            <p className="mt-1 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 sm:justify-start">
               <Building2 className="h-3.5 w-3.5" />
               {branch.name}
               <span className="text-xs font-medium text-slate-500">
@@ -384,13 +385,13 @@ export function AttendanceClock({ onPunched }) {
             </p>
           ) : null}
           {!phonePunch && !loading && !unknown ? (
-            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+            <p className="mt-1 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 sm:justify-start">
               <Fingerprint className="h-3.5 w-3.5" />
               {t('useDevice')}
             </p>
           ) : null}
           {phonePunch && requireSelfie && !busy && !loading ? (
-            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+            <p className="mt-1 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 sm:justify-start">
               <Camera className="h-3.5 w-3.5" />
               {isIn ? t('photoOut') : t('photoIn')}
             </p>
@@ -398,7 +399,7 @@ export function AttendanceClock({ onPunched }) {
           {state.staleOpen ? (
             <p className="mt-1 flex items-start justify-center gap-2 text-[11px] font-bold text-amber-600 sm:justify-start">
               <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-              {t('staleOpen', { date: state.entry.work_date })}
+              {t('staleOpen', { date: displayDate(state.entry.work_date) })}
             </p>
           ) : null}
           {!state.staleOpen && state.entry?.is_outside_geofence ? (
@@ -411,7 +412,7 @@ export function AttendanceClock({ onPunched }) {
 
         {/* Full-width on a phone: this is the one tap staff make every day, often
             one-handed at the showroom door. */}
-        <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:gap-2">
+        <div className="flex w-full flex-wrap items-center justify-center gap-2 empty:hidden sm:w-auto">
           {unknown ? (
             <button type="button" onClick={() => setRetry((n) => n + 1)} className={PILL_BUTTON_CLASS}>{t('tryAgain')}</button>
           ) : loading ? (

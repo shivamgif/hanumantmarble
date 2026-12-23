@@ -12,6 +12,7 @@ import { allocateFifo, CASH_BANK_GROUPS, PARTY_GROUPS } from '@/lib/accounts.mjs
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
 import { SaveKey } from './stock-form-fields';
 import { formatRupees } from './invoice-form';
+import { formatDay } from '@/lib/dates.mjs';
 
 /** stock.accounts.* in the current language, with {slots} filled from `vars`. */
 export function useAccountsText() {
@@ -110,7 +111,7 @@ export function BillAllocator({ businessId, ledgerId, kind, amount, value, onCha
       {bills.map((bill) => (
         <label key={bill.billRef} className="flex flex-wrap items-center gap-2 text-sm">
           <span className="min-w-[9rem] flex-1">
-            {bill.billRef} <span className="text-xs text-slate-500">{bill.billDate} · {formatRupees(bill.amount)}</span>
+            {bill.billRef} <span className="text-xs text-slate-500">{formatDay(bill.billDate)} · {formatRupees(bill.amount)}</span>
           </span>
           <input
             type="number"

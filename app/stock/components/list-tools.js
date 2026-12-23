@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { Download, PackageCheck } from 'lucide-react';
 import { SelectField } from '@/components/ui/select';
 import { exportToCSV, fetchAllPages, LIST_PERIODS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { tr } from '@/lib/translations';
 
 /** How far back the dispatch or purchase list goes. */
 export function PeriodSelect({ value, onChange, t }) {
   return (
-    <SelectField aria-label={t('period')} value={value || 'all'} onChange={(event) => onChange(event.target.value === 'all' ? '' : event.target.value)} className="h-10 w-auto shrink-0 text-[13px] font-medium">
+    <SelectField aria-label={t('period')} value={value || 'all'} onChange={(event) => onChange(event.target.value === 'all' ? '' : event.target.value)} className="h-9 w-auto shrink-0 text-[13px] font-medium">
       {LIST_PERIODS.map((days) => <option key={days || 'all'} value={days || 'all'}>{t(`period_${days || 'all'}`)}</option>)}
     </SelectField>
   );
@@ -35,6 +36,18 @@ export function ExportButton({ fetchPage, rowsKey, filename, columns, onToast, t
       {t(busy ? 'exporting' : 'exportCsv')}
     </button>
   );
+}
+
+/** What a purchase or dispatch carries, each part in its own unit. Broken tiles only when there are some. */
+export function ShipmentQty({ row, t }) {
+  const parts = [
+    [row.total_sqft_qty, tr('sqft')], [row.total_bag_qty, t('bagsUnit')], [row.total_whole_qty, t('boxes').toLowerCase()], [row.total_broken_qty, t('brokenShort')],
+  ].filter(([n]) => Number(n) > 0);
+  return (parts.length ? parts : [[0, t('boxes').toLowerCase()]]).map(([n, unit]) => (
+    <span key={unit} className="whitespace-nowrap font-medium tabular-nums text-foreground">
+      {Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs font-normal text-muted-foreground">{unit}</span>
+    </span>
+  ));
 }
 
 /** An empty list, with a way out only when a search or period caused it. */

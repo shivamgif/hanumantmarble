@@ -77,6 +77,18 @@ module.exports = {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+        // The staff app's cards and sheets (.stock-scope); the storefront keeps Tailwind's sizes.
+        "2xl": "var(--radius-card, 1rem)",
+        "3xl": "var(--radius-sheet, 1.5rem)",
+      },
+      // Accent as text: the same hue at a readable depth (accentText in lib/accent.mjs).
+      // Fills, borders and rings keep the accent itself.
+      textColor: {
+        primary: {
+          DEFAULT: "rgb(var(--primary-text, var(--primary)) / <alpha-value>)",
+          foreground: "rgb(var(--primary-foreground) / <alpha-value>)",
+        },
+        brand: { primary: "rgb(var(--primary-text, var(--primary)) / <alpha-value>)" },
       },
       boxShadow: {
         // Soft and few: the 1px border draws the edge, the shadow only hints at depth.

@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { BarChart3, ChevronRight, Table2 } from 'lucide-react';
+import { tr } from '@/lib/translations';
 
 // Fixed categorical order - colour follows the entity, never its rank. Values
 // are CSS variables (styles/globals.css) so light and dark each get their own
@@ -97,11 +98,11 @@ export function useTableView() {
       type="button"
       onClick={() => setTable((v) => !v)}
       aria-pressed={table}
-      title={table ? 'Show chart' : 'Show table'}
+      title={table ? tr('Show chart') : tr('Show table')}
       className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-ring"
     >
       {table ? <BarChart3 className="h-3.5 w-3.5" /> : <Table2 className="h-3.5 w-3.5" />}
-      <span className="sr-only">{table ? 'Show chart' : 'Show table'}</span>
+      <span className="sr-only">{table ? tr('Show chart') : tr('Show table')}</span>
     </button>
   );
   return [table, button];
@@ -206,7 +207,7 @@ export function Sparkline({ data, dataKey, color = SERIES[0], id }) {
 /** "Now" / "This month" tag for widgets the range picker does not cut. */
 export function ScopeTag({ children }) {
   return (
-    <span className="inline-flex items-center rounded-md border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+    <span className="inline-flex items-center rounded-md border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
       {children}
     </span>
   );

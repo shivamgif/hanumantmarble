@@ -2,16 +2,16 @@
 
 import { TabTrack } from './components/tab-track';
 import Link from 'next/link';
-import { PageSkeleton } from '@/components/ui/skeleton';
+import { ListSkeleton, PageSkeleton } from '@/components/ui/skeleton';
 import { Odometer } from '@/components/ui/motion';
 import { useContext, useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { useFieldArray, useForm, useWatch } from 'react-hook-form';
+import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Boxes, PackageCheck, ChevronRight, Send, Store } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getTranslation } from '@/lib/translations';
+import { getTranslation, tr } from '@/lib/translations';
 import { DEFAULT_PAGE_SIZE, paginateRows } from '@/lib/pagination';
 import { usePageSize } from '@/hooks/usePageSize';
 import { useFormDraft } from '@/hooks/useFormDraft';
@@ -49,7 +49,6 @@ import {
   countedUnit,
 } from './lib/stock-utils';
 import { ErrorBox } from './components/error-box';
-import { PageHeader } from './components/page-header';
 import { StockStatsGrid } from './components/stock-stats-grid';
 import { NeedsYou } from './components/needs-you';
 import { StockItemsTable } from './components/stock-items-table';
@@ -66,6 +65,21 @@ import { useInvoiceText } from './components/invoice-form';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { qtyText } from './components/to-load';
 import { unitTotals } from '@/lib/tally-drafts.mjs';
+import { formatDay } from '@/lib/dates.mjs';
+
+// ?view= in the address, and the tab it opens.
+const TABLE_VIEWS = { items: 'items', showroom: 'showroom', purchases: 'purchases', arrivals: 'purchases', dispatches: 'dispatches' };
+
+function onHand(item) {
+  return item.unit_of_measure === 'sqft'
+    ? Number(item.current_sqft || 0)
+    : Number(item.current_whole_qty || 0) + Number(item.current_broken_qty || 0);
+}
+
+function outOfStockItem(item) {
+  return onHand(item) <= 0 && !(Number(item.current_piece_remainder) > 0 || Number(item.current_broken_piece_remainder) > 0);
+}
+
 
 /** The number people know an entry by, for the edit form's title. */
 const entryLabel = (rows, id) => {
@@ -147,6 +161,7 @@ export default function StockDashboard() {
   const inventoryKey = `/stock/${accessTenant?.id}/${accessUser?.id}/items`;
   const [stockBack] = useState(() => savedList(inventoryKey, searchParams));
   const [stockSearch, setStockSearch] = useState(stockBack.search || '');
+  const [emptyOnly, setEmptyOnly] = useState(Boolean(stockBack.emptyOnly));
   const [stockLocation, setStockLocation] = useState(stockBack.location || '');
   // Typing into the inventory list: 'rates' or 'count', and what was typed so far.
   const [stockMode, setStockModeState] = useState(null);
@@ -160,7 +175,7 @@ export default function StockDashboard() {
   const [stockSort, setStockSort] = useState(stockBack.sort || { key: 'sku', direction: 'asc' });
   // Null until the user picks a tab, so the role-based default can win once the
   // dashboard tells us who is looking.
-  const [pickedTableView, setActiveTableView] = useState(stockBack.page ? 'items' : null);
+  const [pickedTableView, setActiveTableView] = useState(stockBack.page ? 'items' : TABLE_VIEWS[searchParams.get('view')] || null);
   const [processedDeepLink, setProcessedDeepLink] = useState('');
   const [highlightedShipmentKey, setHighlightedShipmentKey] = useState(null);
   const [arrivalExpandedId, setArrivalExpandedId] = useState(null);
@@ -243,7 +258,6 @@ export default function StockDashboard() {
   });
   const arrivalItemsFieldArray = useFieldArray({ control: arrivalForm.control, name: 'items' });
   const dispatchItemsFieldArray = useFieldArray({ control: dispatchForm.control, name: 'items' });
-  const arrivalItems = useWatch({ control: arrivalForm.control, name: 'items' }) || [];
   const arrivalDraft = useFormDraft(arrivalForm, 'purchase-tile', {
     userId: accessUser?.id, active: arrivalSheetOpen && !editingArrivalId && !editingBagArrivalId && !receivingOrder,
   });
@@ -589,6 +603,7 @@ export default function StockDashboard() {
     });
   }, [t]);
 
+  // Checked only once a save was tried: before that, picking a product would mark its empty quantities as mistakes.
   const autoPopulateArrivalItem = useCallback((index, matchedItem) => {
     const item = arrivalForm.getValues(`items.${index}`);
     arrivalForm.setValue(`items.${index}`, {
@@ -609,28 +624,28 @@ export default function StockDashboard() {
       description: matchedItem.description || item.description,
       hsnCode: matchedItem.hsn_code || item.hsnCode,
       costPerSqm: matchedItem.cost_per_sqm != null ? String(matchedItem.cost_per_sqm) : item.costPerSqm,
-    }, { shouldDirty: true, shouldValidate: true });
+    }, { shouldDirty: true, shouldValidate: arrivalForm.formState.isSubmitted });
   }, [arrivalForm]);
 
   const handleArrivalItemNameChange = useCallback((index, value) => {
-    arrivalForm.setValue(`items.${index}.itemName`, value, { shouldDirty: true, shouldValidate: true });
+    arrivalForm.setValue(`items.${index}.itemName`, value, { shouldDirty: true, shouldValidate: arrivalForm.formState.isSubmitted });
     const matchedItem = findMatchingActiveItem(data?.activeItems, value);
     if (matchedItem) {
       autoPopulateArrivalItem(index, matchedItem);
       return;
     }
-    arrivalForm.setValue(`items.${index}.itemId`, '', { shouldDirty: true, shouldValidate: true });
+    arrivalForm.setValue(`items.${index}.itemId`, '', { shouldDirty: true, shouldValidate: arrivalForm.formState.isSubmitted });
   }, [arrivalForm, data?.activeItems, autoPopulateArrivalItem]);
 
   const handleArrivalItemGradeChange = useCallback((index, value) => {
-    arrivalForm.setValue(`items.${index}.grade`, value, { shouldDirty: true, shouldValidate: true });
+    arrivalForm.setValue(`items.${index}.grade`, value, { shouldDirty: true, shouldValidate: arrivalForm.formState.isSubmitted });
     const currentItem = arrivalForm.getValues(`items.${index}`);
     if (!currentItem?.itemId) return;
     const matched = findActiveItemByNameAndGrade(data?.activeItems, currentItem.itemName, value);
     if (matched) {
       autoPopulateArrivalItem(index, matched);
     } else {
-      arrivalForm.setValue(`items.${index}.itemId`, '', { shouldDirty: true, shouldValidate: true });
+      arrivalForm.setValue(`items.${index}.itemId`, '', { shouldDirty: true, shouldValidate: arrivalForm.formState.isSubmitted });
     }
   }, [arrivalForm, data?.activeItems, autoPopulateArrivalItem]);
 
@@ -1172,7 +1187,10 @@ export default function StockDashboard() {
           <button
             key={tab.id}
             type="button"
-            onClick={() => setActiveTableView(tab.id)}
+            onClick={() => {
+              setActiveTableView(tab.id);
+              window.history.replaceState(null, '', '/stock?view=' + tab.id);
+            }}
             aria-label={tab.label}
             aria-current={isActive ? 'true' : undefined}
             className={tabButtonClass(isActive, tableViewTabs.length)}
@@ -1191,9 +1209,11 @@ export default function StockDashboard() {
 
   // dispatch rows come from server — no client-side filtering or sorting needed
 
-  const stockRows = useMemo(() => getSortedRows(
+  const stockRows = useMemo(() => {
+    const rows = getSortedRows(
     inventoryAt(data?.activeItems || [], stockLocation, stockMode)
       .filter((item) => {
+        if (emptyOnly && !stockMode && !outOfStockItem(item)) return false;
         const query = normalizeSearchValue(stockSearch);
         if (!query) return true;
         return [item.sku, item.name, item.brand_name, item.division_name, item.type_name, item.finish, item.size_label, item.last_slab_size_label, item.current_whole_qty, item.current_sqft, item.current_broken_qty, item.showroom_whole_qty, item.showroom_sqft, item.reorder_level].some((value) => matchesQuery(value, query));
@@ -1213,13 +1233,17 @@ export default function StockDashboard() {
       showroom: (item) => showroomSplit(item).total,
       reorder: (item) => Number(item.reorder_level || 0),
     }
-  ), [data?.activeItems, stockSearch, stockSort, stockLocation, stockMode]);
+    );
+    // Until a column is picked: what can be sold first, then the rest. Most of
+    // the list is products with none left, and they used to fill the first pages.
+    return stockSort.key === 'sku' ? [...rows.filter((item) => !outOfStockItem(item)), ...rows.filter(outOfStockItem)] : rows;
+  }, [data?.activeItems, stockSearch, stockSort, stockLocation, stockMode, emptyOnly]);
   // A new search or godown starts at its first page (not on the first render, which may be a return).
-  const stockFilterKey = useRef(`${stockSearch}|${stockLocation}`);
+  const stockFilterKey = useRef(`${stockSearch}|${stockLocation}|${emptyOnly}`);
   useEffect(() => {
-    const key = `${stockSearch}|${stockLocation}`;
+    const key = `${stockSearch}|${stockLocation}|${emptyOnly}`;
     if (key !== stockFilterKey.current) { stockFilterKey.current = key; setStockPage(1); }
-  }, [stockSearch, stockLocation]);
+  }, [stockSearch, stockLocation, emptyOnly]);
   // Back where the list was scrolled to, once its rows are there.
   const restoreStock = useRef(Boolean(stockBack.page));
   useEffect(() => {
@@ -1236,13 +1260,13 @@ export default function StockDashboard() {
   const quoteItem = useMemo(() => (canSell(accessUser) ? (item) => {
     saveList(inventoryKey, {
       insightsOpen: document.querySelector('#stock-insights')?.open,
-      search: stockSearch, location: stockLocation, page: stockPage, sort: stockSort,
+      emptyOnly, search: stockSearch, location: stockLocation, page: stockPage, sort: stockSort,
       tableScroll: document.querySelector('#current-stock table')?.parentElement?.scrollTop || 0,
     });
     // Like markReturn, plus the Stock tab, whatever this role opens on.
     window.history.replaceState(null, '', '/stock?view=items&back=1');
     router.push(`/stock/invoices?new=estimate&item=${item.id}`);
-  } : null), [accessUser, inventoryKey, stockSearch, stockLocation, stockPage, stockSort, router]);
+  } : null), [accessUser, inventoryKey, emptyOnly, stockSearch, stockLocation, stockPage, stockSort, router]);
 
   const stockPagination = useMemo(() => paginateRows(stockRows, stockPage, pageSize), [stockRows, stockPage, pageSize]);
   const arrivalPagination = useMemo(() => {
@@ -1281,15 +1305,13 @@ export default function StockDashboard() {
 
 
   useEffect(() => {
-    if (!data) return;
     const view = searchParams.get('view');
+    if (TABLE_VIEWS[view]) setActiveTableView(TABLE_VIEWS[view]);
+    if (!data) return;
     const entityType = searchParams.get('entityType');
     const entityIdRaw = searchParams.get('entityId');
     const entityId = Number(entityIdRaw);
 
-    if (view === 'items' || view === 'arrivals' || view === 'purchases' || view === 'dispatches') {
-      setActiveTableView(view === 'arrivals' ? 'purchases' : view);
-    }
     // ?view=items&mode=sheets (links from the Tally page): open Count sheets, once.
     if (view === 'items' && searchParams.get('mode') === 'sheets' && processedDeepLink !== 'mode:sheets') {
       setStockMode('sheets');
@@ -1473,9 +1495,6 @@ export default function StockDashboard() {
     const dispatchPending = data?.pendingDispatchCount ?? 0;
     // Stone is stocked in sqft, so its on-hand level is current_sqft — using the
     // box columns would report every stone item as 0 and never flag a reorder.
-    const onHand = (item) => item.unit_of_measure === 'sqft'
-      ? Number(item.current_sqft || 0)
-      : Number(item.current_whole_qty || 0) + Number(item.current_broken_qty || 0);
     // Per-division on-hand split, one entry per division and unit: boxes, bags
     // and sqft never add up, and a division can hold more than one of them.
     const unitOf = (item) => (item.unit_of_measure === 'bag' ? countedUnit(item) : item.unit_of_measure === 'sqft' ? 'sqft' : 'boxes');
@@ -1492,35 +1511,38 @@ export default function StockDashboard() {
     }
     const breakdown = Array.from(byDivision.values())
       .filter((e) => e.value > 0)
-      .map((e) => ({ ...e, label: unitsPerDivision.get(e.division).size > 1 ? `${e.division} (${e.unit})` : e.division }))
+      .map((e) => ({ ...e, label: unitsPerDivision.get(e.division).size > 1 ? `${e.division} (${tr(e.unit)})` : e.division }))
       .sort((a, b) => b.value - a.value);
-    return { outOfStock: items.filter((item) => onHand(item) <= 0).length, pendingArrivals: pending, pendingDispatches: dispatchPending, divisionBreakdown: breakdown };
+    return { outOfStock: items.filter(outOfStockItem).length, pendingArrivals: pending, pendingDispatches: dispatchPending, divisionBreakdown: breakdown };
   }, [data?.activeItems, data?.pendingArrivalCount, data?.pendingDispatchCount]);
 
   const stockStats = useMemo(() => ({
     divisions: divisionBreakdown,
-    pending: [
+    // Approvers have these in the line above, where a press opens them.
+    pending: waiting ? [] : [
       { label: t('pendingPurchases'), value: pendingArrivals, icon: PackageCheck },
       { label: t('pendingDispatches'), value: pendingDispatches, icon: Send },
     ],
-  }), [pendingArrivals, pendingDispatches, divisionBreakdown, t]);
+  }), [waiting, pendingArrivals, pendingDispatches, divisionBreakdown, t]);
 
   // From an item's panel: the same list, narrowed to that item.
   const editItemInList = useCallback((mode, item) => {
     closePreview();
     setActiveTableView('items');
+    setEmptyOnly(false);
     setStockSearch(item.sku);
     setStockMode(mode);
   }, [closePreview, setStockMode]);
 
   const stockPaginationWithPage = useMemo(() => ({ ...stockPagination, setPage: setStockPage }), [stockPagination]);
 
-  if (loading) return <PageSkeleton />;
-  if (error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
-  if (!data) return <PageSkeleton />;
+  // Dispatches, purchases and the showroom fetch their own rows: only the product
+  // list and the forms wait for the big answer below (data).
+  if (!accessRole && !error) return <PageSkeleton />;
+  if (error && !data) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
 
-  const goal = canSell(accessUser) ? Number(accessUser?.monthly_sales_goal) : 0;
-  const value = Number(data.currentMonthDispatchValue ?? 0);
+  const goal = data && canSell(accessUser) ? Number(accessUser?.monthly_sales_goal) : 0;
+  const value = Number(data?.currentMonthDispatchValue ?? 0);
   const pct = goalPercent(value, goal);
   const monthlyGoal = getTranslation('stock.analytics.me.monthlyGoal', language);
   const fmt = (v) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -1574,7 +1596,7 @@ export default function StockDashboard() {
           if (!stock) return null;
           const details = [item.brandName, item.sizeLabel, item.divisionName].filter(Boolean).join(' · ');
           const soldLine = item.lastSoldOn
-            ? `${t('lastSoldOn')} ${item.lastSoldOn.split('-').reverse().join('/')}`
+            ? `${t('lastSoldOn')} ${formatDay(item.lastSoldOn)}`
             : t('neverSold');
           return (
             <li key={item.id} className="min-w-[11rem] flex-1 snap-start">
@@ -1599,30 +1621,35 @@ export default function StockDashboard() {
   ) : null;
 
   return (
-    <div className={`${CLASSES.contentWrap} overflow-x-clip`}>
-      {/* Phones: the tabs already say where you are; the stock search comes first. */}
-      <div className="max-md:hidden"><PageHeader icon={Boxes} title={t('stockControl')} /></div>
+    <div className={`${CLASSES.contentWrap} stock-workspace overflow-x-clip`}>
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <h1 className="hidden text-[28px] font-semibold leading-tight tracking-tight md:block">{t('stockControl')}</h1>
+        {tabsBar}
+      </header>
 
       <NeedsYou
+        hi={language === 'hi'}
+        filtered={activeTableView === 'items' && emptyOnly && !stockMode}
         waiting={waiting}
-        outOfStock={outOfStock}
-        onOutOfStock={() => { setStockSort({ key: 'whole', direction: 'asc' }); setActiveTableView('items'); }}
+        outOfStock={activeTableView === 'items' && stockLocation && !stockMode
+          ? inventoryAt(data?.activeItems || [], stockLocation, stockMode).filter(outOfStockItem).length : outOfStock}
+        onOutOfStock={stockMode ? null : () => {
+          setEmptyOnly(activeTableView !== 'items' || !emptyOnly);
+          setActiveTableView('items');
+          window.history.replaceState(null, '', '/stock?view=items');
+        }}
         toLoad={toLoad}
         onToLoad={['admin', 'manager', 'stock_maintainer'].includes(accessRole) ? () => { setActiveTableView('dispatches'); handleNewDispatch(); } : null}
         t={t}
       />
 
-      {(goalCard || sellFirstCard) && (
-        // Phones fold these into Insights under the stock search (StockItemsTable).
-        <div className="space-y-4 max-md:hidden sm:space-y-6">{goalCard}{sellFirstCard}</div>
-      )}
-
-      {activeTableView === 'items' && (
+      {activeTableView === 'items' && !data ? <div className="glass-panel rounded-lg p-4"><ListSkeleton rows={8} /></div> : null}
+      {activeTableView === 'items' && data ? (
         <div className="space-y-6">
           <StockItemsTable
-            tabs={tabsBar}
+            resetEmpty={() => setEmptyOnly(false)}
             allItems={data?.activeItems || []}
-            kpis={<StockStatsGrid {...stockStats} />}
+            kpis={<StockStatsGrid {...stockStats} scoped={Boolean(stockLocation)} allLabel={t('allLocations')} />}
             insightsLabel={goalCard ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="text-foreground">{monthlyGoal} · {pct}%</span>
@@ -1659,11 +1686,10 @@ export default function StockDashboard() {
             myGodownId={suggestions.myGodownId}
           />
         </div>
-      )}
+      ) : null}
 
       {activeTableView === 'showroom' && (
         <ShowroomPanel
-          tabs={tabsBar}
           onMove={WRITE_ROLES.includes(accessRole) ? () => { setActiveTableView('items'); setToast({ type: 'success', message: t('pickToMove') }); } : null}
           tc={tc}
           pageSize={pageSize}
@@ -1674,10 +1700,8 @@ export default function StockDashboard() {
 
       {activeTableView === 'purchases' && (
         <PurchasesPanel
-          tabs={tabsBar}
           arrivalForm={arrivalForm}
           arrivalItemsFieldArray={arrivalItemsFieldArray}
-          arrivalWatchedItems={arrivalItems}
           arrivalSheetOpen={arrivalSheetOpen}
           setArrivalSheetOpen={setArrivalSheetOpen}
           arrivalAttachments={arrivalAttachments}
@@ -1706,7 +1730,6 @@ export default function StockDashboard() {
           tc={tc}
           language={language}
           userRole={accessRole}
-          onNewArrival={handleNewArrival}
           arrivalDraft={arrivalDraft}
           ordersOpen={ordersOpen}
           setOrdersOpen={setOrdersOpen}
@@ -1731,7 +1754,6 @@ export default function StockDashboard() {
 
       {activeTableView === 'dispatches' && (
         <DispatchesPanel
-          tabs={tabsBar}
           dispatchForm={dispatchForm}
           dispatchItemsFieldArray={dispatchItemsFieldArray}
           dispatchSheetOpen={dispatchSheetOpen}

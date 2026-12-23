@@ -15,8 +15,7 @@ import { PageHeader } from '../../components/page-header';
 import { STATUS_TONE } from '../../components/credit-notes';
 import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib/stock-utils';
 import { ErrorBox } from '../../components/error-box';
-
-const shortDate = (iso) => (iso ? iso.split('-').reverse().join('-') : '');
+import { formatDay } from '@/lib/dates.mjs';
 
 function List({ title, rows, empty, children }) {
   return (
@@ -78,7 +77,7 @@ export default function CustomerPage() {
             <li key={`${row.source}-${row.id}`}>
               <Link href={`${row.source === 'tally' ? `/stock/invoices/tally/${row.id}` : `/stock/invoices/${row.id}`}?from=/stock/customers/${customer.id}`} className={ROW}>
                 <span className="min-w-0">
-                  <span className="block truncate font-medium text-foreground">{row.number || `${t('estimate')} #${row.id}`}{row.tallyNumber && row.tallyNumber !== row.number ? ` · Tally ${row.tallyNumber}` : ''}</span>
+                  <span className="block [overflow-wrap:anywhere] font-medium text-foreground">{row.number || `${t('estimate')} #${row.id}`}{row.tallyNumber && row.tallyNumber !== row.number ? ` · Tally ${row.tallyNumber}` : ''}</span>
                   <span className="text-xs text-muted-foreground">{formatDateTime(row.date)}{row.source === 'tally' ? ` · ${t('billedInTally')}` : ''}</span>
                 </span>
                 <span className="shrink-0 text-right">
@@ -99,8 +98,8 @@ export default function CustomerPage() {
           {(row) => (
             <li key={row.itemId} className={ROW}>
               <span className="min-w-0">
-                <span className="block truncate font-medium text-foreground">{row.name}</span>
-                <span className="text-xs text-muted-foreground">{row.sku} · {shortDate(row.soldOn)}</span>
+                <span className="block [overflow-wrap:anywhere] font-medium text-foreground">{row.name}</span>
+                <span className="text-xs text-muted-foreground">{row.sku} · {formatDay(row.soldOn)}</span>
               </span>
               <span className="shrink-0 text-right">
                 <span className="block font-semibold tabular-nums">{formatRupees(row.rate)}</span>
@@ -114,7 +113,7 @@ export default function CustomerPage() {
             // Two links in one row: the dispatch, and the invoice its number names.
             <li key={row.id} className={ROW}>
               <span className="min-w-0">
-                <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className="block truncate font-medium text-foreground hover:underline">{row.shipment_number}</Link>
+                <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${row.id}`} className="block [overflow-wrap:anywhere] font-medium text-foreground hover:underline">{row.shipment_number}</Link>
                 <span className="text-xs text-muted-foreground">
                   {row.invoice_number ? (
                     invoiceHref(row, accessRole)

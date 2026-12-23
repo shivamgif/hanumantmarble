@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+import { CHIP_ROW_CLASS, PILL_BUTTON_CLASS } from '../../lib/stock-utils';
 import {
   AnalyticsCard,
   CsvExportButton,
@@ -50,6 +50,7 @@ import { deriveStreak, streakTier, goalTier, goalPercent, projectMonth } from '.
 import { ACTIVE_DOT, BAR, BAR_CURSOR, CHART_MARGIN, DataTable, GRID, KitTooltip, LINE_CURSOR, Legend, OTHER, RankedBars, SERIES, ScopeTag, Sparkline, X_AXIS, Y_AXIS, useTableView } from './chart-kit';
 import { SelectField } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { formatDay } from '@/lib/dates.mjs';
 
 const KNOWN_STATUSES = ['draft', 'dispatched', 'delivered', 'cancelled'];
 
@@ -69,11 +70,7 @@ function formatMonthKey(key, locale) {
   return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, 1));
 }
 
-function formatDay(value, locale) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
-}
+const shortDay = (value, locale) => formatDay(value, { year: false, locale }) || '—';
 
 // One person's own numbers: headline tiles, what to do next, the six-month
 // trend, recent dispatches.
@@ -446,7 +443,7 @@ function FollowUpsCard({ customers, lead, today }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-foreground">{c.name}</p>
                 <p className="text-xs tabular-nums text-muted-foreground">
-                  {t('lastOrder', { date: formatDay(c.lastOrderOn, locale), days: quietDays })}
+                  {t('lastOrder', { date: shortDay(c.lastOrderOn, locale), days: quietDays })}
                 </p>
               </div>
               <div className="shrink-0 text-right text-xs tabular-nums">
@@ -575,7 +572,7 @@ function RecentDispatches({ rows }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-foreground">{d.customerName || '—'}</p>
                 <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                  {d.shipmentNumber || `#${d.id}`} · {formatDay(d.dispatchDate, locale)}
+                  {d.shipmentNumber || `#${d.id}`} · {shortDay(d.dispatchDate, locale)}
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1"><DispatchStatus d={d} t={t} /></div>
               </div>
@@ -587,7 +584,7 @@ function RecentDispatches({ rows }) {
       <div className="hidden overflow-x-auto sm:block">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-border text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
               <th className="py-2 pr-3 font-semibold">{t('colShipment')}</th>
               <th className="py-2 pr-3 font-semibold">{t('colDate')}</th>
               <th className="py-2 pr-3 font-semibold">{t('colCustomer')}</th>
@@ -601,7 +598,7 @@ function RecentDispatches({ rows }) {
                 <td className="py-2 pr-3 font-medium">
                   <Link href={href(d)} className="text-brand-primary underline-offset-2 hover:underline">{d.shipmentNumber || `#${d.id}`}</Link>
                 </td>
-                <td className="py-2 pr-3 tabular-nums text-muted-foreground">{formatDay(d.dispatchDate, locale)}</td>
+                <td className="py-2 pr-3 tabular-nums text-muted-foreground">{shortDay(d.dispatchDate, locale)}</td>
                 <td className="max-w-[16rem] truncate py-2 pr-3 text-foreground">{d.customerName || '—'}</td>
                 <td className="py-2 pr-3"><div className="flex flex-wrap gap-1"><DispatchStatus d={d} t={t} /></div></td>
                 <td className="py-2 text-right font-semibold tabular-nums text-foreground">{formatINR(d.totalValue)}</td>
@@ -676,7 +673,8 @@ export function StockHealthScorecard({ data, stockRisk, approvalOps, periodTotal
             ) : null}
           </div>
           <div className={`mt-2 text-3xl font-semibold tracking-tight tabular-nums ${m.tone || 'text-foreground'}`}>{m.value}</div>
-          <div className="mt-1 truncate text-xs text-muted-foreground">{m.sub}</div>
+          <div className="mt-1 text-xs text-muted-foreground">{m.sub}</div>
+          {m.spark && range?.from && range?.to && <p className="mt-1 text-xs text-muted-foreground">{formatRangeLabel(range)}</p>}
           <div className="mt-auto pt-3">
             {m.spark || (m.meter != null ? (
               <div>
@@ -693,7 +691,7 @@ export function StockHealthScorecard({ data, stockRisk, approvalOps, periodTotal
   );
 }
 
-export function HeroCallouts({ stockedOut, waiting, pendingDispatches, oldestPendingHours, salespeopleBehindPace, onNavigate }) {
+export function HeroCallouts({ stockedOut, waiting, countsLoading, pendingDispatches, oldestPendingHours, salespeopleBehindPace, onNavigate }) {
   const { language } = useLanguage();
   const t = (key) => getTranslation(`stock.analytics.${key}`, language);
   const td = (key) => getTranslation(`stock.dashboard.${key}`, language);
@@ -701,9 +699,10 @@ export function HeroCallouts({ stockedOut, waiting, pendingDispatches, oldestPen
   const open = waiting ? [
     [waiting.shipments || 0, td('toApproveStock'), '/stock/admin'],
     [waiting.requests || 0, td('toFix'), '/stock/admin?focus=change-requests'],
-    [waiting.invoices || 0, td('toApproveEstimates'), '/stock/invoices?tab=pending'],
+    [waiting.invoices || 0, td('toApproveEstimates'), '/stock/invoices?tab=review'],
   ].filter(([count]) => count > 0) : [[pendingDispatches, t('approvalsWaiting'), 'widget-pending']];
-  const queues = open.length ? open : [[0, t('approvalsWaiting'), 'widget-pending']];
+  // No figure until the shared counts arrive: dispatches alone read lower, then jumped.
+  const queues = countsLoading ? [] : open.length ? open : [[0, t('approvalsWaiting'), 'widget-pending']];
   const pills = [
     {
       icon: PackageX,
@@ -733,7 +732,7 @@ export function HeroCallouts({ stockedOut, waiting, pendingDispatches, oldestPen
     },
   ];
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className={CHIP_ROW_CLASS}>
       {pills.map((p) => (
         <button
           key={p.label}
@@ -744,7 +743,7 @@ export function HeroCallouts({ stockedOut, waiting, pendingDispatches, oldestPen
           <p.icon className="h-3.5 w-3.5 shrink-0" />
           <span className="tabular-nums text-sm leading-none">{p.value}</span>
           <span className="whitespace-nowrap">{p.label}</span>
-          {p.hint ? <span className="whitespace-nowrap text-[11px] opacity-70">· {p.hint}</span> : null}
+          {p.hint ? <span className="whitespace-nowrap text-xs opacity-80">· {p.hint}</span> : null}
         </button>
       ))}
     </div>
@@ -1142,40 +1141,21 @@ export function PendingQueueWidget({ items, onApprove, onReject, actionLoading }
             const ageColor = hrs > 48 ? 'bg-muted text-rose-700  dark:text-rose-400' : hrs > 24 ? 'bg-muted text-amber-700  dark:text-amber-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
             const isLoading = actionLoading === `${item.id}`;
             return (
-              <div key={item.id} className="flex items-center gap-2 py-2 border-b border-slate-100 dark:border-slate-800/40 last:border-b-0">
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{item.shipment_number}</p>
-                  <p className="text-[11px] text-slate-400 font-bold truncate">{item.customer_name || '—'} · {item.salesperson_name || '—'}</p>
+              <div key={item.id} className="flex flex-wrap items-center gap-2 py-2 border-b border-slate-100 dark:border-slate-800/40 last:border-b-0">
+                <div className="min-w-0 grow basis-36">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]">{item.customer_name || item.shipment_number}</p>
+                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.salesperson_name || '—'}</p>
                 </div>
                 <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-lg tabular-nums ${ageColor}`}>{formatHours(hrs)}</span>
-                <div className="flex gap-1 shrink-0">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        disabled={isLoading || !onApprove}
-                        onClick={() => onApprove?.(item)}
-                        className="p-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white transition disabled:opacity-50 focus-ring"
-                      >
-                        {isLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t('approve')}</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        disabled={isLoading || !onReject}
-                        onClick={() => onReject?.(item)}
-                        className="p-2 rounded-lg bg-rose-500 hover:bg-rose-600 text-white transition disabled:opacity-50 focus-ring"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t('reject')}</TooltipContent>
-                  </Tooltip>
-                </div>
+                {onApprove && onReject ? (
+                  <div className="ml-auto flex shrink-0 gap-1" role="group" aria-label={item.shipment_number}>
+                    <button type="button" disabled={isLoading} onClick={() => onReject(item)}
+                      className="stock-control min-h-9 rounded-xl px-3 text-[13px] font-medium text-rose-700 hover:bg-muted disabled:opacity-50 dark:text-rose-300">{t('reject')}</button>
+                    <button type="button" disabled={isLoading} onClick={() => onApprove(item)} className={PILL_BUTTON_CLASS}>
+                      {isLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t('approve')}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -1291,11 +1271,11 @@ export function PriceDispersionWidget({ rows, onDrill }) {
         <table className="w-full text-left text-sm min-w-[640px]">
           <thead>
             <tr className="border-b border-border/60">
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('itemName')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('typicalRate')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('rateRange')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('belowTypical')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('uplift')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('itemName')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('typicalRate')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('rateRange')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('belowTypical')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('uplift')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40">
@@ -1414,11 +1394,11 @@ export function RiskInventoryTable({ divisionRisk, query }) {
         <table className="w-full text-left text-sm min-w-[600px]">
           <thead>
             <tr className="border-b border-border/60">
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t('divisionName')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('available')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('outOfStock')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('lowStock')}</th>
-              <th className="px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">{t('status')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground">{t('divisionName')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('available')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('outOfStock')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('lowStock')}</th>
+              <th className="px-6 py-4 text-xs font-medium text-muted-foreground text-right">{t('status')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40">

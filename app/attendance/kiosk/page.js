@@ -86,8 +86,20 @@ function KioskInner() {
     return () => clearTimeout(timer);
   }, [status, loadRoster]);
 
+  // A shared device must not keep a partial PIN or a previous visitor's search.
+  useEffect(() => {
+    if (busy || status.kind === 'success' || (!search && !selected)) return;
+    const timer = setTimeout(() => {
+      setSelected(null);
+      setSearch('');
+      setPin('');
+      setStatus({ kind: '', message: '' });
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, [selected, search, pin, busy, status.kind]);
+
   async function submit(nextPin) {
-    if (!selected || nextPin.length < 4) return;
+    if (busy || !selected || nextPin.length < 4) return;
     setBusy(true);
     try {
       const res = await fetch('/api/stock/attendance/kiosk', {
@@ -139,9 +151,11 @@ function KioskInner() {
       <div className="flex min-h-screen items-center justify-center p-6">
         <div className="max-w-sm text-center">
           <h1 className="text-xl font-bold">{t('notPaired')}</h1>
-          <p className="mt-2 text-sm font-bold text-slate-500">
-            {status.message || t('pairHint')}
-          </p>
+          <p className="mt-2 text-sm text-muted-foreground">{t('pairHint')}</p>
+          {pairToken && status.message ? <p role="alert" className="mt-2 text-sm font-medium text-rose-700 dark:text-rose-400">{status.message}</p> : null}
+          <button type="button" onClick={loadRoster} className="mt-6 min-h-11 rounded-lg bg-primary px-6 text-sm font-semibold text-primary-foreground transition active:scale-[0.97]">
+            {t('checkAgain')}
+          </button>
         </div>
       </div>
     );
@@ -228,7 +242,7 @@ function KioskInner() {
         </>
       ) : (
         <div className="mx-auto max-w-xs">
-          <p className="text-center text-lg font-bold">{selected.name}</p>
+          <p className="text-center text-lg font-bold [overflow-wrap:anywhere]">{selected.name}</p>
           <p className="mb-4 text-center text-xs font-medium text-slate-500">
             {selected.isClockedIn ? t('enterPinOut') : t('enterPinIn')}
           </p>

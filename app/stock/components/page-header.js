@@ -2,14 +2,13 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 
 /**
- * The one page header in the stock app: optional breadcrumb, an icon chip in
- * the company accent, the title, a subtitle, and actions on the right.
+ * The one page header in the stock app: optional breadcrumb, title, subtitle and actions.
  * crumbs: [{ label, href? }] — the last one is the current page.
  */
-export function PageHeader({ icon: Icon, crumbs, title, subtitle, actions }) {
+export function PageHeader({ crumbs, title, subtitle, actions }) {
   return (
-    <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0 space-y-2">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0 flex-auto space-y-1">
         {crumbs?.length ? (
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
             {crumbs.map(({ label, href }, index) => (
@@ -25,16 +24,11 @@ export function PageHeader({ icon: Icon, crumbs, title, subtitle, actions }) {
           </nav>
         ) : null}
         <div className="flex items-center gap-2">
-          {Icon ? (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-brand-primary">
-              <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
-            </span>
-          ) : null}
-          <h1 className="page-title truncate">{title}</h1>
+          <h1 className="text-[26px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h1>
         </div>
         {subtitle ? <p className="max-w-3xl text-sm text-muted-foreground">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }

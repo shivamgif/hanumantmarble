@@ -34,10 +34,12 @@ export function ItemInputs({ mode, item, edits, setEdits, t, godownId = null }) 
             step={['sqft', 'listRate', 'minRate'].includes(field) ? '0.01' : '1'}
             inputMode="decimal"
             value={edits[item.id]?.[field] ?? value ?? ''}
-            placeholder={placeholder == null ? '—' : String(placeholder)}
+            placeholder={mode === 'move' ? '' : placeholder == null ? '—' : String(placeholder)}
             onChange={(e) => { const typed = e.target.value; setEdits((all) => ({ ...all, [item.id]: { ...all[item.id], [field]: typed } })); }}
             className={`${FORM_INPUT_CLASS} tabular-nums`}
           />
+          {/* Stays when typing starts: how much there is to send. */}
+          {mode === 'move' ? <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">{t('moveOf').replace('{n}', Number(placeholder || 0).toLocaleString('en-IN'))}</span> : null}
         </label>
       ))}
     </div>
@@ -81,7 +83,7 @@ export function ItemEditBar({ mode, edits, onDone, onToast, t, godowns = [], god
           <GodownSelect godowns={godowns} value={godownId ?? ''} onChange={onGodown} label={t('moveFrom')} className="w-44" />
           <GodownSelect godowns={godowns.filter((g) => String(g.id) !== String(godownId))} value={toGodownId ?? ''} onChange={onToGodown} label={t('moveTo')} className="w-44" />
           {/* Always said in words: with two godowns there is no "to" to pick. */}
-          <p className="grid gap-1.5 self-start"><span className={FORM_LABEL_CLASS}>{t('moveRoute')}</span><b className="text-sm leading-9">{nameOf(godownId)} → {nameOf(toGodownId)}</b></p>
+          <p className="grid self-start"><span className={FORM_LABEL_CLASS}>{t('moveRoute')}</span><b className="text-sm leading-9">{nameOf(godownId)} → {nameOf(toGodownId)}</b></p>
           <div className="w-40 self-end"><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('notes')} aria-label={t('notes')} className={FORM_INPUT_CLASS} /></div>
         </>
       ) : null}

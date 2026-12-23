@@ -32,7 +32,7 @@ export function MonthPicker({ value, onChange, max, className, disabled }) {
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="outline" disabled={disabled} className={cn("justify-start rounded-lg text-left font-semibold", className)}>
+        <Button variant="outline" size="sm" disabled={disabled} className={cn("justify-start text-left font-normal", className)}>
           <CalendarIcon className="mr-2 h-4 w-4" />
           {selectedYear ? `${MONTHS[selectedMonth - 1]} ${selectedYear}` : "Pick a month"}
         </Button>

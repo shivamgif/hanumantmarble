@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { AUTO_CLOSED_NOTE, classifyDay, entryMinutes, istMonth } from '@/lib/attendance.mjs';
+import { AUTO_CLOSED_NOTE, entryMinutes, istMonth, toIsoDate } from '@/lib/attendance.mjs';
+import { dailyArrivals, periodDates } from '@/lib/attendance-register.mjs';
 import { DATE_RE, IST_NOW, MONTH_RE, loadSettings, serializeEntry } from '@/lib/attendance-db';
 
 /**
@@ -49,7 +50,14 @@ export const GET = stockRoute(async function GET(request) {
     scopeUserId = parsed;
   }
 
+  // Calendar context belongs only to the authorised team register.
+  const period = searchParams.get('period');
+  if (period && (!scopeAll || !date || !['day', 'week', 'month'].includes(period))) {
+    return NextResponse.json({ error: 'Invalid register request' }, { status: 400 });
+  }
+
   try {
+    const dates = period ? periodDates(date, period) : null;
     const settings = await loadSettings();
     const params = [];
     const where = ['e.is_active'];
@@ -58,7 +66,10 @@ export const GET = stockRoute(async function GET(request) {
       params.push(scopeUserId);
       where.push(`e.user_id = $${params.length}`);
     }
-    if (date) {
+    if (dates) {
+      params.push(dates[0], dates.at(-1));
+      where.push(`e.work_date BETWEEN $${params.length - 1}::date AND $${params.length}::date`);
+    } else if (date) {
       params.push(date);
       where.push(`e.work_date = $${params.length}::date`);
     } else {
@@ -73,23 +84,29 @@ export const GET = stockRoute(async function GET(request) {
          JOIN stock_app_users u ON u.id = e.user_id
          LEFT JOIN stock_locations l ON l.id = e.location_id
         WHERE ${where.join(' AND ')}
-        ORDER BY e.work_date DESC, e.clock_in_at DESC`,
+        ORDER BY e.work_date DESC, e.clock_in_at DESC, e.id DESC`,
       params
     );
 
-    const entries = rows.map((row) => {
-      const minutes = entryMinutes(row);
-      const verdict = classifyDay(minutes, row.clock_in_at, settings);
-      return {
-        ...serializeEntry(row),
-        user_name: row.user_name,
-        location_name: row.location_name,
-        workedMinutes: minutes,
-        isLate: verdict.isLate,
-        lateMinutes: verdict.lateMinutes,
-        isOpen: !row.clock_out_at,
+    const entries = dailyArrivals(rows.map((row) => ({
+      ...serializeEntry(row),
+      workedMinutes: entryMinutes(row),
+      isOpen: !row.clock_out_at,
+    })), settings);
+
+    let calendar = {};
+    if (dates) {
+      const range = [dates[0], dates.at(-1)];
+      const [leave, holidays] = await Promise.all([
+        sql(`SELECT user_id, from_date, to_date FROM stock_leave_requests
+              WHERE status = 'approved' AND to_date >= $1::date AND from_date <= $2::date`, range),
+        sql('SELECT holiday_date FROM stock_holidays WHERE holiday_date BETWEEN $1::date AND $2::date', range),
+      ]);
+      calendar = {
+        leave: leave.map((r) => ({ ...r, from_date: toIsoDate(r.from_date), to_date: toIsoDate(r.to_date) })),
+        holidays: holidays.map((r) => toIsoDate(r.holiday_date)),
       };
-    });
+    }
 
     // "Who is in right now" for the team view — a single extra query rather
     // than making the client diff the list.
@@ -133,6 +150,7 @@ export const GET = stockRoute(async function GET(request) {
 
     return NextResponse.json({
       entries,
+      ...calendar,
       onDuty,
       needsReview,
       settings,

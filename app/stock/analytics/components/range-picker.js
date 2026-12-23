@@ -7,6 +7,7 @@ import { CalendarRange, Check, ChevronDown } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RANGE_PRESETS, istToday } from '@/lib/analytics-range.mjs';
 import { formatRangeLabel } from '../../components/dashboard-ui';
+import { FORM_INPUT_CLASS } from '../../lib/stock-utils';
 
 export function RangePicker({ value, onChange, t }) {
   const [open, setOpen] = useState(false);
@@ -29,7 +30,7 @@ export function RangePicker({ value, onChange, t }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-ring"
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-muted focus-ring"
         >
           <CalendarRange className="h-4 w-4 text-muted-foreground" />
           <span>{label}</span>
@@ -76,14 +77,14 @@ export function RangePicker({ value, onChange, t }) {
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1 text-[11px] text-muted-foreground">
               {t('rangeFrom')}
-              <input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground focus-ring" />
+              <input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} className={`${FORM_INPUT_CLASS} px-2 text-xs`} />
             </label>
             <label className="space-y-1 text-[11px] text-muted-foreground">
               {t('rangeTo')}
-              <input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground focus-ring" />
+              <input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} className={`${FORM_INPUT_CLASS} px-2 text-xs`} />
             </label>
           </div>
-          <button type="submit" className="h-8 w-full rounded-md bg-primary text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-ring">
+          <button type="submit" className="h-9 w-full rounded-lg bg-primary text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-ring">
             {t('applyRange')}
           </button>
         </form>

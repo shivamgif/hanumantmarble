@@ -14,6 +14,8 @@ import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PR
 import { ErrorBox } from './error-box';
 import { formatRupees } from './invoice-form';
 import { BillAllocator, drCr } from './voucher-form';
+import { formatDay, formatDayTime } from '@/lib/dates.mjs';
+import { MonthPicker } from '@/components/ui/month-picker';
 
 async function readJson(response) {
   const json = await response.json().catch(() => ({}));
@@ -44,10 +46,10 @@ const STATUS_TONE = {
 
 const monthStart = () => `${istToday().slice(0, 8)}01`;
 
-function Empty({ state, t }) {
+function Empty({ state, t, children }) {
   if (state.loading) return <div className="space-y-2 py-2" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-10 skeleton rounded-lg" />)}</div>;
   if (state.error) return <ErrorBox error={state.error} />;
-  return <p className="py-8 text-center text-sm text-slate-400">{t('nothingHere')}</p>;
+  return children || <p className="py-8 text-center text-sm text-muted-foreground">{t('nothingHere')}</p>;
 }
 
 /** Lines of one voucher, loaded on expand. */
@@ -95,6 +97,7 @@ export function DayBookPanel({ business, role, me, isApprover, refreshKey, onCha
   }, [notify, onChanged, t]);
 
   const vouchers = state.data?.vouchers || [];
+  const filtered = Object.values(filters).some(Boolean);
   return (
     <section className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
       <div className="flex flex-wrap items-end gap-2 border-b border-border p-4">
@@ -119,7 +122,15 @@ export function DayBookPanel({ business, role, me, isApprover, refreshKey, onCha
           </SelectField>
         </label>
       </div>
-      {!vouchers.length ? <Empty state={state} t={t} /> : (
+      {!vouchers.length ? (
+        <Empty state={state} t={t}>
+          {/* Say what the list holds and offer the one way on: the dates it may be hiding behind. */}
+          <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+            <p className="max-w-md text-sm text-muted-foreground">{t(filtered ? 'dayBookFiltered' : 'dayBookEmpty')}</p>
+            {filtered ? <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setFilters({ from: '', to: '', type: '', status: '' })}>{t('showAllEntries')}</button> : null}
+          </div>
+        </Empty>
+      ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-muted/60 text-left text-xs text-slate-500">
@@ -139,7 +150,7 @@ export function DayBookPanel({ business, role, me, isApprover, refreshKey, onCha
                           {expanded === v.id ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                         </button>
                       </td>
-                      <td className="px-2 py-2 tabular-nums">{v.voucher_date}</td>
+                      <td className="px-2 py-2 tabular-nums">{formatDay(v.voucher_date)}</td>
                       <td className="px-2">{v.voucher_number || '—'}</td>
                       <td className="px-2">{t(v.voucher_type)}</td>
                       <td className="px-2">
@@ -264,8 +275,8 @@ export function OutstandingPanel({ business, refreshKey, t }) {
                       {party.bills.map((bill) => (
                         <tr key={bill.billRef} className="border-t border-border/50">
                           <td className="py-1">{bill.billRef}</td>
-                          <td>{bill.billDate}</td>
-                          <td>{t('due')} {bill.dueDate}</td>
+                          <td>{formatDay(bill.billDate)}</td>
+                          <td>{t('due')} {formatDay(bill.dueDate)}</td>
                           <td className={bill.daysPastDue > 0 ? 'text-rose-600' : 'text-slate-500'}>{bill.daysPastDue > 0 ? `${bill.daysPastDue} ${t('daysOverdue')}` : t('current')}</td>
                           <td className="text-right tabular-nums">{formatRupees(bill.amount)}</td>
                         </tr>
@@ -343,10 +354,10 @@ export function LedgersPanel({ business, isApprover, refreshKey, onChanged, noti
                       <td className="px-2">
                         <div className="flex gap-1">
                           <input value={editing.pan} maxLength={10} placeholder="PAN" aria-label="PAN" onChange={(e) => setEditing({ ...editing, pan: e.target.value.toUpperCase() })} className={`${FORM_INPUT_CLASS} w-28  uppercase`} />
-                          <select value={editing.tdsSection} aria-label={t('tdsSection')} onChange={(e) => setEditing({ ...editing, tdsSection: e.target.value })} className={`${FORM_INPUT_CLASS} w-40`}>
+                          <SelectField value={editing.tdsSection} aria-label={t('tdsSection')} onChange={(e) => setEditing({ ...editing, tdsSection: e.target.value })} className={`${FORM_INPUT_CLASS} w-40`}>
                             <option value="">{t('noTds')}</option>
                             {Object.entries(TDS_SECTIONS).map(([key, rule]) => <option key={key} value={key}>{key} · {rule.label}</option>)}
-                          </select>
+                          </SelectField>
                         </div>
                       </td>
                     </>
@@ -420,7 +431,7 @@ function TallyExportCard({ business, lastExportedAt, onChanged, notify, t }) {
         <button type="submit" disabled={busy} className={PILL_PRIMARY_BUTTON_CLASS}><Download className="h-3.5 w-3.5" /> {t('tallyDownload')}</button>
       </div>
       <p className="text-xs text-slate-500">
-        {t('tallyLastExport')}: {lastExportedAt ? new Date(lastExportedAt).toLocaleString('en-IN') : t('tallyNever')}
+        {t('tallyLastExport')}: {formatDayTime(lastExportedAt) || t('tallyNever')}
       </p>
     </form>
   );
@@ -528,7 +539,7 @@ export function SetupPanel({ business, isApprover, refreshKey, onChanged, notify
             onChange={(e) => setStartDate(e.target.value)} className={`${FORM_INPUT_CLASS} w-44`} aria-label={t('booksStart')} />
           {isApprover ? (
             <button type="button" disabled={busy || !startDate || startDate === setup.business.books_start_date} className={PILL_PRIMARY_BUTTON_CLASS}
-              onClick={() => run({ action: 'start', booksStartDate: startDate }, () => `${t('booksStart')}: ${startDate}`)}>{t('save')}</button>
+              onClick={() => run({ action: 'start', booksStartDate: startDate }, () => `${t('booksStart')}: ${formatDay(startDate)}`)}>{t('save')}</button>
           ) : null}
         </div>
         <p className="text-xs text-slate-500">{t('posted')}: {setup.counts.posted} · {t('draft')}: {setup.counts.drafts}</p>
@@ -547,7 +558,7 @@ export function SetupPanel({ business, isApprover, refreshKey, onChanged, notify
         <h3 className="font-semibold">{t('openingImport')}</h3>
         <p className="text-xs text-slate-500">{t('openingHint')}</p>
         {setup.opening ? (
-          <p className="text-sm">{setup.opening.voucher_number} · {setup.opening.voucher_date} · {formatRupees(setup.opening.amount)}</p>
+          <p className="text-sm">{setup.opening.voucher_number} · {formatDay(setup.opening.voucher_date)} · {formatRupees(setup.opening.amount)}</p>
         ) : null}
         {isApprover && setup.business.books_start_date ? (
           <form className="space-y-2" onSubmit={async (e) => {
@@ -644,7 +655,7 @@ export function GstReturnsPanel({ business, isApprover, refreshKey, onChanged, n
     <section className="space-y-4">
       <div className="glass-panel flex flex-wrap items-end gap-2 rounded-lg p-4">
         <label className="text-xs"><span className={FORM_LABEL_CLASS}>{t('gstMonth')}</span>
-          <input type="month" value={month} max={istToday().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} className={`${FORM_INPUT_CLASS} w-44`} />
+          <MonthPicker value={month} max={istToday().slice(0, 7)} onChange={setMonth} className="w-44" />
         </label>
         <p className="min-w-[14rem] flex-1 text-xs text-slate-500">{t('gstHint')}</p>
       </div>
@@ -873,6 +884,8 @@ export function ReportsPanel({ business, refreshKey, t }) {
   const warnings = data ? [
     data.stockUncosted ? t('reportUncosted', { count: data.stockUncosted }) : null,
     data.stockIsCompanyWide && ['pl', 'bs', 'stock'].includes(kind) ? t('reportStockCompanyWide') : null,
+    // Without an opening stock the whole closing stock would read as profit.
+    kind === 'pl' && data.pl?.trading.closingStock && !data.pl.trading.openingStock ? t('reportNoOpeningStock') : null,
   ].filter(Boolean) : [];
 
   return (
@@ -994,7 +1007,7 @@ export function ReportsPanel({ business, refreshKey, t }) {
                   <thead className="text-xs text-slate-500"><tr><th className="px-2 py-1 text-left">{t('date')}</th><th className="px-2 py-1 text-left">{t('party')}</th><th className="px-2 py-1 text-left">PAN</th><th className="px-2 py-1 text-left">{t('tdsSection')}</th><th className="px-2 py-1 text-right">{t('tdsBase')}</th><th className="px-2 py-1 text-right">%</th><th className="px-2 py-1 text-right">TDS</th></tr></thead>
                   <tbody className="divide-y divide-border">
                     {data.tds.rows.map((r) => (
-                      <tr key={`${r.voucher_number}-${r.date}`}><td className="px-2 py-1">{r.date}</td><td className="px-2 py-1">{r.party}</td><td className="px-2 py-1  text-xs">{r.pan || '—'}</td><td className="px-2 py-1">{r.section}</td>
+                      <tr key={`${r.voucher_number}-${r.date}`}><td className="px-2 py-1">{formatDay(r.date)}</td><td className="px-2 py-1">{r.party}</td><td className="px-2 py-1  text-xs">{r.pan || '—'}</td><td className="px-2 py-1">{r.section}</td>
                         <td className="px-2 py-1 text-right tabular-nums">{money2(r.base)}</td><td className="px-2 py-1 text-right">{r.rate}</td><td className="px-2 py-1 text-right tabular-nums">{money2(r.tds)}</td></tr>
                     ))}
                   </tbody>

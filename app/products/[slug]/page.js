@@ -29,6 +29,8 @@ import { cn } from '@/lib/utils';
 export default function ProductPage() {
   const params = useParams();
   const { language } = useLanguage();
+  const hi = language === 'hi';
+  const [shareMessage, setShareMessage] = useState('');
   const { addItem } = useCart();
   const product = getProductBySlug(params.slug);
   
@@ -44,12 +46,12 @@ export default function ProductPage() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="bg-card border border-border shadow-card p-8 text-center max-w-md">
           <Package className="h-16 w-16 mx-auto text-muted-foreground mb-4" />
-          <h1 className="font-semibold tracking-tight text-2xl mb-2">Product Not Found</h1>
-          <p className="text-muted-foreground mb-6">The product you're looking for doesn't exist or has been removed.</p>
+          <h1 className="font-semibold tracking-tight text-2xl mb-2">{hi ? "उत्पाद नहीं मिला" : "Product Not Found"}</h1>
+          <p className="text-muted-foreground mb-6">{hi ? "यह उत्पाद उपलब्ध नहीं है।" : "The product you're looking for doesn't exist or has been removed."}</p>
           <Button asChild className="rounded-full">
             <Link href="/#products">
               <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Products
+              {hi ? "उत्पाद देखें" : "Back to Products"}
             </Link>
           </Button>
         </Card>
@@ -113,7 +115,7 @@ export default function ProductPage() {
                   {/* Badges */}
                   <div className="absolute top-4 left-4 flex flex-col gap-2">
                     {product.inStock && (
-                      <Badge className="bg-green-500/90 text-white border-0">In Stock</Badge>
+                      <Badge className="bg-green-500/90 text-white border-0">{hi ? "स्टॉक में" : "In Stock"}</Badge>
                     )}
                     <Badge variant="secondary" className="bg-primary/10 text-primary border-0">
                       {productCategory}
@@ -151,6 +153,7 @@ export default function ProductPage() {
                 {product.variants.map((variant) => (
                   <button
                     key={variant.id}
+                    aria-pressed={selectedVariant?.id === variant.id}
                     onClick={() => setSelectedVariant(variant)}
                     className={cn(
                       "relative flex-shrink-0 w-20 h-20 rounded-xl overflow-hidden border-2 transition duration-300",
@@ -182,6 +185,7 @@ export default function ProductPage() {
                 {product.variants.map((variant) => (
                   <button
                     key={variant.id}
+                    aria-pressed={selectedVariant?.id === variant.id}
                     onClick={() => setSelectedVariant(variant)}
                     className={cn(
                       "px-4 py-2 rounded-full text-sm font-medium transition duration-300",
@@ -220,18 +224,21 @@ export default function ProductPage() {
 
             {/* Quantity Selector */}
             <div className="flex items-center gap-4">
-              <span className="font-medium">Quantity:</span>
+              <span className="font-medium">{hi ? "मात्रा" : "Quantity:"}</span>
               <div className="flex items-center rounded-full border border-border overflow-hidden">
                 <button
+                  aria-label={hi ? 'मात्रा घटाएँ' : 'Decrease quantity'}
+                  disabled={quantity <= 1}
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="h-10 w-10 flex items-center justify-center hover:bg-muted transition-colors"
+                  className="h-11 w-11 flex items-center justify-center hover:bg-muted disabled:opacity-40 transition-colors"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
                 <span className="w-12 text-center font-medium">{quantity}</span>
                 <button
+                  aria-label={hi ? 'मात्रा बढ़ाएँ' : 'Increase quantity'}
                   onClick={() => setQuantity(quantity + 1)}
-                  className="h-10 w-10 flex items-center justify-center hover:bg-muted transition-colors"
+                  className="h-11 w-11 flex items-center justify-center hover:bg-muted disabled:opacity-40 transition-colors"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -253,12 +260,12 @@ export default function ProductPage() {
                 {addedToCart ? (
                   <>
                     <Check className="h-5 w-5 mr-2" />
-                    Added to Cart!
+                    {hi ? "कार्ट में जोड़ा" : "Added to Cart!"}
                   </>
                 ) : (
                   <>
                     <ShoppingCart className="h-5 w-5 mr-2" />
-                    Add to Cart
+                    {hi ? "कार्ट में जोड़ें" : "Add to Cart"}
                   </>
                 )}
               </Button>
@@ -266,13 +273,16 @@ export default function ProductPage() {
                 variant="outline"
                 size="lg"
                 className="rounded-full h-14"
-                onClick={() => {
-                  if (navigator.share) {
-                    navigator.share({
-                      title: productName,
-                      text: productDescription,
-                      url: window.location.href,
-                    });
+                aria-label={hi ? 'शेयर करें' : 'Share product'}
+                onClick={async () => {
+                  try {
+                    if (navigator.share) await navigator.share({ title: productName, text: productDescription, url: window.location.href });
+                    else {
+                      await navigator.clipboard.writeText(window.location.href);
+                      setShareMessage(hi ? 'लिंक कॉपी किया' : 'Link copied');
+                    }
+                  } catch (error) {
+                    if (error.name !== 'AbortError') setShareMessage(window.location.href);
                   }
                 }}
               >
@@ -280,19 +290,23 @@ export default function ProductPage() {
               </Button>
             </div>
 
+            {shareMessage && <p role="status" className="break-all text-sm">{shareMessage}</p>}
+            <p className="text-sm text-muted-foreground">
+              {hi ? 'कीमत और डिलीवरी शुल्क की पुष्टि WhatsApp पर होगी।' : 'We confirm the price and delivery charge on WhatsApp.'}
+            </p>
             {/* Trust Badges */}
             <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
               <div className="text-center">
                 <div className="h-10 w-10 mx-auto rounded-full bg-green-500/10 flex items-center justify-center mb-2">
                   <Shield className="h-5 w-5 text-green-500" />
                 </div>
-                <p className="text-xs text-muted-foreground">Quality Assured</p>
+                <p className="text-xs text-muted-foreground">{hi ? "गुणवत्ता का भरोसा" : "Quality Assured"}</p>
               </div>
               <div className="text-center">
                 <div className="h-10 w-10 mx-auto rounded-full bg-orange-500/10 flex items-center justify-center mb-2">
                   <RotateCcw className="h-5 w-5 text-orange-500" />
                 </div>
-                <p className="text-xs text-muted-foreground">Easy Returns</p>
+                <p className="text-xs text-muted-foreground">{hi ? "आसान वापसी" : "Easy Returns"}</p>
               </div>
             </div>
           </div>
@@ -314,7 +328,7 @@ export default function ProductPage() {
                       : "border-transparent text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  {tab}
+                  {hi ? { description: 'विवरण', features: 'खासियतें', specifications: 'तकनीकी जानकारी' }[tab] : tab}
                 </button>
               ))}
             </div>
@@ -354,7 +368,7 @@ export default function ProductPage() {
           </CardContent>
         </Card>
 
-        {/* Related Products */}
+        {/* {hi ? "संबंधित उत्पाद" : "Related Products"} */}
         {relatedProducts.length > 0 && (
           <div>
             <h2 className="font-semibold tracking-tight text-2xl mb-6">Related Products</h2>

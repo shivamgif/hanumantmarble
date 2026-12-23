@@ -1,50 +1,57 @@
 'use client';
 
-import { TabTrack } from '../components/tab-track';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, CalendarOff, Clock, Settings, Users, Wallet } from 'lucide-react';
+import { CalendarOff, Clock, Settings, Users, Wallet } from 'lucide-react';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { istMonth } from '@/lib/attendance.mjs';
+import { useAttendanceText } from '@/lib/attendance-i18n';
+import { MonthPicker } from '@/components/ui/month-picker';
+import { Skeleton } from '@/components/ui/skeleton';
+import { TabTrack } from '../components/tab-track';
 import { AttendanceClock } from '../components/attendance-clock';
 import { AttendanceTimesheet } from '../components/attendance-timesheet';
 import { AttendanceLeave } from '../components/attendance-leave';
 import { AttendancePayroll } from '../components/attendance-payroll';
 import { AttendanceSettings } from '../components/attendance-settings';
-import { AttendanceTeam } from '../components/attendance-team';
+import { AttendanceOverview } from './overview';
 import { AttendanceEntrySheet } from '../components/attendance-entry-sheet';
 import { AttendanceMonth } from '../components/attendance-month';
-import { CLASSES, tabButtonClass } from '../lib/stock-utils';
-import { PageHeader } from '../components/page-header';
-import { useAttendanceText } from '@/lib/attendance-i18n';
-import { Skeleton } from '@/components/ui/skeleton';
+import { tabButtonClass } from '../lib/stock-utils';
+import styles from './attendance.module.css';
 
-// Plain pill buttons rather than a Tabs primitive — components/ui has no
-// tabs.jsx, and the dashboard uses this same pattern at app/stock/page.js.
 const TABS = [
-  { id: 'me', labelKey: 'tabMe', needs: null, icon: Clock },
-  { id: 'team', labelKey: 'tabTeam', needs: 'canViewAllAttendance', icon: Users },
-  { id: 'timesheets', labelKey: 'tabTimesheets', needs: 'canViewAllAttendance', icon: CalendarDays },
-  { id: 'leave', labelKey: 'tabLeave', needs: null, icon: CalendarOff },
-  { id: 'payroll', labelKey: 'tabPayroll', needs: 'canViewAllAttendance', icon: Wallet },
-  { id: 'settings', labelKey: 'tabSettings', needs: 'canManageAttendance', icon: Settings },
+  { id: 'overview', label: 'overview', needs: 'canViewAllAttendance', icon: Users },
+  { id: 'me', label: 'tabMe', icon: Clock },
+  { id: 'leave', label: 'tabLeave', icon: CalendarOff },
+  { id: 'payroll', label: 'tabPayroll', needs: 'canViewAllAttendance', icon: Wallet },
+  { id: 'settings', label: 'tabSettings', needs: 'canManageAttendance', icon: Settings },
 ];
 
-// The shape of the "me" view (header, tabs, clock card, month, timesheet), so
-// the page does not jump from dashboard tiles into a clock card.
 function AttendanceSkeleton() {
   return (
-    <div className={CLASSES.contentWrap} role="status" aria-busy="true" aria-label="Loading attendance">
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-32" />
-        <Skeleton className="h-8 w-48" />
-      </div>
-      <Skeleton className="h-11 w-full" />
-      <Skeleton className="h-32 w-full sm:h-24" />
-      <Skeleton className="h-80 w-full" />
-      <Skeleton className="h-48 w-full" />
+    <div className={styles.page} role="status" aria-busy="true" aria-label="Loading attendance">
+      <Skeleton className="h-12 w-full max-w-xl" />
+      <Skeleton className="mt-4 h-96 rounded-3xl" />
     </div>
+  );
+}
+
+function MyTime({ reloadKey, onPunched }) {
+  const [month, setMonth] = useState(istMonth);
+  const t = useAttendanceText();
+  return (
+    <>
+      <AttendanceClock onPunched={onPunched} />
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold tracking-tight">{t('myMonth')}</h2>
+        <MonthPicker value={month} onChange={setMonth} max={istMonth()} className="rounded-full" />
+      </div>
+      <AttendanceMonth month={month} reloadKey={reloadKey} />
+      <AttendanceTimesheet month={month} reloadKey={reloadKey} />
+    </>
   );
 }
 
@@ -54,117 +61,106 @@ function AttendancePageInner() {
   const { user } = useAuthUser();
   const t = useAttendanceText();
   const { accessRole, accessLoading, accessUser } = useStockAccess(user);
-
   const flags = getRoleFlags(accessRole);
   const tabs = TABS.filter((tab) => !tab.needs || flags[tab.needs]);
-
   const requested = searchParams.get('view');
-  const view = tabs.some((t) => t.id === requested) ? requested : 'me';
-
-  const [employees, setEmployees] = useState([]);
+  // Old Team and Timesheets links still land in the corresponding time range.
+  const view = tabs.find((tab) => tab.id === requested)?.id || tabs[0].id;
+  const [employees, setEmployees] = useState(null);
+  const [employeeError, setEmployeeError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  // The manager correction sheet: entry null = a new manual entry.
-  const [editing, setEditing] = useState({ open: false, entry: null });
-  const openEntry = flags.canManageAttendance ? (entry) => setEditing({ open: true, entry }) : undefined;
+  const [editing, setEditing] = useState({ open: false });
+  const openEntry = flags.canManageAttendance
+    ? (entry, employeeId, workDate) => setEditing({ open: true, entry, employeeId, workDate })
+    : undefined;
 
-  const loadEmployees = useCallback(() => {
+  const loadEmployees = useCallback(async () => {
     if (!flags.canViewAllAttendance) return;
-    fetch('/api/stock/attendance/employees', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : { employees: [] }))
-      .then((json) => setEmployees(json.employees || []))
-      .catch(() => setEmployees([]));
+    setEmployeeError(false);
+    try {
+      const res = await fetch('/api/stock/attendance/employees', { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      setEmployees((await res.json()).employees);
+    } catch {
+      setEmployeeError(true);
+    }
   }, [flags.canViewAllAttendance]);
 
-  useEffect(loadEmployees, [loadEmployees]);
+  useEffect(() => {
+    loadEmployees();
+  }, [loadEmployees]);
 
-  function setView(next) {
-    router.replace(next === 'me' ? '/stock/attendance' : `/stock/attendance?view=${next}`, { scroll: false });
-  }
-
-  if (accessLoading) {
-    return <AttendanceSkeleton />;
-  }
+  if (accessLoading) return <AttendanceSkeleton />;
 
   return (
-    <div className={CLASSES.contentWrap}>
-      <PageHeader icon={Clock} crumbs={[{ label: t('dashboard'), href: '/stock' }, { label: t('title') }]} title={t('title')} subtitle={t('subtitle')} />
-
-      {tabs.length > 1 ? (
-        // Same strip as every other page (see TabTrack).
-        <TabTrack>
-          {tabs.map((tab) => {
-            const isActive = view === tab.id;
-            const Icon = tab.icon;
-            const label = t(tab.labelKey);
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setView(tab.id)}
-                aria-label={label}
-                aria-current={isActive ? 'true' : undefined}
-                className={tabButtonClass(isActive, tabs.length)}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 truncate">
-                  {label}
-                </span>
-              </button>
-            );
-          })}
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <h1>{t('title')}</h1>
+        <TabTrack aria-label={t('title')} role="group">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={view === id || undefined}
+              onClick={() =>
+                router.replace(id === tabs[0].id ? '/stock/attendance' : '/stock/attendance?view=' + id, {
+                  scroll: false,
+                })
+              }
+              className={tabButtonClass(view === id)}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              {t(label)}
+            </button>
+          ))}
         </TabTrack>
-      ) : null}
-
-      {view === 'me' ? (
-        <>
-          <AttendanceClock onPunched={() => setReloadKey((k) => k + 1)} />
-          <AttendanceMonth reloadKey={reloadKey} />
-          <AttendanceTimesheet scope="self" reloadKey={reloadKey} />
-        </>
-      ) : null}
-
-      {view === 'team' ? <AttendanceTeam employees={employees} reloadKey={reloadKey} onEdit={openEntry} /> : null}
-
-      {view === 'timesheets' ? (
-        <AttendanceTimesheet
-          scope="all"
-          employees={employees}
-          canManage={flags.canManageAttendance}
-          reloadKey={reloadKey}
-          onEdit={openEntry}
-          onAdd={openEntry ? () => openEntry(null) : undefined}
-        />
-      ) : null}
-
-      {view === 'leave' ? (
-        <AttendanceLeave canManage={flags.canManageAttendance} employees={employees} currentUserId={accessUser?.id} />
-      ) : null}
-
-      {view === 'payroll' ? <AttendancePayroll /> : null}
-
-      {view === 'settings' ? (
-        <AttendanceSettings employees={employees} onEmployeesChanged={loadEmployees} />
-      ) : null}
-
-      {openEntry ? (
+      </header>
+      <div key={view} className={styles.panel}>
+        {employeeError && view !== 'me' && view !== 'payroll' && (
+          <p role="alert">
+            {t('rosterError')}{' '}
+            <button className="underline" onClick={loadEmployees}>
+              {t('tryAgain')}
+            </button>
+          </p>
+        )}
+        {view === 'me' && <MyTime reloadKey={reloadKey} onPunched={() => setReloadKey((k) => k + 1)} />}
+        {view === 'overview' && !employeeError && (
+          <AttendanceOverview
+            employees={employees}
+            reloadKey={reloadKey}
+            onEdit={openEntry}
+            initialPeriod={requested === 'timesheets' ? 'month' : 'day'}
+          />
+        )}
+        {view === 'leave' && (
+          <AttendanceLeave
+            pendingOnly={flags.canManageAttendance && searchParams.get('pending') === '1'}
+            onPendingChange={(only) => router.replace('/stock/attendance?view=leave' + (only ? '&pending=1' : ''), { scroll: false })}
+            canManage={flags.canManageAttendance}
+            employees={employees || []}
+            currentUserId={accessUser?.id}
+          />
+        )}
+        {view === 'payroll' && <AttendancePayroll />}
+        {view === 'settings' && <AttendanceSettings employees={employees || []} onEmployeesChanged={loadEmployees} />}
+      </div>
+      {openEntry && (
         <AttendanceEntrySheet
-          open={editing.open}
-          entry={editing.entry}
-          employees={employees.filter((emp) => emp.tracksAttendance)}
+          {...editing}
+          employees={(employees || []).filter((emp) => emp.tracksAttendance)}
           onClose={() => setEditing((e) => ({ ...e, open: false }))}
           onSaved={() => {
             setEditing((e) => ({ ...e, open: false }));
             setReloadKey((k) => k + 1);
           }}
         />
-      ) : null}
+      )}
     </div>
   );
 }
 
-
 export default function AttendancePage() {
-  // useSearchParams needs a Suspense boundary in the app router.
   return (
     <Suspense fallback={<AttendanceSkeleton />}>
       <AttendancePageInner />

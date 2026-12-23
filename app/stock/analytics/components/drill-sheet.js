@@ -5,12 +5,16 @@
 // Clicking a row narrows the slice; the breadcrumb walks back out.
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, ExternalLink, Loader2 } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { EmptyState, formatCompactINR, formatCompactNumber, formatINR, formatRangeLabel } from '../../components/dashboard-ui';
 import { RankedBars, SERIES } from './chart-kit';
+import { tabButtonClass } from '../../lib/stock-utils';
+import { TabTrack } from '../../components/tab-track';
+import { ErrorBox } from '../../components/error-box';
+import { formatDay } from '@/lib/dates.mjs';
 
 const DIMENSIONS = ['division', 'item', 'customer', 'salesperson', 'branch', 'pincode', 'area'];
 
@@ -26,6 +30,7 @@ export function DrillSheet({ request, range, onClose }) {
   const [stack, setStack] = useState([]);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   // A new click from the page starts a new trail.
   useEffect(() => {
@@ -49,7 +54,7 @@ export function DrillSheet({ request, range, onClose }) {
     return () => {
       cancelled = true;
     };
-  }, [url]);
+  }, [url, attempt]);
 
   const loading = !error && data?.url !== url;
   const filtered = current ? DIMENSIONS.filter((d) => current.filter[d] != null) : [];
@@ -84,7 +89,7 @@ export function DrillSheet({ request, range, onClose }) {
       <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-card md:w-[640px] md:max-w-[90vw]">
         <SheetHeader className="space-y-2 border-b border-border pb-4 text-left">
           {stack.length > 1 ? (
-            <nav className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" aria-label="Drill path">
+            <nav className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" aria-label={t('drillPath')}>
               {stack.map((step, i) => (
                 <span key={i} className="flex items-center gap-1">
                   {i > 0 ? <ChevronRight className="h-3 w-3" /> : null}
@@ -104,7 +109,7 @@ export function DrillSheet({ request, range, onClose }) {
         </SheetHeader>
 
         {error ? (
-          <div className="py-8"><EmptyState label={error} /></div>
+          <div className="py-4"><ErrorBox error={error} onRetry={() => setAttempt((n) => n + 1)} /></div>
         ) : (
           <div className={`space-y-6 py-4 transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -115,41 +120,34 @@ export function DrillSheet({ request, range, onClose }) {
                 [t('dispatchesUnit'), formatCompactNumber(totals.dispatches)],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-lg border border-border/60 px-3 py-2">
-                  <dt className="text-[11px] text-muted-foreground">{label}</dt>
+                  <dt className="text-xs text-muted-foreground first-letter:uppercase">{label}</dt>
                   <dd className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">{data ? value : '—'}</dd>
                 </div>
               ))}
             </dl>
             {totals.uncostedRevenue > 0 ? (
-              <p className="-mt-3 text-[11px] text-muted-foreground">{formatCompactINR(totals.uncostedRevenue)} {t('uncostedRevenue')}</p>
+              <p className="-mt-3 text-xs text-muted-foreground">{formatCompactINR(totals.uncostedRevenue)} {t('uncostedRevenue')}</p>
             ) : null}
 
             <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold text-foreground">{t('breakdownBy')}</h4>
-                <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label={t('breakdownBy')}>
-                  {byOptions.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setBy(d)}
-                      aria-pressed={current?.by === d}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-ring ${current?.by === d ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                    >
-                      {t(`dim_${d}`)}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <h4 className="text-xs font-semibold text-foreground">{t('breakdownBy')}</h4>
+              {/* Up to seven choices: one line that scrolls sideways on a phone. */}
+              <TabTrack aria-label={t('breakdownBy')}>
+                {byOptions.map((d) => (
+                  <button key={d} type="button" onClick={() => setBy(d)} aria-pressed={current?.by === d} className={tabButtonClass(current?.by === d)}>
+                    {t(`dim_${d}`)}
+                  </button>
+                ))}
+              </TabTrack>
               {loading && !data ? (
-                <div className="flex h-40 items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
+                <div className="skeleton h-40 rounded-lg" />
               ) : rows.length === 0 ? (
                 <EmptyState label={t('noData')} />
               ) : (
                 <>
                   <RankedBars rows={rows} format={formatCompactINR} onSelect={canNarrow ? narrow : undefined} />
                   {totals.groups > rows.length ? (
-                    <p className="text-[11px] text-muted-foreground">{t('showingTop')} {rows.length} / {totals.groups}</p>
+                    <p className="text-xs text-muted-foreground">{t('showingTop')} {rows.length} / {totals.groups}</p>
                   ) : null}
                 </>
               )}
@@ -167,16 +165,16 @@ export function DrillSheet({ request, range, onClose }) {
                   <Link
                     key={`${d.src}${d.id}`}
                     href={d.src === 'tally' ? `/stock/invoices/tally/${d.id}` : `/stock?entityType=outbound_shipment&entityId=${d.id}`}
-                    className="group flex items-center gap-3 px-3 py-2 text-xs transition-colors hover:bg-muted/60 focus-ring"
+                    className="flex items-center gap-3 px-3 py-2 text-xs transition-colors hover:bg-muted/60 focus-ring"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-foreground">
-                        {d.shipment_number} <span className="font-normal text-muted-foreground">· {d.dispatch_date}</span>
+                        {d.shipment_number} <span className="font-normal text-muted-foreground">· {formatDay(d.dispatch_date)}</span>
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">{d.customer || '—'} · {d.salesperson || '—'}</p>
+                      <p className="truncate text-xs text-muted-foreground">{d.customer || '—'} · {d.salesperson || '—'}</p>
                     </div>
                     <span className="shrink-0 font-semibold tabular-nums text-foreground">{formatINR(d.value)}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   </Link>
                 ))}
                 {data && !data.dispatches?.length ? <p className="px-3 py-4 text-center text-xs text-muted-foreground">{t('noData')}</p> : null}

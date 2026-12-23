@@ -3,7 +3,7 @@
 import { ListSkeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { Fragment, useCallback, useState } from 'react';
-import { BarChart3, Plus, Search, CalendarDays, ArrowDown, ArrowUp, Send } from 'lucide-react';
+import { BarChart3, Search, CalendarDays, ArrowDown, ArrowUp, Send } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import PaginationControls from '@/components/ui/pagination-controls';
@@ -16,11 +16,12 @@ import { useInvoiceText } from './invoice-form';
 import { DraftNotice } from './stock-form-fields';
 import { groupRowsByDay } from '../lib/group-by-day.mjs';
 import { ProductSalesReport } from './product-sales-report';
-import { formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, KBD_ON_PRIMARY_CLASS, tabButtonClass } from '../lib/stock-utils';
-import { EmptyList, ExportButton, PeriodSelect } from './list-tools';
+import { csvDate, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, tabButtonClass, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS } from '../lib/stock-utils';
+import { EmptyList, ExportButton, PeriodSelect, ShipmentQty } from './list-tools';
 import { ErrorBox } from './error-box';
 import { PhoneLinks } from './invoice-whatsapp';
 import { invoiceHref, whatsappApi } from '@/lib/tally-invoice-roles.mjs';
+import { tr } from '@/lib/translations';
 
 // Approved invoices still to ship: picking one fills the form like scanning its QR.
 function InvoicePicker({ invoices = [], value, onPick, onClear, disabled }) {
@@ -45,7 +46,7 @@ function InvoicePicker({ invoices = [], value, onPick, onClear, disabled }) {
 }
 
 const dispatchColumns = (withPrices) => [
-  { id: 'date', label: 'Date', value: (row) => formatDateTime(row.invoice_date || row.dispatch_date || row.created_at) },
+  { id: 'date', label: 'Date', value: (row) => csvDate(row.invoice_date || row.dispatch_date || row.created_at) },
   { id: 'invoice', label: 'Invoice No', value: (row) => row.invoice_number || '' },
   { id: 'shipment', label: 'Dispatch No', value: (row) => row.shipment_number || '' },
   { id: 'customer', label: 'Customer Name', value: (row) => row.customer_name || '' },
@@ -63,7 +64,6 @@ const dispatchColumns = (withPrices) => [
 ];
 
 export function DispatchesPanel({
-  tabs,
   dispatchForm,
   dispatchItemsFieldArray,
   dispatchSheetOpen,
@@ -158,8 +158,7 @@ export function DispatchesPanel({
 
   return (
     <div className="stock-tab-panel" key="stock-panel-dispatches">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
-        {tabs}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
         <div className={PANEL_ACTIONS_CLASS}>
       <ExportButton
         fetchPage={({ page, pageSize: size }) => fetchDispatches({ page, pageSize: size, search: dispatchSearch, sortKey: dispatchSort.key, sortDir: dispatchSort.direction, days: dispatchDays })}
@@ -172,28 +171,16 @@ export function DispatchesPanel({
       <button
         type="button"
         onClick={() => setSalesReportOpen(true)}
-        title="Monthly quantity sold per product, broken down by customer"
+        title={tr('Monthly quantity sold per product, broken down by customer')}
         className={PILL_BUTTON_CLASS}
       >
         <BarChart3 className="h-4 w-4" />
         {t('salesByProduct')}
       </button>
-      <button
-        type="button"
-        onClick={onNewDispatch}
-        disabled={!canCreateDispatch || dispatchSubmitting}
-        title={!canCreateDispatch ? 'Your role cannot log new dispatches' : dispatchSubmitting ? 'Submission in progress...' : undefined}
-        className={PILL_PRIMARY_BUTTON_CLASS}
-        aria-keyshortcuts="N"
-      >
-        <Plus className="h-4 w-4" />
-        {t('newDispatch')}
-        <kbd aria-hidden="true" className={KBD_ON_PRIMARY_CLASS}>N</kbd>
-      </button>
         </div>
         <Sheet open={dispatchSheetOpen} onOpenChange={setDispatchSheetOpen}>
           <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] 2xl:w-[55vw] md:max-w-[1100px]">
-            <SheetHeader className="border-b border-border pb-4">
+            <SheetHeader className="border-b border-border pb-4 pr-6">
               <SheetTitle className="text-base">{load ? `${t('toLoadTitle')} · ${load.tally?.number ?? editingLabel ?? ''}` : editingLabel === null ? t('logNewDispatch') : `${t('editDispatch')} ${editingLabel}`}</SheetTitle>
               <SheetDescription className="text-xs">{dispatchNotice?.type === 'loading' ? dispatchNotice.message : t('logNewDispatchDesc')}</SheetDescription>
             </SheetHeader>
@@ -245,7 +232,7 @@ export function DispatchesPanel({
         </Sheet>
       </div>
       <section id="dispatches" className={PANEL_SECTION_CLASS}>
-        <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card px-4 py-2">
+        <div className={`${LIST_TOOLBAR_CLASS} flex items-center gap-2`}>
           <div className="relative group min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
@@ -262,7 +249,7 @@ export function DispatchesPanel({
             onClick={toggleDateSort}
             aria-label={dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
             title={dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
-            className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-4 text-[13px] font-medium transition-colors hover:bg-muted ${dispatchGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
+            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-4 text-[13px] font-medium transition-colors hover:bg-muted ${dispatchGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
           >
             <CalendarDays className="h-4 w-4" />
             <span className="hidden sm:inline">{dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}</span>
@@ -297,38 +284,24 @@ export function DispatchesPanel({
                         type="button"
                         onClick={() => openShipmentPreview('dispatch', d)}
                         className="min-w-0 flex-1 text-left"
-                        aria-label={`Open dispatch ${d.invoice_number || d.shipment_number}`}
+                        aria-label={tr`Open dispatch ${d.invoice_number || d.shipment_number}`}
                       >
-                        <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{d.customer_name || d.invoice_number || d.shipment_number}</p>
+                        <p className="[overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100">{d.customer_name || d.invoice_number || d.shipment_number}</p>
                       </button>
-                      <Badge variant={getStatusVariant(d.status)}>{d.status}</Badge>
+                      <Badge variant={getStatusVariant(d.status)}>{tr(d.status)}</Badge>
                     </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
                       {phoneLink(d)}
                       {d.customer_phone_number ? <span aria-hidden="true">·</span> : null}
                       {invoiceLink(d)}
                       {dispatchWhen(d) && <><span aria-hidden="true">·</span><span className="tabular-nums">{dispatchWhen(d)}</span></>}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
-                      {Number(d.total_sqft_qty || 0) > 0 && (
-                        <span className="font-semibold text-slate-900 dark:text-slate-100" title={`${Number(d.total_sqft_qty)} Sqft`}>
-                          {Number(d.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-[11px] text-slate-500">Sqft</span>
-                        </span>
-                      )}
-                      {Number(d.total_bag_qty || 0) > 0 && (
-                        <span className="font-semibold text-slate-900 dark:text-slate-100" title={`${Number(d.total_bag_qty)} Bags`}>
-                          {Number(d.total_bag_qty)} <span className="text-[11px] text-slate-500">Bags</span>
-                        </span>
-                      )}
-                      {((Number(d.total_whole_qty || 0) > 0 || Number(d.total_broken_qty || 0) > 0) || (Number(d.total_bag_qty || 0) === 0 && Number(d.total_sqft_qty || 0) === 0)) && (
-                        <span title={`${Number(d.total_whole_qty || 0)} Whole and ${Number(d.total_broken_qty || 0)} Broken Tiles`}>
-                          {Number(d.total_whole_qty || 0)} <span className="text-[11px] text-slate-500">Whole</span> / {Number(d.total_broken_qty || 0)} <span className="text-[11px] text-slate-500">Broken</span>
-                        </span>
-                      )}
+                      <ShipmentQty row={d} t={t} />
                       {canEdit && Number(d.total_selling_price_excl || 0) > 0 ? (
                         <span className="ml-auto font-bold text-emerald-600 dark:text-emerald-400">
                           ₹{Number(d.total_selling_price_excl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                          <span className="ml-1 text-[11px] font-bold opacity-70">/ ₹{(Number(d.total_selling_price_excl) * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })} GST</span>
+                          <span className="ml-1 text-xs font-bold opacity-70">/ ₹{(Number(d.total_selling_price_excl) * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })} GST</span>
                         </span>
                       ) : null}
                     </div>
@@ -337,31 +310,33 @@ export function DispatchesPanel({
                         Returned: {Number(d.total_return_whole_qty || 0)} Whole / {Number(d.total_return_broken_qty || 0)} Broken
                       </p>
                     ) : null}
+                    <div className="mt-1 flex items-end justify-between gap-3">
+                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{d.product_names || d.product_skus}</p>
+                      <div className="flex shrink-0 items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setDispatchExpandedId((current) => (current === d.id ? null : d.id))}
+                          className="hit-area relative rounded-lg border border-border px-2 py-1 font-semibold text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700"
+                          aria-label={expanded ? tc.collapse : tc.expand}
+                        >
+                          {expanded ? tc.collapse : tc.expand}
+                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="hit-area relative rounded-lg border border-border px-2 py-1 font-semibold text-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
+                            onClick={e => { e.stopPropagation(); onEdit(d); }}
+                          >
+                            {tc.edit}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     {expanded ? (
-                      <div className="mt-1 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        <p className="truncate">{d.product_names || d.product_skus || '—'}</p>
+                      <div className="mt-1 space-y-1 text-xs text-slate-500 dark:text-slate-400">
                         <p>{t('by')}: {d.generated_by || '—'}</p>
                       </div>
                     ) : null}
-                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setDispatchExpandedId((current) => (current === d.id ? null : d.id))}
-                        className="ml-auto rounded-lg border border-border px-2 py-1 font-semibold text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700"
-                        aria-label={expanded ? tc.collapse : tc.expand}
-                      >
-                        {expanded ? tc.collapse : tc.expand}
-                      </button>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          className="rounded-lg border border-border px-2 py-1 font-semibold text-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
-                          onClick={e => { e.stopPropagation(); onEdit(d); }}
-                        >
-                          {tc.edit}
-                        </button>
-                      )}
-                    </div>
                   </article>
                 );
               })}
@@ -369,9 +344,9 @@ export function DispatchesPanel({
             </div>
           ))}
         </div>
-        <div className="overflow-x-auto overflow-y-auto max-h-[60vh] flex-1">
+        <div className="flex-1 max-xl:overflow-x-auto">
           <table className="hidden w-full text-left whitespace-nowrap md:table border-collapse">
-            <thead className="sticky top-0 z-20 bg-muted">
+            <thead className={LIST_HEAD_CLASS}>
               <tr className="border-b border-border">
                 {[
                   { id: 'customer', label: tc.customer },
@@ -384,11 +359,11 @@ export function DispatchesPanel({
                   <th key={col.id} className={`px-4 py-2 ${col.align === 'right' ? 'text-right' : ''}`}>
                     <button
                       type="button"
-                      onClick={() => col.id !== 'return' && col.id !== 'edit' && col.id !== 'generatedBy' && col.id !== 'approvedBy' ? toggleSort(col.id) : undefined}
-                      className={`text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 inline-flex items-center gap-2 group/th ${col.id !== 'return' && col.id !== 'edit' && col.id !== 'generatedBy' && col.id !== 'approvedBy' ? 'hover:text-foreground' : 'cursor-default transition duration-200'}`}
+                      onClick={() => col.id !== 'edit' ? toggleSort(col.id) : undefined}
+                      className={`text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-2 group/th ${col.id !== 'edit' ? 'hover:text-foreground' : 'cursor-default transition duration-200'}`}
                     >
                       {col.label}
-                      {col.id !== 'return' && col.id !== 'edit' && col.id !== 'generatedBy' && col.id !== 'approvedBy' && (
+                      {col.id !== 'edit' && (
                         <span className={`h-1 w-1 rounded-full bg-foreground opacity-0 transition-opacity ${dispatchSort.key === col.id ? 'opacity-100' : 'group-hover/th:opacity-40'}`} />
                       )}
                     </button>
@@ -415,10 +390,10 @@ export function DispatchesPanel({
                       openShipmentPreview('dispatch', d);
                     }
                   }}
-                  title="Click to preview"
+                  title={tr('Click to preview')}
                 >
                   <td className="px-4 py-2">
-                    <div className="max-w-[240px] truncate text-sm font-medium text-slate-900 dark:text-slate-100" title={d.customer_name || ''}>{d.customer_name || '—'}</div>
+                    <div className="max-w-[240px] whitespace-normal [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={d.customer_name || ''}>{d.customer_name || '—'}</div>
                     <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       {phoneLink(d)}
                       {d.customer_phone_number ? <span aria-hidden="true">·</span> : null}
@@ -427,28 +402,13 @@ export function DispatchesPanel({
                     </div>
                   </td>
                   <td className="px-4 py-2">
-                    <div className="max-w-[260px] truncate text-sm font-medium text-slate-900 dark:text-slate-100" title={d.product_names || d.product_skus || ''}>{d.product_names || d.product_skus || '—'}</div>
+                    <div className="min-w-[9rem] whitespace-normal line-clamp-2 [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={d.product_names || d.product_skus || ''}>{d.product_names || d.product_skus || '—'}</div>
                   </td>
                   <td className="px-4 py-2 text-right">
                     <div className="flex flex-col items-end gap-1">
-                      {Number(d.total_sqft_qty || 0) > 0 && (
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 tabular-nums" title={`${Number(d.total_sqft_qty)} Sqft`}>
-                          {Number(d.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">Sqft</span>
-                        </div>
-                      )}
-                      {Number(d.total_bag_qty || 0) > 0 && (
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 tabular-nums" title={`${Number(d.total_bag_qty)} Bags`}>
-                          {Number(d.total_bag_qty)} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">Bags</span>
-                        </div>
-                      )}
-                      {((Number(d.total_whole_qty || 0) > 0 || Number(d.total_broken_qty || 0) > 0) || (Number(d.total_bag_qty || 0) === 0 && Number(d.total_sqft_qty || 0) === 0)) && (
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 tabular-nums" title={`${Number(d.total_whole_qty || 0)} Whole and ${Number(d.total_broken_qty || 0)} Broken Tiles`}>
-                          {Number(d.total_whole_qty || 0)} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mr-1">Whole</span>
-                          <span className="mx-1 text-slate-300 dark:text-slate-600">/</span> {Number(d.total_broken_qty || 0)} <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">Broken</span>
-                        </div>
-                      )}
+                      <ShipmentQty row={d} t={t} />
                       {(Number(d.total_return_whole_qty || 0) > 0 || Number(d.total_return_broken_qty || 0) > 0) && (
-                        <div className="text-[11px] font-medium text-rose-700 dark:text-rose-400 tabular-nums mt-1" title={`${Number(d.total_return_whole_qty || 0)} Whole and ${Number(d.total_return_broken_qty || 0)} Broken Tiles Returned`}>
+                        <div className="text-xs font-medium text-rose-700 dark:text-rose-400 tabular-nums mt-1" title={`${Number(d.total_return_whole_qty || 0)} Whole and ${Number(d.total_return_broken_qty || 0)} Broken Tiles Returned`}>
                           {tc.return}: {Number(d.total_return_whole_qty || 0)} W / {Number(d.total_return_broken_qty || 0)} B
                         </div>
                       )}
@@ -461,8 +421,8 @@ export function DispatchesPanel({
                           <div className="text-sm font-medium text-slate-900 dark:text-slate-100 tabular-nums">
                             ₹{Number(d.total_selling_price_excl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                            ₹{(Number(d.total_selling_price_excl) * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })} incl. GST
+                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            {tr`${`₹${(Number(d.total_selling_price_excl) * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} incl. GST`}
                           </div>
                         </div>
                       ) : <span className="text-slate-400">—</span>}
@@ -482,7 +442,7 @@ export function DispatchesPanel({
                       </button>
                     </td>
                   )}
-                  <td className="px-4 py-2"><Badge variant={getStatusVariant(d.status)}>{d.status}</Badge></td>
+                  <td className="px-4 py-2"><Badge variant={getStatusVariant(d.status)}>{tr(d.status)}</Badge></td>
                 </tr>
                 </Fragment>
               )))}

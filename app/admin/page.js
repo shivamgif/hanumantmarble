@@ -269,7 +269,7 @@ export default function AdminPage() {
                 <Shield className="h-5 w-5 text-primary" />
               </div>
               <div className="hidden sm:block">
-                <h1 className="text-lg font-bold">Admin Panel</h1>
+                <h1 className="text-lg font-bold">Product catalogue</h1>
                 <p className="text-xs text-muted-foreground truncate max-w-[200px]">{user.email}</p>
               </div>
             </div>
@@ -340,7 +340,7 @@ export default function AdminPage() {
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <input
-              type="search"
+              type="search" aria-label="Search products"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search name, slug, category, description..."
@@ -387,7 +387,7 @@ export default function AdminPage() {
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold truncate">{product.name}</h3>
+                    <h3 className="font-semibold [overflow-wrap:anywhere]">{product.name}</h3>
                     <p className="text-sm text-muted-foreground truncate">{product.nameHi}</p>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                       <Badge variant="secondary" className="text-xs">{product.category}</Badge>

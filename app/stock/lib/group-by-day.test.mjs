@@ -1,6 +1,6 @@
 // Run: node app/stock/lib/group-by-day.test.mjs
 import assert from 'node:assert/strict';
-import { groupRowsByDay } from './group-by-day.mjs';
+import { groupRowsByDay, formatTime } from './group-by-day.mjs';
 
 const now = new Date(2026, 9, 2, 15, 0); // Fri 2 Oct 2026, 3pm local
 const rows = [
@@ -23,4 +23,7 @@ assert.match(groups[3].label, /2025/); // other year: year shown
 assert.equal(groups[5].label, '—');
 
 assert.equal(groupRowsByDay([], (r) => r.at, { now }).length, 0);
+// A date saved without a time shows no time.
+assert.equal(formatTime(new Date(2026, 11, 17)), '');
+assert.match(formatTime(new Date(2026, 11, 17, 0, 1)), /12:01/);
 console.log('group-by-day: ok');

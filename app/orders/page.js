@@ -1,15 +1,17 @@
 "use client";
 
 import { useAuthUser, withPageAuthRequiredCompat } from '@/lib/auth-client';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ShoppingBag, Package, Truck, CheckCircle2, Clock, ArrowRight, ChevronRight, Calendar, CreditCard, MapPin } from 'lucide-react';
+import { ShoppingBag, Package, Truck, CheckCircle2, Clock, ArrowRight, ChevronRight, Calendar, CreditCard } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
 function OrdersPage() {
+  const hi = useLanguage().language === 'hi';
   const { user, isLoading } = useAuthUser();
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
@@ -27,14 +29,14 @@ function OrdersPage() {
             // Format orders for display
             const formattedOrders = data.orders.map(order => ({
               id: order.id,
-              date: new Date(order.createdAt).toLocaleDateString('en-IN', {
+              date: new Date(order.createdAt).toLocaleDateString(hi ? 'hi-IN' : 'en-IN', {
                 year: 'numeric', 
                 month: 'long', 
                 day: 'numeric' 
               }),
               total: new Intl.NumberFormat('en-IN', { style: 'currency', currency: order.currency || 'INR' }).format(Number(order.total) || 0),
-              status: order.status.charAt(0).toUpperCase() + order.status.slice(1),
-              items: order.items,
+              status: order.status ? order.status.charAt(0).toUpperCase() + order.status.slice(1) : '—',
+              items: order.items || [],
             }));
             setOrders(formattedOrders);
           } else {
@@ -50,7 +52,7 @@ function OrdersPage() {
     };
 
     fetchOrders();
-  }, [user]);
+  }, [user, hi]);
 
   const getStatusConfig = (status) => {
     switch (status.toLowerCase()) {
@@ -92,7 +94,7 @@ function OrdersPage() {
           <div className="relative bg-card rounded-xl p-8 shadow-card border border-border">
             <div className="flex items-center gap-3">
               <div className="h-8 w-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <p className="text-lg font-medium text-muted-foreground">Loading your orders...</p>
+              <p className="text-lg font-medium text-muted-foreground">{hi ? 'ऑर्डर लोड हो रहे हैं…' : 'Loading your orders...'}</p>
             </div>
           </div>
         </div>
@@ -106,28 +108,18 @@ function OrdersPage() {
       <div className="container mx-auto px-4 py-12 relative z-10">
         {/* Header Section */}
         <div className="text-center mb-12">
-          <Badge
-            variant="outline"
-            className="mb-4 px-4 py-2 bg-primary/10 backdrop-blur-md text-primary border-primary/20 hover:bg-primary/20 transition"
-          >
-            <ShoppingBag className="w-4 h-4 mr-2" />
-            Order History
-          </Badge>
-          <h1 className="font-semibold tracking-tight text-3xl sm:text-4xl md:text-5xl mb-4">My Orders</h1>
+          <h1 className="font-semibold tracking-tight text-3xl sm:text-4xl md:text-5xl mb-4">{hi ? 'मेरे ऑर्डर' : 'My Orders'}</h1>
           <p className="text-muted-foreground max-w-md mx-auto">
-            {orders.length > 0 
-              ? `You have ${orders.length} order${orders.length !== 1 ? 's' : ''} in your history`
-              : 'Track and manage all your orders in one place'
-            }
+            {orders.length > 0 ? (hi ? `${orders.length} ऑर्डर` : `${orders.length} order${orders.length === 1 ? '' : 's'}`) : null}
           </p>
         </div>
 
         {loadFailed ? (
           <Card className="max-w-md mx-auto bg-card border border-border shadow-card">
             <CardContent className="p-8 text-center">
-              <h3 className="text-xl font-semibold mb-2">Could not load your orders</h3>
-              <p className="text-muted-foreground mb-6">Check your connection and try again.</p>
-              <Button className="px-6" onClick={() => window.location.reload()}>Try again</Button>
+              <h3 className="text-xl font-semibold mb-2">{hi ? 'ऑर्डर लोड नहीं हुए' : 'Could not load your orders'}</h3>
+              <p className="text-muted-foreground mb-6">{hi ? 'अपना कनेक्शन जाँचें और फिर कोशिश करें।' : 'Check your connection and try again.'}</p>
+              <Button className="px-6" onClick={() => window.location.reload()}>{hi ? 'फिर कोशिश करें' : 'Try again'}</Button>
             </CardContent>
           </Card>
         ) : orders.length === 0 ? (
@@ -140,11 +132,11 @@ function OrdersPage() {
                     <ShoppingBag className="h-10 w-10 text-primary" />
                   </div>
                 </div>
-                <h3 className="text-xl font-semibold mb-2">No orders yet</h3>
-                <p className="text-muted-foreground mb-6">Start shopping to see your orders here!</p>
+                <h3 className="text-xl font-semibold mb-2">{hi ? 'अभी कोई ऑर्डर नहीं' : 'No orders yet'}</h3>
+                <p className="text-muted-foreground mb-6">{hi ? 'आपके ऑर्डर यहाँ दिखेंगे।' : 'Start shopping to see your orders here!'}</p>
                 <Button className="px-6" asChild>
                   <Link href="/#products" className="flex items-center gap-2">
-                    Start Shopping
+                    {hi ? 'उत्पाद देखें' : 'Start Shopping'}
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 </Button>
@@ -154,7 +146,7 @@ function OrdersPage() {
         ) : (
           /* Orders List */
           <div className="max-w-4xl mx-auto space-y-4">
-            {orders.map((order, index) => {
+            {orders.map((order) => {
               const statusConfig = getStatusConfig(order.status);
               const StatusIcon = statusConfig.icon;
               const isExpanded = expandedOrder === order.id;
@@ -165,12 +157,13 @@ function OrdersPage() {
                   className={cn(
                     "bg-card border border-border shadow-card hover:shadow-card-hover transition-shadow duration-200 overflow-hidden cursor-pointer",
                   )}
-                  style={{ animationDelay: `${index * 100}ms` }}
-                  onClick={() => setExpandedOrder(isExpanded ? null : order.id)}
                 >
                   <CardContent className="p-0">
                     {/* Order Header */}
-                    <div className="p-6 relative">
+                    <div className="relative p-5">
+                      <button type="button" className="absolute inset-0 z-10 rounded-2xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                        aria-expanded={isExpanded} aria-label={`${hi ? 'ऑर्डर की जानकारी' : 'Order details'} ${order.id}`}
+                        onClick={() => setExpandedOrder(isExpanded ? null : order.id)} />
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative">
                         {/* Order Info */}
                         <div className="flex items-center gap-4">
@@ -181,8 +174,8 @@ function OrdersPage() {
                             <StatusIcon className="h-5 w-5" strokeWidth={1.75} />
                           </div>
                           <div>
-                            <p className="text-sm text-muted-foreground mb-0.5">Order ID</p>
-                            <p className="font-mono font-semibold text-sm sm:text-base">{order.id.slice(0, 16)}...</p>
+                            <p className="text-sm text-muted-foreground mb-0.5">{hi ? 'ऑर्डर नंबर' : 'Order ID'}</p>
+                            <p className="font-mono font-semibold text-sm [overflow-wrap:anywhere]">{order.id}</p>
                           </div>
                         </div>
 
@@ -191,23 +184,23 @@ function OrdersPage() {
                           <div className="text-left sm:text-right">
                             <p className="text-sm text-muted-foreground flex items-center gap-1">
                               <Calendar className="h-3 w-3" />
-                              Date
+                              {hi ? 'तारीख' : 'Date'}
                             </p>
                             <p className="font-medium text-sm">{order.date}</p>
                           </div>
                           <div className="text-left sm:text-right">
                             <p className="text-sm text-muted-foreground flex items-center gap-1">
                               <CreditCard className="h-3 w-3" />
-                              Total
+                              {hi ? 'कुल' : 'Total'}
                             </p>
                             <p className="font-bold text-lg">{order.total}</p>
                           </div>
                           <Badge className={cn("h-fit", statusConfig.color)}>
                             <StatusIcon className={cn("h-3 w-3 mr-1", statusConfig.iconColor)} />
-                            {order.status}
+                            {hi ? ({ Processing: 'तैयार हो रहा है', Shipped: 'भेजा गया', Delivered: 'पहुँच गया', Pending: 'लंबित', Cancelled: 'रद्द' }[order.status] || order.status) : order.status}
                           </Badge>
                           <ChevronRight className={cn(
-                            "h-5 w-5 text-muted-foreground transition-transform duration-300 hidden sm:block",
+                            "h-5 w-5 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
                             isExpanded && "rotate-90"
                           )} />
                         </div>
@@ -215,14 +208,11 @@ function OrdersPage() {
                     </div>
 
                     {/* Expanded Content */}
-                    <div className={cn(
-                      "overflow-hidden transition duration-300",
-                      isExpanded ? "max-h-96 opacity-100" : "max-h-0 opacity-0"
-                    )}>
+                    <div hidden={!isExpanded}>
                       <div className="px-6 pb-6 pt-2 border-t border-border/50">
                         <h4 className="text-sm font-semibold text-muted-foreground mb-3 flex items-center gap-2">
                           <Package className="h-4 w-4" />
-                          Order Items ({order.items.length})
+                          {hi ? 'ऑर्डर के उत्पाद' : 'Order items'} ({order.items.length})
                         </h4>
                         <div className="space-y-2">
                           {order.items.map((item, itemIndex) => (
@@ -234,24 +224,13 @@ function OrdersPage() {
                                 <div className="h-10 w-10 rounded-lg bg-muted flex items-center justify-center">
                                   <Package className="h-5 w-5 text-muted-foreground/50" />
                                 </div>
-                                <span className="font-medium">{item.name}</span>
+                                <span className="font-medium [overflow-wrap:anywhere]">{item.name}</span>
                               </div>
                               <Badge variant="secondary">x{item.quantity}</Badge>
                             </div>
                           ))}
                         </div>
                         
-                        {/* Order Actions */}
-                        <div className="flex gap-2 mt-4 pt-4 border-t border-border/50">
-                          <Button variant="outline" size="sm" className="rounded-full">
-                            <MapPin className="h-4 w-4 mr-2" />
-                            Track Order
-                          </Button>
-                          <Button variant="ghost" size="sm" className="rounded-full">
-                            View Details
-                            <ArrowRight className="h-4 w-4 ml-2" />
-                          </Button>
-                        </div>
                       </div>
                     </div>
                   </CardContent>
@@ -261,7 +240,7 @@ function OrdersPage() {
           </div>
         )}
 
-        {/* Continue Shopping CTA */}
+        {/* {hi ? 'खरीदारी जारी रखें' : 'Continue Shopping'} CTA */}
         {orders.length > 0 && (
           <div className="text-center mt-12">
             <Button variant="outline" className="rounded-full px-8" asChild>

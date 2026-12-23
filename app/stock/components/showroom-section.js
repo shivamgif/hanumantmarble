@@ -15,6 +15,7 @@ import {
   SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, invalidateShipmentCache,
   countedUnit,
 } from '../lib/stock-utils';
+import { tr } from '@/lib/translations';
 
 export const WRITE_ROLES = ['admin', 'manager', 'stock_maintainer'];
 
@@ -55,11 +56,11 @@ function StateRadio({ value, onChange, name, disabledStates = [] }) {
               checked={value === state}
               disabled={disabled}
               onChange={() => onChange(state)}
-              className="mt-1 h-4 w-4 shrink-0 accent-slate-900 dark:accent-slate-100"
+              className="mt-1 h-4 w-4 shrink-0"
             />
             <div className="space-y-1">
-              <div className="text-xs font-medium text-foreground/80">{title}</div>
-              <p className="text-[11px] font-medium text-muted-foreground">{hint}</p>
+              <div className="text-xs font-medium text-foreground/80">{tr(title)}</div>
+              <p className="text-[11px] font-medium text-muted-foreground">{tr(hint)}</p>
             </div>
           </label>
         );
@@ -156,7 +157,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
         body: JSON.stringify({ itemId, action: openAction, state, qty, notes, locationId: locationId || undefined, warehouseLocationId: godownId || undefined }),
       });
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Failed to record the move.');
+      if (!response.ok) throw new Error(json.error || tr('Failed to record the move.'));
       reset();
       // The stock counters just changed, so the cached item list is stale.
       invalidateShipmentCache();
@@ -177,7 +178,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
   }, [state, openAction, submit]);
 
   const fmt = (n) => (isStone ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : n);
-  const fmtHave = (n) => `${fmt(n)} ${isStone ? 'sqft' : item?.unit_of_measure === 'bag' ? countedUnit(item) : 'boxes'}`;
+  const fmtHave = (n) => `${fmt(n)} ${isStone ? tr('sqft') : item?.unit_of_measure === 'bag' ? tr(countedUnit(item)) : tr('boxes')}`;
 
   return (
     <div className="space-y-6">
@@ -189,7 +190,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                 key={action}
                 type="button"
                 disabled={action !== 'to_showroom' && split.total <= 0}
-                title={action !== 'to_showroom' && split.total <= 0 ? 'Nothing at the showroom yet' : undefined}
+                title={action !== 'to_showroom' && split.total <= 0 ? tr('Nothing at the showroom yet') : undefined}
                 onClick={() => {
                   if (openAction === action) return reset();
                   reset();
@@ -201,7 +202,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                 className={`inline-flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${openAction === action ? 'border-slate-400 bg-muted text-slate-900 dark:border-slate-500 dark:text-slate-50' : 'border-border bg-card text-slate-700 hover:bg-border dark:text-slate-200'}`}
               >
                 <Icon className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-                {label}
+                {tr(label)}
               </button>
             ))}
           </div>
@@ -213,7 +214,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                   locationId, which the API resolves to that one showroom. */}
               {branches.length > 1 && (
                 <div>
-                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-branch">Showroom</label>
+                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-branch">{tr('Showroom')}</label>
                   <SelectField
                     id="showroom-branch"
                     value={locationId}
@@ -224,8 +225,8 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                       <option key={branch.id} value={branch.id}>
                         {branch.name}
                         {branch.total > 0
-                          ? ` — ${branch.cassette} on cassette${branch.installed > 0 ? `, ${branch.installed} installed` : ''}`
-                          : ' — nothing on display'}
+                          ? tr` — ${branch.cassette} on cassette${branch.installed > 0 ? tr`, ${branch.installed} installed` : ''}`
+                          : tr(' — nothing on display')}
                       </option>
                     ))}
                   </SelectField>
@@ -233,10 +234,10 @@ export function ShowroomSection({ item, userRole, onChanged }) {
               )}
               {openAction !== 'reclassify' && godowns.length > 1 && (
                 <div>
-                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-godown">{openAction === 'to_warehouse' ? 'Back to godown' : 'From godown'}</label>
+                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-godown">{openAction === 'to_warehouse' ? tr('Back to godown') : tr('From godown')}</label>
                   <SelectField id="showroom-godown" value={godownId} onChange={(event) => setGodownId(event.target.value)} className={FORM_INPUT_CLASS}>
                     {godowns.map((g) => (
-                      <option key={g.id} value={g.id}>{g.name} — {fmtHave(g.have)} in stock</option>
+                      <option key={g.id} value={g.id}>{tr`${g.name} — ${fmtHave(g.have)} in stock`}</option>
                     ))}
                   </SelectField>
                 </div>
@@ -244,7 +245,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className={FORM_LABEL_CLASS} htmlFor="showroom-qty">
-                    {isStone ? 'Quantity (sqft)' : item?.unit_of_measure === 'bag' ? 'Quantity (bags)' : 'Quantity (boxes)'}
+                    {isStone ? tr('Quantity (sqft)') : item?.unit_of_measure === 'bag' ? tr('Quantity (bags)') : tr('Quantity (boxes)')}
                   </label>
                   <input
                     id="showroom-qty"
@@ -259,14 +260,14 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                   />
                 </div>
                 <div>
-                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-notes">Notes</label>
+                  <label className={FORM_LABEL_CLASS} htmlFor="showroom-notes">{tr('Notes')}</label>
                   <input
                     id="showroom-notes"
                     type="text"
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
                     className={FORM_INPUT_CLASS}
-                    placeholder={state === 'installed' ? 'Where was it laid?' : 'Cassette / display spot'}
+                    placeholder={state === 'installed' ? tr('Where was it laid?') : tr('Cassette / display spot')}
                   />
                 </div>
               </div>
@@ -274,7 +275,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
               {openAction !== 'to_warehouse' && (
                 <div className="space-y-2">
                   <span className={FORM_LABEL_CLASS}>
-                    {openAction === 'reclassify' ? 'Change state to' : 'Goes to the showroom as'}
+                    {openAction === 'reclassify' ? tr('Change state to') : tr('Goes to the showroom as')}
                   </span>
                   <StateRadio
                     name="showroom-state"
@@ -290,8 +291,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
 
               {openAction === 'to_warehouse' && split.installed > 0 && (
                 <p className="text-[11px] font-medium text-muted-foreground">
-                  Only the {fmt(split.cassette)} {split.unit} on a cassette can come back.
-                  Re-mark installed stock as “on a cassette” first if it was logged by mistake.
+                  {tr`Only the ${fmt(split.cassette)} ${split.unit} on a cassette can come back. Re-mark installed stock as “on a cassette” first if it was logged by mistake.`}
                 </p>
               )}
 
@@ -303,10 +303,10 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                   className="inline-flex h-9 items-center gap-2 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Confirm
+                  {tr('Confirm')}
                 </button>
                 <button type="button" onClick={reset} className="h-9 px-4 text-sm font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">
-                  Cancel
+                  {tr('Cancel')}
                 </button>
               </div>
             </div>
@@ -315,13 +315,13 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       )}
 
       <div className="space-y-2">
-        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Showroom activity</div>
+        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{tr('Showroom activity')}</div>
         {historyLoading ? (
           <div className="flex items-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading…
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />{tr(' Loading…')}
           </div>
         ) : history.length === 0 ? (
-          <div className="text-sm text-slate-500 dark:text-slate-400">No showroom activity yet.</div>
+          <div className="text-sm text-slate-500 dark:text-slate-400">{tr('No showroom activity yet.')}</div>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
             {history.map((movement) => {
@@ -345,17 +345,15 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Mark as installed?</AlertDialogTitle>
+            <AlertDialogTitle>{tr('Mark as installed?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {qty || 0} {isStone ? 'sqft' : `${split.unit}`} of {item?.sku} will be recorded as laid as
-              flooring, and will not count as sellable stock. You can change it back to “on a cassette”
-              later if it turns out to be wrong.
+              {tr`${qty || 0} ${isStone ? tr('sqft') : `${split.unit}`} of ${item?.sku} will be recorded as laid as flooring, and will not count as sellable stock. You can change it back to “on a cassette” later if it turns out to be wrong.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{tr('Cancel')}</AlertDialogCancel>
             <AlertDialogAction onClick={() => { setConfirm(false); submit(); }}>
-              Mark installed
+              {tr('Mark installed')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

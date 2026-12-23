@@ -12,10 +12,12 @@ import { unitTotals } from '@/lib/tally-drafts.mjs';
 import { tidyName } from '@/lib/tally-display.mjs';
 import { itemStockSummary, SaveKey } from './stock-form-fields';
 import { EmptyList } from './list-tools';
-import { FORM_INPUT_CLASS, PANEL_SECTION_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, PANEL_SECTION_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, segmentClass } from '../lib/stock-utils';
+import { Segments } from './tab-track';
+import { formatDay } from '@/lib/dates.mjs';
 
 const fill = (text, values) => String(text || '').replace(/\{(\w+)\}/g, (_, k) => values[k] ?? '');
-const day = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '');
+const day = (iso) => formatDay(iso, { year: false });
 
 /** "30 Boxes + 10 Bags" from unitTotals. */
 export function qtyText(totals, tc) {
@@ -84,7 +86,7 @@ export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
 
   return (
     <section id="to-load" className={PANEL_SECTION_CLASS}>
-      <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-2">
+      <div className="glass-toolbar sticky -top-6 z-10 border-b border-border px-4 py-2">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tc.toLoadSearch} className={`${FORM_INPUT_CLASS} pl-10`} />
@@ -92,7 +94,7 @@ export function ToLoadList({ toLoad, onLoad, onOpen, tc, t, canApprove }) {
       </div>
       {!ready.length && !others.length ? <EmptyList message={tc.toLoadEmpty} /> : (
         <div>
-          <div className="hidden grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] gap-4 bg-muted px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:grid">
+          <div className="hidden grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_10rem_6.5rem] gap-4 bg-muted px-4 py-2 text-xs font-medium text-muted-foreground md:grid">
             <span>{tc.invoiceNoLabel}</span>
             <span>{t('customer')}</span>
             <span>{t('items')}</span>
@@ -156,7 +158,6 @@ export function LoadLineRow({ index, info, allItems, godown, tc }) {
     setValue(`items.${index}.${field}`, String(qty), { shouldDirty: true, shouldValidate: true });
     setValue(`items.${index}.skip`, skip, { shouldDirty: true, shouldValidate: true });
   };
-  const chip = (active) => `h-9 sm:h-7 rounded-md px-3 text-xs transition-colors ${active ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`;
   const full = !row.skip && Number(row[field]) === info.left;
 
   return (
@@ -165,7 +166,7 @@ export function LoadLineRow({ index, info, allItems, godown, tc }) {
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground">
             {row.itemLabel || '—'}
-            {row.fromBroken ? <span className="ml-2 rounded-md border border-amber-500/60 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">{tc.brokenStockSale}</span> : null}
+            {row.fromBroken ? <span className="ml-2 rounded-md border border-amber-500/60 px-1.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">{tc.brokenStockSale}</span> : null}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {fill(tc.toLoadBilled, { billed: `${info.billed} ${unit}`, left: `${info.left} ${unit}` })}
@@ -191,10 +192,10 @@ export function LoadLineRow({ index, info, allItems, godown, tc }) {
               {...register(`items.${index}.${field}`)}
             />
           )}
-          <div role="group" className="flex h-11 sm:h-9 items-center gap-1 rounded-lg bg-muted p-1">
-            <button type="button" aria-pressed={full} onClick={() => set(info.left, false)} className={chip(full)}>{tc.toLoadAll}</button>
-            <button type="button" aria-pressed={Boolean(row.skip)} onClick={() => set(0, true)} className={chip(row.skip)}>{tc.toLoadNone}</button>
-          </div>
+          <Segments>
+            <button type="button" aria-pressed={full} onClick={() => set(info.left, false)} className={segmentClass(full)}>{tc.toLoadAll}</button>
+            <button type="button" aria-pressed={Boolean(row.skip)} onClick={() => set(0, true)} className={segmentClass(row.skip)}>{tc.toLoadNone}</button>
+          </Segments>
         </div>
       </div>
     </div>
@@ -213,7 +214,7 @@ export function LoadBar({ lines, submitting, disabled, tc }) {
     ? fill(tc.toLoadLoadingPart, { qty: qtyText(loading, tc) || '0', total: qtyText(total, tc), rest: restText })
     : fill(tc.toLoadLoadingAll, { qty: qtyText(loading, tc) });
   return (
-    <div className="sticky bottom-0 z-10 -mx-6 mt-6 flex flex-col gap-3 sm:flex-row sm:items-center border-t border-border bg-card/95 px-6 py-4 backdrop-blur">
+    <div className="sticky bottom-0 z-10 -mx-6 mt-6 flex flex-col gap-3 sm:flex-row sm:items-center border-t border-border glass-toolbar dark:[--bar:var(--background)] px-6 py-4">
       <p className="min-w-0 flex-1 text-sm font-medium tabular-nums text-foreground" role="status">{text}</p>
       <button type="submit" disabled={disabled} className={`${SUBMIT_BUTTON_CLASS} shrink-0 sm:w-auto sm:min-w-48`}>
         <Send className="h-5 w-5" />

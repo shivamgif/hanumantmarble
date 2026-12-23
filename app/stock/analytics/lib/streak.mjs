@@ -109,10 +109,10 @@ export function nextGoalStep(value, target) {
 
 // Goal standing: same idea for the monthly target, judged against the
 // pace-adjusted expectation rather than the flat goal.
+// Below the expected pace is always behind, the same line the managers' cards draw.
 export function goalTier(pct, expectedPct) {
   if (pct >= 100) return { key: 'goal_smashed', emoji: '🏆', label: 'Goal Smashed', color: 'text-yellow-600 dark:text-yellow-400', bg: 'bg-yellow-500/10', border: 'border-yellow-500/20', bar: 'bg-yellow-400' };
   if (pct >= expectedPct) return { key: 'goal_ahead', emoji: '🚀', label: 'Ahead Of Pace', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20', bar: 'bg-emerald-500' };
-  if (pct >= expectedPct * 0.75) return { key: 'goal_onTrack', emoji: '⚡', label: 'On Track', color: 'text-brand-primary', bg: 'bg-brand-primary/10', border: 'border-brand-primary/20', bar: 'bg-brand-primary' };
   // The two below are the ones a salesperson reads on a bad month, so they name
   // the way back rather than the shortfall.
   if (pct >= expectedPct * 0.5) return { key: 'goal_catchingUp', behind: true, emoji: '⏳', label: 'Catching Up', color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/20', bar: 'bg-amber-500' };

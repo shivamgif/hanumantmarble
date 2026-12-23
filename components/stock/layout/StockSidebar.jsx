@@ -10,6 +10,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { TENANT_COOKIE } from '@/lib/tenant-cookie';
 import { switchTheme, useFlip } from '@/components/ui/motion';
+import { tr } from '@/lib/translations';
 
 // Dashboard is always the first link: no grip, and nothing drops above it.
 const PINNED_NAV = new Set(['/stock']);
@@ -34,19 +35,16 @@ function SidebarNavItem({ Icon, Label, Href, IsActive, Collapsed, Badge }) {
       aria-label={Badge ? `${Label} (${Badge})` : Label}
       aria-current={IsActive ? 'page' : undefined}
       className={`group relative flex h-10 items-center gap-2 rounded-lg text-sm transition-colors duration-150 focus-ring ${
-        Collapsed ? 'justify-center px-0' : 'px-4'
+        Collapsed ? 'justify-center px-0' : Badge ? 'pl-4 pr-[72px]' : 'pl-4 pr-8'
       } ${
         IsActive
-          ? 'bg-muted font-semibold text-slate-900 dark:text-slate-50'
+          ? 'bg-foreground/[0.08] font-semibold text-slate-900 dark:text-slate-50'
           : 'font-medium text-slate-500 hover:bg-muted hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
       }`}
     >
-      {/* Saffron rule on the active page: the only accent in the rail. */}
-      {IsActive && <span aria-hidden="true" className="absolute inset-y-2 -left-px w-[3px] rounded-r-lg bg-foreground" />}
       <Icon className={`h-[18px] w-[18px] shrink-0 ${IsActive ? 'text-brand-primary' : ''}`} strokeWidth={1.75} />
       {!Collapsed && <span className="truncate">{Label}</span>}
-      {/* Steps aside for the hide button, which shows on the same spot. */}
-      {Badge ? <NavBadge className={Collapsed ? 'absolute right-0.5 top-0.5' : 'ml-auto group-hover/nav:invisible'}>{Badge}</NavBadge> : null}
+      {Badge && Collapsed ? <NavBadge className="absolute right-0.5 top-0.5">{Badge}</NavBadge> : null}
     </Link>
   );
 }
@@ -91,7 +89,7 @@ export default function StockSidebar({
   const setHidden = (href, hidden) => onNavChange(allNavItems.map((item) => (item.href === href ? { ...item, hidden } : item)));
 
   return (
-    <aside className={`${classes.sidebar} border-r border-border flex flex-col`}>
+    <aside className={`${classes.sidebar} flex-col`}>
       {/* Logo */}
       <div className={`flex shrink-0 items-center mb-2 ${collapsed ? 'flex-col gap-2 px-4 pt-4' : 'h-16 gap-2 pl-4 pr-2'}`}>
         <CompanyMark name={tenant?.name} logo={tenant?.logo} logoDark={tenant?.logoDark} size={28} priority />
@@ -168,6 +166,12 @@ export default function StockSidebar({
                   Collapsed={collapsed}
                   Badge={item.badge}
                 />
+                {!collapsed && item.badge > 0 && item.queue ? (
+                  <Link href={item.queue} title={item.task} aria-label={`${item.task} (${item.badge})`}
+                    className="absolute inset-y-0 right-8 flex w-10 items-center justify-center rounded-xl hover:bg-amber-500/10 focus-ring">
+                    <NavBadge>{item.badge}</NavBadge>
+                  </Link>
+                ) : null}
                 {!collapsed && !pinned ? (
                   <button
                     {...sort.gripProps(item.href, `${t('dragToMove')}: ${item.label}`, item.label)}
@@ -195,7 +199,7 @@ export default function StockSidebar({
       </div>
 
       {/* Bottom controls */}
-      <div className={`shrink-0 border-t border-border py-4 space-y-4 ${collapsed ? 'px-4' : 'px-4'}`}>
+      <div className={`shrink-0 border-t border-border/60 py-4 space-y-4 ${collapsed ? 'px-4' : 'px-4'}`}>
 
         {/* Governance Block */}
         <div className="space-y-4">
@@ -274,7 +278,7 @@ export default function StockSidebar({
             <button
               type="button"
               onClick={(event) => switchTheme(setTheme, isDarkTheme ? 'light' : 'dark', event)}
-              aria-label={isDarkTheme ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={isDarkTheme ? tr('Switch to light mode') : tr('Switch to dark mode')}
               className={iconButtonClass}
             >
               {isDarkTheme ? <SunMedium className="h-4 w-4" /> : <MoonStar className="h-4 w-4" />}

@@ -47,7 +47,8 @@ export function groupRowsByDay(rows, dateOf, { today = 'Today', yesterday = 'Yes
   return groups;
 }
 
+/** '' for exactly midnight: that is a date saved without a time, not something done at 12:00 am. */
 export function formatTime(value, locale = 'en-IN') {
   const d = toDate(value);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) || (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) ? '' : d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }

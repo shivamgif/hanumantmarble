@@ -9,6 +9,7 @@ import { backTo } from '@/lib/list-return';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
 import { drCr, useAccountsText } from '../../../components/voucher-form';
+import { formatDay } from '@/lib/dates.mjs';
 
 /**
  * Ledger statement — also the cash book and bank book. Printable: send it to
@@ -73,7 +74,7 @@ export default function LedgerStatementPage() {
             </tr>
             {data.lines.map((line, i) => (
               <tr key={`${line.voucher_id}-${i}`} className="align-top">
-                <td className="border border-slate-300 px-1.5 py-1 tabular-nums">{line.date}</td>
+                <td className="border border-slate-300 px-1.5 py-1 tabular-nums">{formatDay(line.date)}</td>
                 <td className="border border-slate-300 px-1.5 py-1">{t(line.voucher_type)}</td>
                 <td className="border border-slate-300 px-1.5 py-1">{line.voucher_number}</td>
                 <td className="border border-slate-300 px-1.5 py-1">
