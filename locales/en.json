@@ -614,7 +614,7 @@
       "toLoadClosed": "Closed without loading.",
       "toLoadWaitingNumber": "Tally invoice {number} is waiting to load.",
       "toLoadOpenIt": "Open it",
-      "matchesTally": "Matches Tally {number} ✓ (same items and rates)",
+      "matchesTally": "Matches Tally {number} (same items and rates)",
       "matchesTallyRest": "{rest} still to load",
       "differsTally": "Differs from Tally {number}: more than it has left to load, or not at its rates.",
       "deletedInTally": "Tally invoice {number} was deleted in Tally.",

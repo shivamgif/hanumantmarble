@@ -52,11 +52,12 @@ export function PreviewKeyValueGrid({ items = [], hideEmpty = true }) {
 }
 
 // The few numbers a preview is opened for, side by side above the details.
-export function PreviewStats({ items = [] }) {
+// `shape`: the columns when three don't deserve the same width.
+export function PreviewStats({ items = [], shape }) {
   const visibleItems = items.filter(Boolean);
   if (visibleItems.length === 0) return null;
   return (
-    <dl className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border ${visibleItems.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : visibleItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+    <dl className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border ${visibleItems.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : visibleItems.length === 3 ? (shape || 'grid-cols-3') : 'grid-cols-2'}`}>
       {visibleItems.map((item, i) => (
         <div key={item.label ?? i} className="min-w-0 bg-card px-4 py-2">
           <dt className="text-xs text-pretty text-slate-500 dark:text-slate-400" title={typeof item.label === 'string' ? item.label : undefined}>{item.label}</dt>

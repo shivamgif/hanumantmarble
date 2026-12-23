@@ -9,7 +9,7 @@ import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../components/invoice-document';
 import { InvoiceHistory } from '../../components/invoice-history';
 import { WhatsAppSendButton, WhatsAppSends } from '../../components/invoice-whatsapp';
-import { CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib/stock-utils';
+import { CLASSES, PILL_BUTTON_CLASS, DOC_ACTIONS_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib/stock-utils';
 
 /** An invoice as staff see it: the printable document, WhatsApp sends and its history. */
 export default function InvoicePrintPage() {
@@ -83,9 +83,9 @@ export default function InvoicePrintPage() {
           <Link href={backFrom(searchParams, '/stock/invoices')} className={PILL_BUTTON_CLASS}>
             <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
           </Link>
-          <div className="flex flex-wrap gap-2">
-            {/* From a notification: straight to the review, not back through the list. */}
-            {data.canEdit ? <Link href={`/stock/invoices?review=${invoice.id}`} className={PILL_BUTTON_CLASS}><Pencil className="h-3.5 w-3.5" /> {t('review')}</Link> : null}
+          {/* From a notification: straight to the review, not back through the list. */}
+          {data.canEdit ? <Link href={`/stock/invoices?review=${invoice.id}`} className={`${PILL_BUTTON_CLASS} ml-auto`}><Pencil className="h-3.5 w-3.5" /> {t('review')}</Link> : null}
+          <div className={DOC_ACTIONS_CLASS}>
             {data.canShare ? <WhatsAppSendButton invoice={invoice} t={t} onSent={() => setSentKey((k) => k + 1)} /> : null}
             <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
               <Printer className="h-3.5 w-3.5" /> {t('print')}

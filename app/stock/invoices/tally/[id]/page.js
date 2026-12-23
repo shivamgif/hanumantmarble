@@ -8,7 +8,7 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../../components/invoice-document';
 import { formatRupees } from '../../../components/invoice-form';
-import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
+import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, DOC_ACTIONS_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
 import { WhatsAppSendButton, WhatsAppSends } from '../../../components/invoice-whatsapp';
 
 const NOTE = 'rounded-lg px-4 py-2 text-sm font-medium print:hidden';
@@ -51,13 +51,15 @@ export default function TallyInvoicePage() {
         <Link href={backFrom(searchParams, '/stock/invoices')} className={PILL_BUTTON_CLASS}>
           <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
         </Link>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span>{t('billedInTally')}</span>
+        <span className="ml-auto text-xs text-slate-500">
+          {t('billedInTally')}
           {data.appInvoice ? (
             <Link href={`/stock/invoices/${data.appInvoice.id}`} className="hover:underline">
-              · {t('appRef')} {data.appInvoice.number || `#${data.appInvoice.id}`}
+              {' '}· {t('appRef')} {data.appInvoice.number || `#${data.appInvoice.id}`}
             </Link>
           ) : null}
+        </span>
+        <div className={`${DOC_ACTIONS_CLASS} empty:hidden`}>
           {data.canSend ? <WhatsAppSendButton invoice={invoice} api={api} t={t} onSent={() => setSentKey((k) => k + 1)} /> : null}
           {data.linesLoaded ? (
             <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>

@@ -6,7 +6,7 @@ import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, Pa
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
-import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { ShowroomSection } from './showroom-section';
 import { EwayBillPanel } from './ewaybill-panel';
 import { showroomSplit } from '@/lib/stock-showroom';
@@ -20,7 +20,17 @@ const money = (v, digits = 0) => `₹${num(v, digits)}`;
 // Secondary bits of a line ("HSN 6907", "12.5 sqm"), dropping the empty ones.
 const joinBits = (...bits) => bits.filter(Boolean).join(' · ');
 
-function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReject, onRequestChanges, onMarkDelivered }) {
+const awaitsDecision = (record) => ['pending', 'reviewed', 'changes_requested'].includes(String(record?.approval_status || '').toLowerCase());
+
+// The decision, alone at the bottom: equal halves on a phone, right-aligned from sm up.
+const DECISION_ROW_CLASS = 'flex gap-2 sm:justify-end max-sm:[&>*]:flex-1';
+
+// What else can be done with the record: one row of equal tiles under its name,
+// icon over label, as in Contacts.
+const TILE_ROW_CLASS = 'grid grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-2';
+const TILE_CLASS = 'flex min-h-14 cursor-pointer flex-col items-center gap-1 rounded-xl border border-border bg-card px-1 py-2 text-center text-xs font-medium leading-tight text-foreground transition-colors hover:bg-muted active:bg-muted focus-ring disabled:pointer-events-none disabled:opacity-50 [&>svg]:h-5 [&>svg]:w-5 [&>svg]:shrink-0 [&>svg]:text-brand-primary';
+
+function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReject, onMarkDelivered }) {
   const canAct = ['admin', 'manager'].includes(userRole);
   if (!canAct || !record) return null;
 
@@ -30,23 +40,14 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
   const actionType = kind === 'arrival' ? 'inbound-shipments' : 'outbound-shipments';
 
   const buttons = [];
-  const baseBtn = 'inline-flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50';
-  const primary = `${baseBtn} bg-primary font-semibold text-primary-foreground hover:bg-primary/90`;
-  const outline = `${baseBtn} border border-border bg-card text-slate-700 hover:bg-muted dark:text-slate-200`;
-  const danger = `${baseBtn} border border-border bg-card text-rose-700 hover:bg-muted dark:text-rose-400 `;
+  const primary = `${PILL_PRIMARY_BUTTON_CLASS} justify-center`;
+  const danger = `${PILL_BUTTON_CLASS} justify-center !text-rose-700 dark:!text-rose-400`;
 
   const isLoading = (action) => actionLoading === `${actionType}-${shipmentId}-${action}`;
   const anyLoading = Boolean(actionLoading);
   const icon = (action, Icon) => (isLoading(action) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />);
 
-  if (approvalStatus === 'pending' || approvalStatus === 'reviewed' || approvalStatus === 'changes_requested') {
-    if (onRequestChanges) {
-      buttons.push(
-        <button key="changes" type="button" disabled={anyLoading} onClick={() => onRequestChanges(kind, record)} className={outline}>
-          {icon('request_changes', MessageSquare)} {tr('Request Changes')}
-        </button>
-      );
-    }
+  if (awaitsDecision(record)) {
     if (onReject) {
       buttons.push(
         <button key="reject" type="button" disabled={anyLoading} onClick={() => onReject(kind, record)} className={danger}>
@@ -75,7 +76,7 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
 
   if (buttons.length === 0) return null;
 
-  return <div className="flex flex-wrap items-center justify-end gap-2">{buttons}</div>;
+  return <div className={DECISION_ROW_CLASS}>{buttons}</div>;
 }
 
 function DocumentCard({ document, tc, reference }) {
@@ -203,6 +204,13 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
     [previewState.items]
   );
 
+  const bagTotal = useMemo(
+    () => (previewState.items || [])
+      .filter((item) => item.unit_of_measure === 'bag')
+      .reduce((sum, item) => sum + Number(item.received_whole_qty ?? item.loaded_whole_qty ?? 0), 0),
+    [previewState.items]
+  );
+
   // Header: who it's with, then the paperwork identity and state on one line.
   const shipmentDate = isInboundPreview ? r.arrival_date : (r.invoice_date || r.dispatch_date || r.created_at);
   const sheetTitle = isStock
@@ -292,19 +300,22 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       ];
     }
 
-    // A mixed shipment (tiles plus stone) shows both: leading with sqft alone
-    // used to hide every box on the truck.
-    const wholeTotal = Number(r.total_whole_qty || 0);
-    const qtyStat = wholeTotal > 0 || stoneSqftTotal === 0
-      ? {
-        label: tc.totalWhole,
-        value: num(wholeTotal, 0),
-        sub: joinBits(
-          Number(r.total_broken_qty || 0) > 0 ? tr`+ ${num(r.total_broken_qty, 0)} broken` : null,
-          stoneSqftTotal > 0 ? tr`+ ${num(stoneSqftTotal, 3)} sqft` : null,
-        ) || null,
-      }
-      : { label: tc.qtySqft ?? tr('Total sqft'), value: num(stoneSqftTotal, 3) };
+    // Each part in its own unit, the first one leading: boxes alone used to
+    // report 0 for a truck of bags or stone.
+    const [lead, ...others] = [
+      [r.total_whole_qty, tc.boxes.toLowerCase()],
+      [bagTotal || r.total_bag_qty, tc.bagsUnit],
+      [stoneSqftTotal || r.total_sqft_qty, tr('sqft')],
+    ].filter(([n]) => Number(n) > 0);
+    const [leadQty, leadUnit] = lead || [0, tc.boxes.toLowerCase()];
+    const qtyStat = {
+      label: tr('Quantity'),
+      value: <>{num(leadQty, 3)} <span className="text-xs font-normal text-muted-foreground">{leadUnit}</span></>,
+      sub: joinBits(
+        ...others.map(([n, unit]) => `+ ${num(n, 3)} ${unit}`),
+        Number(r.total_broken_qty || 0) > 0 ? tr`+ ${num(r.total_broken_qty, 0)} broken` : null,
+      ) || null,
+    };
 
     const stats = isInboundPreview
       ? [
@@ -370,7 +381,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
     const itemRows = isCompactItems ? previewState.items : previewItemPagination.rows;
 
     return [
-      { children: <PreviewStats items={stats} /> },
+      { children: <PreviewStats items={stats} shape="grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.6fr)] sm:grid-cols-3" /> },
       { title: tc.details, children: <PreviewKeyValueGrid items={details} /> },
       totalItems
         ? {
@@ -414,7 +425,44 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         }
         : null,
     ];
-  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewState.loading, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
+  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, bagTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewState.loading, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
+
+  const isDispatch = previewState.kind === 'dispatch';
+  const isManager = ['admin', 'manager'].includes(userRole);
+  const isApproved = r.approval_status === 'approved';
+  const tiles = isStock || !r.id || previewState.error ? [] : [
+    onEdit && isManager && !isToLoad && r.created_by !== 'tally-issue' ? (
+      <button key="edit" type="button" onClick={() => onEdit(previewState.kind, r)} className={TILE_CLASS}><Pencil /> {tc.edit}</button>
+    ) : null,
+    onAddPhoto && (userRole === 'salesperson' ? isDispatch : userRole !== 'read_only_admin') ? (
+      <label key="photo" className={`${TILE_CLASS} focus-within:ring-2 focus-within:ring-brand-primary/30`}>
+        <Paperclip /> {tc.addPhoto}
+        <input
+          type="file"
+          accept="image/*,.pdf"
+          className="sr-only"
+          onChange={(event) => { const [file] = event.target.files; event.target.value = ''; if (file) onAddPhoto(previewState.kind, r, file); }}
+        />
+      </label>
+    ) : null,
+    onRequestChanges && isManager && awaitsDecision(r) ? (
+      <button key="changes" type="button" disabled={Boolean(actionLoading)} onClick={() => onRequestChanges(previewState.kind, r)} className={TILE_CLASS}>
+        {actionLoading === `${isDispatch ? 'outbound' : 'inbound'}-shipments-${r.id}-request_changes` ? <Loader2 className="animate-spin" /> : <MessageSquare />} {tr('Request Changes')}
+      </button>
+    ) : null,
+    isDispatch && r.sales_invoice_id ? (
+      <Link key="challan" href={`/stock/challan/${r.id}`} className={TILE_CLASS}><Printer /> {tc.challan}</Link>
+    ) : null,
+    // A return moves stock back but not money: the credit note does that.
+    isDispatch && r.sales_invoice_id && isApproved && isManager
+      && (previewState.items || []).some((item) => Number(item.returned_whole_qty) > 0 || Number(item.returned_qty_sqft) > 0) ? (
+      <Link key="credit" href={`/stock/invoices?creditNote=${r.sales_invoice_id}&shipment=${r.id}`} className={TILE_CLASS}><FileMinus /> {tc.raiseCreditNote ?? tr('Raise credit note')}</Link>
+    ) : null,
+    // Goods going back to the supplier, or a claim on their bill.
+    !isDispatch && isApproved && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
+      <Link key="debit" href={`/stock/invoices?purchaseNote=${r.id}`} className={TILE_CLASS}><FileMinus /> {tc.raiseDebitNote ?? tr('Raise debit note')}</Link>
+    ) : null,
+  ].filter(Boolean);
 
   const handleOpenChange = useCallback((open) => { if (!open) closePreview(); }, [closePreview]);
 
@@ -425,13 +473,20 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       title={customerHref ? <Link href={customerHref} className="hover:underline">{sheetTitle}</Link> : sheetTitle}
       description={sheetDescription}
       summary={
-        previewState.loading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />{tc.loadingPreview}</div>
-        ) : previewState.error ? (
-          <div className="rounded-lg border border-border bg-muted px-4 py-2 text-sm text-rose-700   dark:text-rose-300">{previewState.error}</div>
-        ) : null
+        <div className="space-y-4 empty:hidden">
+          {/* Shown at once, usable once the record is in. */}
+          {tiles.length ? <div className={TILE_ROW_CLASS} inert={previewState.loading}>{tiles}</div> : null}
+          {isDispatch && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
+          {previewState.loading ? (
+            <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />{tc.loadingPreview}</div>
+          ) : previewState.error ? (
+            <div className="rounded-lg border border-border bg-muted px-4 py-2 text-sm text-rose-700   dark:text-rose-300">{previewState.error}</div>
+          ) : null}
+        </div>
       }
-      sections={sections}
+      sections={isDispatch && r.sales_invoice_id && !previewState.loading && !previewState.error
+        ? [...sections, { children: <EwayBillPanel key={r.id} shipment={r} userRole={userRole} /> }]
+        : sections}
       footer={
         isStock && r.id && onQuote ? (
           <button type="button" onClick={() => onQuote(r)}
@@ -439,75 +494,26 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             <Plus className="h-4 w-4" aria-hidden="true" /> {tc.addToEstimate}
           </button>
         ) : !isStock && !previewState.loading && !previewState.error ? (
-          <div className="space-y-4">
-          {previewState.kind === 'dispatch' && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
-          {previewState.kind === 'dispatch' && isToLoad ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {onCloseDraft && ['admin', 'manager'].includes(userRole) ? (
-                <button type="button" onClick={() => onCloseDraft(r)} className={PILL_BUTTON_CLASS}><Ban className="h-3.5 w-3.5" /> {tc.toLoadClose}</button>
+          previewState.kind === 'dispatch' && isToLoad ? (
+            <div className={`${DECISION_ROW_CLASS} empty:hidden`}>
+              {onCloseDraft && isManager ? (
+                <button type="button" onClick={() => onCloseDraft(r)} className={`${PILL_BUTTON_CLASS} justify-center`}><Ban /> {tc.toLoadClose}</button>
               ) : null}
               {onLoad && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-                <button type="button" onClick={() => onLoad(r)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-                  <Truck className="h-4 w-4" /> {tc.toLoadLoad}
-                </button>
+                <button type="button" onClick={() => onLoad(r)} className={`${PILL_PRIMARY_BUTTON_CLASS} justify-center`}><Truck /> {tc.toLoadLoad}</button>
               ) : null}
             </div>
-          ) : null}
-          {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id ? (
-            <>
-              <EwayBillPanel key={previewState.record.id} shipment={previewState.record} userRole={userRole} />
-              <div className="flex"><Link href={`/stock/challan/${previewState.record.id}`} className={PILL_BUTTON_CLASS}><Printer className="h-3.5 w-3.5" /> {tc.challan}</Link></div>
-            </>
-          ) : null}
-          {/* A return moves stock back but not money: the credit note does that. */}
-          {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id
-            && previewState.record.approval_status === 'approved'
-            && ['admin', 'manager'].includes(userRole)
-            && (previewState.items || []).some((item) => Number(item.returned_whole_qty) > 0 || Number(item.returned_qty_sqft) > 0) ? (
-            <Link
-              href={`/stock/invoices?creditNote=${previewState.record.sales_invoice_id}&shipment=${previewState.record.id}`}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 hover:bg-muted dark:text-slate-200"
-            >
-              <FileMinus className="h-4 w-4" /> {tc.raiseCreditNote ?? tr('Raise credit note')}
-            </Link>
-          ) : null}
-          {/* Goods going back to the supplier, or a claim on their bill. */}
-          {previewState.kind === 'arrival' && previewState.record?.approval_status === 'approved'
-            && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-            <Link
-              href={`/stock/invoices?purchaseNote=${previewState.record.id}`}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 hover:bg-muted dark:text-slate-200"
-            >
-              <FileMinus className="h-4 w-4" /> {tc.raiseDebitNote ?? tr('Raise debit note')}
-            </Link>
-          ) : null}
-          {onEdit && ['admin', 'manager'].includes(userRole) && !isToLoad && r.created_by !== 'tally-issue' ? (
-            <div className="flex"><button type="button" onClick={() => onEdit(previewState.kind, r)} className={PILL_BUTTON_CLASS}><Pencil className="h-3.5 w-3.5" /> {tc.edit}</button></div>
-          ) : null}
-          {onAddPhoto && (userRole === 'salesperson' ? previewState.kind === 'dispatch' : userRole !== 'read_only_admin') ? (
-            <div className="flex">
-              <label className={`${PILL_BUTTON_CLASS} cursor-pointer focus-within:ring-2 focus-within:ring-brand-primary/30`}>
-                <Paperclip className="h-3.5 w-3.5" /> {tc.addPhoto}
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  className="sr-only"
-                  onChange={(event) => { const [file] = event.target.files; event.target.value = ''; if (file) onAddPhoto(previewState.kind, previewState.record, file); }}
-                />
-              </label>
-            </div>
-          ) : null}
-          <ActionFooter
-            record={previewState.record}
-            kind={previewState.kind}
-            userRole={userRole}
-            actionLoading={actionLoading}
-            onApprove={onApprove}
-            onReject={onReject}
-            onRequestChanges={onRequestChanges}
-            onMarkDelivered={onMarkDelivered}
-          />
-          </div>
+          ) : (
+            <ActionFooter
+              record={previewState.record}
+              kind={previewState.kind}
+              userRole={userRole}
+              actionLoading={actionLoading}
+              onApprove={onApprove}
+              onReject={onReject}
+              onMarkDelivered={onMarkDelivered}
+            />
+          )
         ) : null
       }
     />

@@ -532,6 +532,8 @@ export const PILL_BUTTON_CLASS = `${PILL_BASE} border border-border bg-card text
 export const SUBMIT_BUTTON_BASE = 'flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4';
 export const SUBMIT_BUTTON_CLASS = `${SUBMIT_BUTTON_BASE} bg-primary text-primary-foreground hover:brightness-110`;
 export const SUBMIT_SECONDARY_CLASS = `${SUBMIT_BUTTON_BASE} border border-border bg-card text-foreground hover:bg-muted`;
+// Buttons over a printable page: equal shares of one full-width row on a phone.
+export const DOC_ACTIONS_CLASS = 'flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center max-sm:[&>*]:whitespace-nowrap';
 export const PILL_PRIMARY_BUTTON_CLASS = `${PILL_BASE} bg-primary font-semibold text-primary-foreground hover:bg-primary/90`;
 // The key chip inside a primary button, shown only where a keyboard is likely
 // (xl screens). Pair it with aria-keyshortcuts on the button.

@@ -613,7 +613,7 @@
       "toLoadClosed": "बिना लोड किए बंद किया गया।",
       "toLoadWaitingNumber": "Tally बिल {number} लोड होने का इंतज़ार कर रहा है।",
       "toLoadOpenIt": "खोलें",
-      "matchesTally": "Tally {number} से मेल खाता है ✓ (वही आइटम और रेट)",
+      "matchesTally": "Tally {number} से मेल खाता है (वही आइटम और रेट)",
       "matchesTallyRest": "{rest} अभी लोड होना बाकी",
       "differsTally": "Tally {number} से अलग: बाकी से ज़्यादा, या उसके रेट पर नहीं।",
       "deletedInTally": "Tally बिल {number} Tally में डिलीट हो गया।",

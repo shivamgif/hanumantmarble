@@ -648,10 +648,11 @@ export default function StockTopbar({
         <div className="lg:hidden">
           <div className="relative h-14">
           <div inert={searchOpen} className={`flex h-14 items-center justify-between gap-2 px-4 transition-opacity duration-150 ${searchOpen ? 'opacity-0' : ''}`}>
-            <Link href="/stock" className="flex items-center gap-2 min-w-0" aria-label={t('dashboardAria')}>
+            {/* The name stands on the same line as the logo. */}
+            <Link href="/stock" className="flex min-w-0 items-baseline gap-2" aria-label={t('dashboardAria')}>
               <CompanyMark name={tenant?.name} logo={tenant?.logo} logoDark={tenant?.logoDark} size={30} />
               <div className="min-w-0">
-                <p className="truncate text-lg font-semibold tracking-tight leading-tight text-slate-900 dark:text-slate-50">{tenant?.name}</p>
+                <p className="truncate text-[21px] font-semibold tracking-tight leading-tight text-slate-900 dark:text-slate-50">{tenant?.name}</p>
               </div>
             </Link>
 
