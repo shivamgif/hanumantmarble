@@ -20,7 +20,7 @@ import {
   SuggestComboboxField,
 } from './stock-form-fields';
 import { FormFooter, FormSection, ItemCard, ItemLines, NotesFold, StockForm, useRowRemoval } from './form-parts';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_PAIRS_CLASS, segmentClass } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_PAIRS_CLASS, segmentClass, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { Segments } from './tab-track';
 import { ElsewhereNote, LoadBanner, LoadBar, LoadLineRow, qtyText } from './to-load';
 import { ListSkeleton } from '@/components/ui/skeleton';
@@ -318,7 +318,7 @@ export function DispatchFormContent({
           <button
             type="button"
             onClick={() => onOpenToLoad({ id: toLoadWaiting.id }, { truck: form.getValues('truckLicensePlate'), driver: form.getValues('driverName') })}
-            className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+            className={PILL_BUTTON_CLASS}
           >
             {tc.toLoadOpenIt}
           </button>

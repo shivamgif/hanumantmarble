@@ -13,7 +13,6 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
-import { format } from 'date-fns';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { formatMinutes, istMonth, istToday } from '@/lib/attendance.mjs';
 import { adjacentDate, buildRegister, displayDate, duration, periodDates } from '@/lib/attendance-register.mjs';
@@ -64,19 +63,8 @@ function PeriodPicker({ date, dates, period, today, onDate, onPeriod }) {
                 {label}
               </button>
             </PopoverTrigger>
-            <PopoverContent className="w-auto rounded-2xl p-0">
-              <Calendar
-                mode="single"
-                selected={new Date(date + 'T12:00')}
-                defaultMonth={new Date(date + 'T12:00')}
-                today={new Date(today + 'T12:00')}
-                disabled={{ after: new Date(today + 'T12:00') }}
-                weekStartsOn={1}
-                onSelect={(d) => {
-                  if (d) onDate(format(d, 'yyyy-MM-dd'));
-                  setOpen(false);
-                }}
-              />
+            <PopoverContent solid className="w-auto p-0" onOpenAutoFocus={(event) => event.preventDefault()}>
+              <Calendar value={date} max={today} today={today} onSelect={(day) => { onDate(day); setOpen(false); }} />
             </PopoverContent>
           </Popover>
         )}

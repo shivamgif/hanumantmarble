@@ -12,7 +12,7 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
-import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS, FORM_LABEL_CLASS, ROW_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
+import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_LABEL_CLASS, ROW_BUTTON_CLASS, FORM_ACTIONS_CLASS, FORM_INPUT_CLASS, PILL_DANGER_CLASS } from '@/app/stock/lib/stock-utils';
 import { PageHeader } from '@/app/stock/components/page-header';
 import { ErrorBox } from '@/app/stock/components/error-box';
 import EntryPreviewSheet, { PreviewKeyValueGrid } from '@/components/ui/entry-preview-sheet';
@@ -51,6 +51,7 @@ import { DuplicateItemsWidget, FreightTripsWidget } from '@/app/stock/analytics/
 import { MergeSide, ProductMergeDialog } from '@/app/stock/components/product-merge-dialog';
 import { formatDayTime } from '@/lib/dates.mjs';
 import { tr } from '@/lib/translations';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 
 // How far back the review tab looks. Freight is per truck-day and six months is
 // the same window the analytics page defaulted to; duplicate products are not
@@ -60,9 +61,6 @@ const REVIEW_MONTHS = 6;
 const formatDateTime = (value) => formatDayTime(value) || '—';
 
 
-const FORM_INPUT_CLASS = 'mt-1';
-const FORM_SELECT_CLASS = 'mt-1';
-const FORM_PANEL_CLASS = 'rounded-lg border border-border/80 bg-background/80 p-4';
 
 function getInitials(name, email) {
   const source = (name || email || '').trim();
@@ -1084,7 +1082,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={() => setShowUserForm((current) => !current)}
-                  className="px-6 py-2 rounded-lg bg-brand-primary text-primary-foreground text-[13px] font-semibold hover:brightness-110 active:scale-[0.96] transition outline-none border-none"
+                  className={showUserForm ? PILL_BUTTON_CLASS : PILL_PRIMARY_BUTTON_CLASS}
                 >
                   {showUserForm ? (language === 'hi' ? 'फॉर्म बंद करें' : tr('Close Form')) : t('addUserContact')}
                 </button>
@@ -1161,7 +1159,7 @@ export default function AdminDashboard() {
                   {createUserForm.watch('role') === 'salesperson' && (
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{language === 'hi' ? 'डिवीज़न' : tr('Divisions')}</Label>
-                      <div className="flex flex-wrap gap-2 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                      <div className="flex flex-wrap gap-2 p-4 rounded-xl border border-border bg-card">
                         {['Adhesive', ...(suggestions?.divisionName || []).filter((n) => n !== 'Adhesive')].map((name) => {
                           const selected = (createUserForm.watch('divisions') || []).includes(name);
                           const isAdhesive = name === 'Adhesive';
@@ -1189,7 +1187,7 @@ export default function AdminDashboard() {
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('password')}</Label>
                       <div className="relative">
-                        <Input {...createUserForm.register('password')} type={showPrimaryPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Secure token')} />
+                        <Input {...createUserForm.register('password')} type={showPrimaryPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Min 8 characters')} />
                         <button type="button" onClick={() => setShowPrimaryPassword(!showPrimaryPassword)} title={showPrimaryPassword ? tr('Hide password') : tr('Show password')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
                           {showPrimaryPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -1198,7 +1196,7 @@ export default function AdminDashboard() {
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('confirmPassword')}</Label>
                       <div className="relative">
-                        <Input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type={showConfirmPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Verify token')} />
+                        <Input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type={showConfirmPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Repeat password')} />
                         <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} title={showConfirmPassword ? tr('Hide password') : tr('Show password')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
                           {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -1206,14 +1204,7 @@ export default function AdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="flex gap-4 pt-4 border-t border-slate-200/50 dark:border-slate-800/50">
-                    <button
-                      type="submit"
-                      disabled={actionLoading === 'user-save'}
-                      className={`flex-1 ${SUBMIT_BUTTON_CLASS}`}
-                    >
-                       {actionLoading === 'user-save' ? (language === 'hi' ? 'प्रसंस्करण...' : 'Processing...') : (language === 'hi' ? 'पहचान अधिकृत करें' : tr('Authorize Identity'))}
-                    </button>
+                  <div className={`${FORM_ACTIONS_CLASS} border-t border-border pt-4`}>
                     <button
                       type="button"
                       onClick={() => {
@@ -1223,9 +1214,12 @@ export default function AdminDashboard() {
                         setShowPrimaryPassword(false);
                         setShowConfirmPassword(false);
                       }}
-                      className={`!w-auto ${SUBMIT_SECONDARY_CLASS}`}
+                      className={PILL_BUTTON_CLASS}
                     >
-                       {language === 'hi' ? 'रद्द करें' : tr('Cancel')}
+                      {tr('Cancel')}
+                    </button>
+                    <button type="submit" disabled={actionLoading === 'user-save'} className={PILL_PRIMARY_BUTTON_CLASS}>
+                      {actionLoading === 'user-save' ? tr('Saving…') : tr('Create user')}
                     </button>
                   </div>
                   <input type="hidden" {...createUserForm.register('status')} readOnly />
@@ -1358,16 +1352,16 @@ export default function AdminDashboard() {
           ) : null
         }
         footer={pendingPreview ? (
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className={FORM_ACTIONS_CLASS}>
             <button className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => editEntry(inbound ? 'purchases' : 'dispatches', pendingPreview)}>{td('edit')}</button>
-            <button className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => promptRejectShipment(previewType, pendingPreview)}>{t('reject')}</button>
+            <button className={PILL_DANGER_CLASS} disabled={Boolean(actionLoading)} onClick={() => promptRejectShipment(previewType, pendingPreview)}>{t('reject')}</button>
             <button className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => promptApproveShipment(previewType, pendingPreview)}>{t('approve')}</button>
           </div>
         ) : previewState.kind === 'change-request' && isOpenRequest(previewState.record) ? (
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className={FORM_ACTIONS_CLASS}>
             {previewState.record.requested_changes?.lines || previewState.record.requested_changes?.merge ? (
               <>
-                <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
+                <button type="button" className={PILL_DANGER_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'reject'); }}>
                   <X className="h-3.5 w-3.5" /> {previewState.record.requested_changes?.merge ? tr('Reject merge') : td('rejectCount')}
                 </button>
                 <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={Boolean(actionLoading)} onClick={() => { closePreview(); handleShipmentAction('change-requests', previewState.record.id, 'approve'); }}>
@@ -1579,7 +1573,7 @@ export default function AdminDashboard() {
                             </div>
                             <div className="space-y-2">
                               <Label className={FORM_LABEL_CLASS}>{tr('Divisions')}</Label>
-                              <div className="flex flex-wrap gap-2 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 min-h-[44px]">
+                              <div className="flex flex-wrap gap-2 p-4 rounded-xl border border-border bg-card min-h-[44px]">
                                 {['Adhesive', ...(suggestions?.divisionName || []).filter((n) => n !== 'Adhesive')].map((name) => {
                                   const selected = (previewUserForm.watch('divisions') || []).includes(name);
                                   const isAdhesive = name === 'Adhesive';
@@ -1607,7 +1601,7 @@ export default function AdminDashboard() {
                               and an admin or manager can be flagged to sell too
                               without losing anything they already had. */}
                           {previewUserForm.watch('role') !== 'salesperson' && (
-                            <label className="flex items-start gap-2 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 cursor-pointer select-none">
+                            <label className="flex items-start gap-2 p-4 rounded-xl border border-border bg-card cursor-pointer select-none">
                               <input
                                 type="checkbox"
                                 checked={previewUserForm.watch('canSell') === true}
@@ -1636,7 +1630,7 @@ export default function AdminDashboard() {
                                     placeholder="e.g. 25000"
                                     value={previewUserForm.watch('salary')}
                                     onChange={(e) => previewUserForm.setValue('salary', e.target.value, { shouldDirty: true })}
-                                    className="w-full h-11 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-primary/30"
+                                    className={FORM_INPUT_CLASS}
                                   />
                                 </div>
                                 <div className="space-y-2">
@@ -1648,21 +1642,14 @@ export default function AdminDashboard() {
                                     placeholder="e.g. 200000"
                                     value={previewUserForm.watch('monthlySalesGoal')}
                                     onChange={(e) => previewUserForm.setValue('monthlySalesGoal', e.target.value, { shouldDirty: true })}
-                                    className="w-full h-11 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-primary/30"
+                                    className={FORM_INPUT_CLASS}
                                   />
                                 </div>
                               </div>
                             </div>
                           )}
 
-                          <div className="flex gap-2 pt-4 border-t border-slate-100 dark:border-slate-800/50">
-                            <button
-                              type="submit"
-                              disabled={actionLoading === `user-${previewState.record?.id}-update`}
-                              className={`flex-1 ${SUBMIT_BUTTON_CLASS}`}
-                            >
-                              {actionLoading === `user-${previewState.record?.id}-update` ? 'Saving...' : tr('Save changes')}
-                            </button>
+                          <div className={FORM_ACTIONS_CLASS}>
                             <button
                               type="button"
                               onClick={() => previewUserForm.reset({
@@ -1675,9 +1662,12 @@ export default function AdminDashboard() {
                                 salary: previewState.record?.salary != null ? String(previewState.record.salary) : '',
                                 monthlySalesGoal: previewState.record?.monthly_sales_goal != null ? String(previewState.record.monthly_sales_goal) : '',
                               })}
-                              className={`!w-auto ${SUBMIT_SECONDARY_CLASS}`}
+                              className={PILL_BUTTON_CLASS}
                             >
                               {tr('Reset')}
+                            </button>
+                            <button type="submit" disabled={actionLoading === `user-${previewState.record?.id}-update`} className={PILL_PRIMARY_BUTTON_CLASS}>
+                              {actionLoading === `user-${previewState.record?.id}-update` ? tr('Saving…') : tr('Save changes')}
                             </button>
                           </div>
                         </form>
@@ -1688,32 +1678,24 @@ export default function AdminDashboard() {
                           <ShieldCheck className="h-5 w-5 text-brand-primary" />
                           <h4 className="text-xs font-semibold text-foreground">{tr('Access and password')}</h4>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => promptToggleUser(previewState.record)}
-                            disabled={actionLoading === `user-${previewState.record?.id}-update` || previewState.record?.is_active}
-                            className="flex-1 py-4 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold disabled:opacity-50"
-                          >
-                            {tr('Restore Access')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => promptToggleUser(previewState.record)}
-                            disabled={actionLoading === `user-${previewState.record?.id}-update` || !previewState.record?.is_active || isMe(previewState.record)}
-                            className="flex-1 py-4 rounded-lg bg-amber-600 text-white text-[13px] font-semibold disabled:opacity-50"
-                          >
-                            {tr('Suspend Access')}
-                          </button>
-                        </div>
-                        <div className="mt-2">
+                        <div className="form-actions !justify-start">
                           <button
                             type="button"
                             onClick={() => setResetPasswordModal({ open: true, email: previewState.record?.email || '', newPassword: '', confirm: '', loading: false, error: null, success: false })}
-                            className="w-full py-4 rounded-lg bg-slate-700 text-white text-[13px] font-semibold hover:bg-slate-600"
+                            className={PILL_BUTTON_CLASS}
                           >
                             {tr('Reset Password')}
                           </button>
+                          {isMe(previewState.record) ? null : (
+                            <button
+                              type="button"
+                              onClick={() => promptToggleUser(previewState.record)}
+                              disabled={actionLoading === `user-${previewState.record?.id}-update`}
+                              className={previewState.record?.is_active ? PILL_DANGER_CLASS : PILL_BUTTON_CLASS}
+                            >
+                              {previewState.record?.is_active ? tr('Suspend Access') : tr('Restore Access')}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1787,73 +1769,45 @@ export default function AdminDashboard() {
         }
       />
 
-      {resetPasswordModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
-          <div className="w-full max-w-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-float">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">{tr('Reset Password')}</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-6">{resetPasswordModal.email}</p>
-
-            {resetPasswordModal.success ? (
-              <div className="space-y-4">
-                <p className="text-xs font-semibold text-emerald-600">{tr('Password reset successfully. The user can now sign in with the new password.')}</p>
-                <button
-                  type="button"
-                  onClick={() => setResetPasswordModal((s) => ({ ...s, open: false }))}
-                  className="w-full py-4 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[13px] font-semibold"
-                >
-                  {tr('Close')}
+      <AlertDialog open={resetPasswordModal.open} onOpenChange={(open) => { if (!open && !resetPasswordModal.loading) setResetPasswordModal((state) => ({ ...state, open: false })); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tr('Reset Password')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {resetPasswordModal.success ? tr('Password reset successfully. The user can now sign in with the new password.') : resetPasswordModal.email}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {resetPasswordModal.success ? (
+            <AlertDialogFooter>
+              <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={() => setResetPasswordModal((state) => ({ ...state, open: false }))}>{tr('Close')}</button>
+            </AlertDialogFooter>
+          ) : (
+            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); handleResetPassword(); }}>
+              {[['newPassword', tr('New Password'), tr('Min 8 characters')], ['confirm', tr('Confirm Password'), tr('Repeat password')]].map(([key, label, placeholder]) => (
+                <label key={key} className="block">
+                  <span className={FORM_LABEL_CLASS}>{label}</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={resetPasswordModal[key]}
+                    onChange={(event) => { const { value } = event.target; setResetPasswordModal((state) => ({ ...state, [key]: value, error: null })); }}
+                    className={FORM_INPUT_CLASS}
+                    placeholder={placeholder}
+                    disabled={resetPasswordModal.loading}
+                  />
+                </label>
+              ))}
+              {resetPasswordModal.error ? <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-400">{resetPasswordModal.error}</p> : null}
+              <AlertDialogFooter>
+                <AlertDialogCancel type="button" disabled={resetPasswordModal.loading} onClick={() => setResetPasswordModal((state) => ({ ...state, open: false }))}>{tr('Cancel')}</AlertDialogCancel>
+                <button type="submit" disabled={resetPasswordModal.loading || !resetPasswordModal.newPassword} className={PILL_PRIMARY_BUTTON_CLASS}>
+                  {resetPasswordModal.loading ? tr('Saving…') : tr('Set Password')}
                 </button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <label className="text-xs font-medium text-slate-400 block mb-1">{tr('New Password')}</label>
-                  <input
-                    type="password"
-                    value={resetPasswordModal.newPassword}
-                    onChange={(e) => setResetPasswordModal((s) => ({ ...s, newPassword: e.target.value, error: null }))}
-                    className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-primary"
-                    placeholder={tr('Min 8 characters')}
-                    disabled={resetPasswordModal.loading}
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-slate-400 block mb-1">{tr('Confirm Password')}</label>
-                  <input
-                    type="password"
-                    value={resetPasswordModal.confirm}
-                    onChange={(e) => setResetPasswordModal((s) => ({ ...s, confirm: e.target.value, error: null }))}
-                    className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-primary"
-                    placeholder={tr('Repeat password')}
-                    disabled={resetPasswordModal.loading}
-                  />
-                </div>
-                {resetPasswordModal.error && (
-                  <p className="text-xs font-semibold text-red-500">{resetPasswordModal.error}</p>
-                )}
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setResetPasswordModal((s) => ({ ...s, open: false }))}
-                    disabled={resetPasswordModal.loading}
-                    className="flex-1 py-4 rounded-lg border border-slate-200 dark:border-slate-700 text-[13px] font-semibold text-slate-600 dark:text-slate-400 disabled:opacity-50"
-                  >
-                    {tr('Cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleResetPassword}
-                    disabled={resetPasswordModal.loading || !resetPasswordModal.newPassword}
-                    className="flex-1 py-4 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[13px] font-semibold disabled:opacity-50"
-                  >
-                    {resetPasswordModal.loading ? tr('Saving…') : tr('Set Password')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+              </AlertDialogFooter>
+            </form>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

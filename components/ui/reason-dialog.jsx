@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { FORM_ACTIONS_CLASS, FORM_INPUT_CLASS, PILL_BASE, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
+import { DateInput } from '@/components/ui/date-input';
+import { tr } from '@/lib/translations';
 
 /**
  * Collects a short reason before an action runs. Replaces window.prompt, which
@@ -60,16 +63,17 @@ export function ReasonDialog({ request, onClose }) {
           {request.details ? <div className="mt-4 max-h-[45vh] overflow-y-auto rounded-lg border border-border">{request.details}</div> : null}
 
           <form onSubmit={submit}>
-            {request.inputType === 'none' ? null : request.inputType === 'date' || request.inputType === 'tel' ? (
+            {request.inputType === 'none' ? null : request.inputType === 'date' ? (
+              <DateInput value={value} min={request.min} required={request.required} onChange={(e) => setValue(e.target.value)} aria-label={request.placeholder || request.title} className="mt-4" />
+            ) : request.inputType === 'tel' ? (
               <input
-                type={request.inputType}
-                inputMode={request.inputType === 'tel' ? 'tel' : undefined}
-                autoComplete={request.inputType === 'tel' ? 'tel' : undefined}
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 value={value}
-                min={request.min}
                 onChange={(e) => setValue(e.target.value)}
                 aria-label={request.placeholder || request.title}
-                className="mt-4 w-full rounded-lg border border-border/60 bg-background px-4 py-2 text-sm outline-none transition focus:border-brand-primary/50 focus:ring-4 focus:ring-brand-primary/10"
+                className={`${FORM_INPUT_CLASS} mt-4`}
               />
             ) : (
               <textarea
@@ -78,26 +82,19 @@ export function ReasonDialog({ request, onClose }) {
                 rows={3}
                 placeholder={request.placeholder}
                 aria-label={request.placeholder || request.title}
-                className="mt-4 w-full resize-none rounded-lg border border-border/60 bg-background px-4 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-brand-primary/50 focus:ring-4 focus:ring-brand-primary/10"
+                className={`${FORM_INPUT_CLASS} mt-4 resize-none`}
               />
             )}
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <div className={`${FORM_ACTIONS_CLASS} mt-6`}>
               <Dialog.Close asChild>
-                <button
-                  type="button"
-                  className="h-9 rounded-lg border border-border px-4 text-[13px] font-semibold transition-colors hover:bg-muted focus-ring"
-                >
-                  {request.dismissText || 'Go back'}
-                </button>
+                <button type="button" className={`${PILL_BUTTON_CLASS} !px-4`}>{request.dismissText || tr('Go back')}</button>
               </Dialog.Close>
               <button
                 type="submit"
                 disabled={blocked}
-                className={`h-9 rounded-lg px-4 text-[13px] font-semibold transition-colors focus-ring disabled:cursor-not-allowed disabled:opacity-50 ${
-                  request.tone === 'rose' ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-primary text-primary-foreground hover:bg-primary/90'
-                }`}
+                className={`${request.tone === 'rose' ? `${PILL_BASE} bg-rose-600 font-semibold text-white hover:bg-rose-700` : PILL_PRIMARY_BUTTON_CLASS} !px-4`}
               >
-                {request.confirmText || 'Confirm'}
+                {request.confirmText || tr('Confirm')}
               </button>
             </div>
           </form>

@@ -6,6 +6,7 @@ import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS
 import { Chip, HEAD_CLASS, LIST_CLASS, openSheet, rowClass, sheetHref } from './tally-batch';
 import { formatDay as day } from '@/lib/dates.mjs';
 import { tr } from '@/lib/translations';
+import { DateInput } from '@/components/ui/date-input';
 
 /**
  * Tally → Godowns (Phase 4B): each app godown linked to a Tally
@@ -112,8 +113,8 @@ export function TallyGodowns({ ask, run }) {
                 ) : null}
                 {!g.loadsInApp && !g.startDate && !can && !g.openingSheet && !g.openingAt ? (
                   <>
-                    <input type="date" aria-label={tr`Follow Tally from, ${g.name}`} className={`${FORM_INPUT_CLASS} w-36`} max={today()}
-                      value={from[g.id] || ''} onChange={(e) => setFrom((f) => ({ ...f, [g.id]: e.target.value }))} />
+                    <DateInput aria-label={tr`Follow Tally from, ${g.name}`} max={today()}
+                      value={from[g.id] || ''} onChange={(e) => setFrom((f) => ({ ...f, [g.id]: e.target.value }))} className="w-36" />
                     <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} disabled={!from[g.id]} onClick={() => followFrom(g)}>{tr('Follow Tally from…')}</button>
                   </>
                 ) : null}

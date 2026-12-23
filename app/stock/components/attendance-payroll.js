@@ -14,7 +14,7 @@ import { MonthPicker } from '@/components/ui/month-picker';
 import { formatMinutes, istMonth } from '@/lib/attendance.mjs';
 import { ErrorBox } from './error-box';
 import { NameList } from './name-list';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
 import { tr } from '@/lib/translations';
 
 const rupees = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -110,7 +110,7 @@ function StatutorySheet({ row, onClose, onSaved }) {
               <input value={form.esiIpNumber} inputMode="numeric" maxLength={10} onChange={(e) => set({ esiIpNumber: e.target.value })} className={FORM_INPUT_CLASS} /></label>
             <label className="block"><span className={FORM_LABEL_CLASS}>{tr('Salary TDS per month (section 192, ₹)')}</span>
               <input type="number" min="0" step="1" value={form.tdsMonthly} onChange={(e) => set({ tdsMonthly: e.target.value })} className={FORM_INPUT_CLASS} /></label>
-            <button type="submit" disabled={state.busy} className={PILL_PRIMARY_BUTTON_CLASS}>{tr('Save')}</button>
+            <div className={FORM_ACTIONS_CLASS}><button type="submit" disabled={state.busy} className={PILL_PRIMARY_BUTTON_CLASS}>{tr('Save')}</button></div>
           </form>
         ) : null}
       </SheetContent>

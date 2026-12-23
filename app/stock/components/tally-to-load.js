@@ -10,6 +10,7 @@ import { Chip, HEAD_CLASS, LIST_CLASS, openSheet, RowCheck, SelectBar, rowClass 
 import { qtyText } from './to-load';
 import { formatDay as day, formatDayTime } from '@/lib/dates.mjs';
 import { tr } from '@/lib/translations';
+import { DateInput } from '@/components/ui/date-input';
 
 // The Tally page (Phase 4A): switching To load on, and dispatches whose Tally invoice changed after loading.
 
@@ -68,8 +69,8 @@ export function ToLoadCard({ ask, onChange }) {
           <div className="flex flex-wrap items-end gap-2">
             <div>
               <label className={FORM_LABEL_CLASS} htmlFor="to-load-from">{state.loadFrom ? tr('Change the start day') : tr('Make To load items from')}</label>
-              <input id="to-load-from" type="date" value={from} max={new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}
-                onChange={(e) => setTyped(e.target.value)} className={FORM_INPUT_CLASS} />
+              <DateInput id="to-load-from" value={from} max={new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}
+                onChange={(e) => setTyped(e.target.value)} />
             </div>
             <button type="button" disabled={busy || !changed || !godowns} className={changed ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}
               onClick={() => ask(

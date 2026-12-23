@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from '@/app/stock/components/stock-toast';
 import { tr } from '@/lib/translations';
+import { FORM_ACTIONS_CLASS, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 
 const USES = [['dispatch_lines', 'dispatch lines'], ['purchase_lines', 'purchase lines'], ['movements', 'stock movements'], ['tally_links', 'Tally links']];
 
@@ -88,14 +89,14 @@ export function ProductMergeDialog({ pair, onClose, onDone }) {
               </fieldset>
               {data.problem ? <p className="mt-4 text-sm font-semibold text-rose-600">{data.problem}</p> : (
                 <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder={tr('Why these are the same product (optional)')} aria-label={tr('Reason')}
-                  className="mt-4 w-full resize-none rounded-lg border border-border/60 bg-background px-4 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-brand-primary/50 focus:ring-4 focus:ring-brand-primary/10" />
+                  className={`${FORM_INPUT_CLASS} mt-4 resize-none`} />
               )}
-              <div className="mt-6 flex justify-end gap-2">
+              <div className={`${FORM_ACTIONS_CLASS} mt-6`}>
                 <Dialog.Close asChild>
-                  <button type="button" className="h-9 rounded-lg border border-border px-4 text-[13px] font-semibold transition-colors hover:bg-muted focus-ring">{tr('Go back')}</button>
+                  <button type="button" className={PILL_BUTTON_CLASS}>{tr('Go back')}</button>
                 </Dialog.Close>
                 <button type="submit" disabled={!keep || busy || Boolean(data.problem)}
-                  className="h-9 rounded-lg bg-primary px-4 text-[13px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-ring disabled:cursor-not-allowed disabled:opacity-50">
+                  className={PILL_PRIMARY_BUTTON_CLASS}>
                   {keep ? tr`Ask to merge into #${keep.id}` : tr('Pick the one to keep')}
                 </button>
               </div>

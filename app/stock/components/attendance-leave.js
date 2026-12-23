@@ -7,9 +7,10 @@ import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Check, X } from 'lucide-react';
 import { useAttendanceText } from '@/lib/attendance-i18n';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { DateInput } from '@/components/ui/date-input';
 
 const LEAVE_TYPES = ['paid', 'unpaid', 'sick', 'casual'];
 
@@ -126,28 +127,16 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
           ) : null}
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="leave-from">{t('from')}</label>
-            {/* Native date input: no picker library needed, and it is the
-                better mobile experience on the phones staff actually use. */}
-            <input
-              id="leave-from"
-              type="date"
-              required
+            <DateInput id="leave-from" required
               value={form.fromDate}
-              onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))}
-              className={FORM_INPUT_CLASS}
-            />
+              onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
           </div>
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="leave-to">{t('to')}</label>
-            <input
-              id="leave-to"
-              type="date"
-              required
+            <DateInput id="leave-to" required
               min={form.fromDate || undefined}
               value={form.toDate}
-              onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))}
-              className={FORM_INPUT_CLASS}
-            />
+              onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))} />
           </div>
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="leave-type">{t('type')}</label>
@@ -184,8 +173,8 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       <div className={`${CLASSES.card} ${pendingOnly ? 'order-first' : ''}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className={CLASSES.title}>{canManage ? t(pendingOnly ? 'status_pending' : 'allRequests') : t('myRequests')} {pendingOnly && !loading && `· ${pending.length}`}</h2>
-          {canManage && <button type="button" aria-pressed={pendingOnly} onClick={() => onPendingChange(!pendingOnly)}
-            className="rounded-full border border-border px-4 py-2 text-sm font-medium aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-ring">
+          {canManage && <button type="button" onClick={() => onPendingChange(!pendingOnly)}
+            className={PILL_BUTTON_CLASS}>
             {pendingOnly ? t('allRequests') : t('status_pending')} {!pendingOnly && !loading && `· ${pending.length}`}
           </button>}
         </div>
@@ -240,18 +229,18 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                       <button
                         type="button"
                         onClick={() => decide(req.id, 'approved')}
-                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted p-2 text-emerald-600 transition hover:bg-border"
+                        className={`${PILL_BUTTON_CLASS} w-9 !px-0 !text-emerald-700 dark:!text-emerald-400 [@media(pointer:coarse)]:w-11`}
                         aria-label={`Approve leave for ${req.user_name}`}
                       >
-                        <Check className="h-3.5 w-3.5" />
+                        <Check />
                       </button>
                       <button
                         type="button"
                         onClick={() => decide(req.id, 'rejected')}
-                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted p-2 text-rose-600 transition hover:bg-border"
+                        className={`${PILL_BUTTON_CLASS} w-9 !px-0 !text-rose-700 dark:!text-rose-400 [@media(pointer:coarse)]:w-11`}
                         aria-label={`Reject leave for ${req.user_name}`}
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X />
                       </button>
                     </>
                   ) : null}

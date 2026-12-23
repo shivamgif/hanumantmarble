@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { SPANS, snapSpan } from '@/lib/layout-prefs.mjs';
 import { DRAG_EASE, DRAG_LIFT, DRAG_LIFT_LARGE, usePointerSort } from '@/hooks/usePointerSort';
 import { useFlip } from '@/components/ui/motion';
+import { PILL_BUTTON_CLASS } from '../../lib/stock-utils';
 
 // Static strings so Tailwind keeps them.
 const SPAN_CLASS = { 4: 'lg:col-span-4', 6: 'lg:col-span-6', 8: 'lg:col-span-8', 12: 'lg:col-span-12' };
@@ -142,7 +143,7 @@ export function LayoutMenu({ items, widgets, onChange, onReset, t }) {
         <button
           type="button"
           title={t('layoutMenu')}
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-ring"
+          className={`${PILL_BUTTON_CLASS} focus-ring`}
         >
           <LayoutGrid className="h-4 w-4 text-muted-foreground" />
           <span className="hidden sm:inline">{t('layoutMenu')}</span>

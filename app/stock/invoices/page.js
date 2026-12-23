@@ -54,6 +54,7 @@ import { markReturn, saveList, savedList } from '@/lib/list-return';
 import { TALLY_INVOICE_ROLES } from '@/lib/tally-invoice-roles.mjs';
 import { PageHeader } from '../components/page-header';
 import { formatDay } from '@/lib/dates.mjs';
+import { DateInput } from '@/components/ui/date-input';
 
 // One list: the app's invoices and Tally's together (/api/stock/invoice-list).
 const FILTERS = ['all', 'pending', 'review', 'dispatched', 'needs_irn', 'creditNotes'];
@@ -818,12 +819,12 @@ export default function InvoicesPage() {
                       {filterCount ? <span className="tabular-nums">{filterCount}</span> : null}
                     </button>
                   </PopoverTrigger>
-                  <PopoverContent align="end" className="grid gap-4">
+                  <PopoverContent solid align="end" className="grid gap-4">
                     <label className="block"><span className={FORM_LABEL_CLASS}>{t('fromDate')}</span>
-                      <input type="date" value={filters.from} max={filters.to || undefined} onChange={setFilterValue('from')} className={FORM_INPUT_CLASS} />
+                      <DateInput value={filters.from} max={filters.to || undefined} onChange={setFilterValue('from')} />
                     </label>
                     <label className="block"><span className={FORM_LABEL_CLASS}>{t('toDate')}</span>
-                      <input type="date" value={filters.to} min={filters.from || undefined} onChange={setFilterValue('to')} className={FORM_INPUT_CLASS} />
+                      <DateInput value={filters.to} min={filters.from || undefined} onChange={setFilterValue('to')} />
                     </label>
                     {accessRole !== 'salesperson' && formSetup?.suggestions.salespersons?.length ? (
                       <div><span className={FORM_LABEL_CLASS}>{t('salesperson')}</span>
@@ -1016,8 +1017,8 @@ export default function InvoicesPage() {
                       <div className="order-4 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
                         <InvoiceTags invoice={invoice} t={t} />
                         {tally ? null : (
-                          <div className="ml-auto flex items-center gap-2" onClick={stop} onKeyDown={stop}>
-                            {/* One primary action on the row; the rest live in the ⋯ menu. */}
+                          <div className="ml-auto flex flex-wrap items-center justify-end gap-2" onClick={stop} onKeyDown={stop}>
+                            {/* One primary action on the row, in one word so ⋯ fits beside it; the rest live in the ⋯ menu. */}
                             {canApproveInvoice(invoice) ? (
                               <button
                                 type="button"
@@ -1031,11 +1032,11 @@ export default function InvoicesPage() {
                                 })}
                                 className={PILL_PRIMARY_BUTTON_CLASS}
                               >
-                                <Check className="h-3.5 w-3.5" /> {t('approve')}
+                                <Check className="h-3.5 w-3.5" /> {tr('Approve')}
                               </button>
                             ) : editable ? (
                               <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={`${PILL_BUTTON_CLASS} max-md:hidden`}>
-                                <Pencil className="h-3.5 w-3.5" /> {isApprover ? t('review') : t('edit')}
+                                <Pencil className="h-3.5 w-3.5" /> {t('edit')}
                               </button>
                             ) : null}
                             <RowMenu

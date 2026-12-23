@@ -10,6 +10,7 @@ import { NameList } from './name-list';
 import { BranchesPanel } from './branches-panel';
 import { SelectField } from '@/components/ui/select';
 import { tr } from '@/lib/translations';
+import { DateInput } from '@/components/ui/date-input';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -313,14 +314,9 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
         >
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="holiday-date">{tr('Date')}</label>
-            <input
-              id="holiday-date"
-              type="date"
-              required
+            <DateInput id="holiday-date" required
               value={holidayForm.date}
-              onChange={(e) => setHolidayForm((f) => ({ ...f, date: e.target.value }))}
-              className={FORM_INPUT_CLASS}
-            />
+              onChange={(e) => setHolidayForm((f) => ({ ...f, date: e.target.value }))} />
           </div>
           <div className="flex-1">
             <label className={FORM_LABEL_CLASS} htmlFor="holiday-name">{tr('Name')}</label>

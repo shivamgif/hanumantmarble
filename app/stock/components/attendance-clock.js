@@ -9,7 +9,7 @@ import { formatMinutes } from '@/lib/attendance.mjs';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { clockTime } from './attendance-timesheet';
 import { haptic } from '@/lib/haptics';
-import { CLASSES, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { Checkmark } from '@/components/ui/motion';
 
 // Why a fix could not be read. These drive what the employee is TOLD to do,
@@ -434,7 +434,7 @@ export function AttendanceClock({ onPunched }) {
                 type="button"
                 onClick={() => startPunch('out')}
                 disabled={Boolean(busy) || needsBranch}
-                className="flex flex-1 shrink-0 items-center justify-center gap-2 rounded-lg bg-rose-600 px-6 py-4 text-sm font-semibold sm:flex-none sm:py-4 sm:text-sm text-white transition hover:bg-rose-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex flex-1 shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-700 px-6 py-4 text-sm font-semibold sm:flex-none text-white transition hover:bg-rose-800 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <LogOut className="h-4 w-4" />
                 {busy === 'out' ? t('saving') : t('clockOut')}
@@ -445,7 +445,7 @@ export function AttendanceClock({ onPunched }) {
               type="button"
               onClick={() => startPunch('in')}
               disabled={Boolean(busy) || loading || needsBranch}
-              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-8 py-4 text-sm font-semibold sm:w-auto sm:py-4 sm:text-sm text-white transition hover:bg-emerald-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-8 py-4 text-sm font-semibold sm:w-auto text-white transition hover:bg-emerald-800 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <LogIn className="h-4 w-4" />
               {busy === 'in' ? t('saving') : t('clockIn')}
@@ -474,7 +474,7 @@ export function AttendanceClock({ onPunched }) {
               type="button"
               onClick={() => startPunch(isIn ? 'out' : 'in')}
               disabled={Boolean(busy) || needsBranch}
-              className="mt-2 rounded-lg bg-amber-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-amber-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+              className={`${PILL_PRIMARY_BUTTON_CLASS} mt-3`}
             >
               {busy ? t('checking') : t('tryAgain')}
             </button>

@@ -21,6 +21,7 @@ import { getTranslation, tr } from '@/lib/translations';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { FORM_LABEL_CLASS, FORM_INPUT_CLASS, countedUnit } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
+import { DateInput } from '@/components/ui/date-input';
 
 const MAX_RESULTS = 200;
 
@@ -769,13 +770,13 @@ export function StockMoneyField({ control, name, label, hint, half, placeholder 
   );
 }
 
-/** The device's own picker, like every other date in the app. An edited dispatch carries its time too: kept unless the day changes. */
+/** A date in a form. An edited dispatch carries its time too: kept unless the day changes. */
 export function StockDateField({ control, name, label, half }) {
   return (
     <Field control={control} name={name} label={label} half={half}>
       {(field) => (
         <FormControl>
-          <Input {...field} type="date" value={String(field.value || '').slice(0, 10)} className={`${FORM_INPUT_CLASS} ${field.value ? '' : 'text-muted-foreground'}`} />
+          <DateInput {...field} value={String(field.value || '').slice(0, 10)} />
         </FormControl>
       )}
     </Field>

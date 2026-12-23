@@ -6,7 +6,7 @@ import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, Pa
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
-import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS, PILL_DANGER_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
 import { ShowroomSection } from './showroom-section';
 import { EwayBillPanel } from './ewaybill-panel';
 import { showroomSplit } from '@/lib/stock-showroom';
@@ -21,9 +21,6 @@ const money = (v, digits = 0) => `₹${num(v, digits)}`;
 const joinBits = (...bits) => bits.filter(Boolean).join(' · ');
 
 const awaitsDecision = (record) => ['pending', 'reviewed', 'changes_requested'].includes(String(record?.approval_status || '').toLowerCase());
-
-// The decision, alone at the bottom: equal halves on a phone, right-aligned from sm up.
-const DECISION_ROW_CLASS = 'flex gap-2 sm:justify-end max-sm:[&>*]:flex-1';
 
 // What else can be done with the record: one row of equal tiles under its name,
 // icon over label, as in Contacts.
@@ -40,8 +37,8 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
   const actionType = kind === 'arrival' ? 'inbound-shipments' : 'outbound-shipments';
 
   const buttons = [];
-  const primary = `${PILL_PRIMARY_BUTTON_CLASS} justify-center`;
-  const danger = `${PILL_BUTTON_CLASS} justify-center !text-rose-700 dark:!text-rose-400`;
+  const primary = PILL_PRIMARY_BUTTON_CLASS;
+  const danger = PILL_DANGER_CLASS;
 
   const isLoading = (action) => actionLoading === `${actionType}-${shipmentId}-${action}`;
   const anyLoading = Boolean(actionLoading);
@@ -76,7 +73,7 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
 
   if (buttons.length === 0) return null;
 
-  return <div className={DECISION_ROW_CLASS}>{buttons}</div>;
+  return <div className={FORM_ACTIONS_CLASS}>{buttons}</div>;
 }
 
 function DocumentCard({ document, tc, reference }) {
@@ -490,17 +487,17 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       footer={
         isStock && r.id && onQuote ? (
           <button type="button" onClick={() => onQuote(r)}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-ring">
+            className={SUBMIT_BUTTON_CLASS}>
             <Plus className="h-4 w-4" aria-hidden="true" /> {tc.addToEstimate}
           </button>
         ) : !isStock && !previewState.loading && !previewState.error ? (
           previewState.kind === 'dispatch' && isToLoad ? (
-            <div className={`${DECISION_ROW_CLASS} empty:hidden`}>
+            <div className={`${FORM_ACTIONS_CLASS} empty:hidden`}>
               {onCloseDraft && isManager ? (
-                <button type="button" onClick={() => onCloseDraft(r)} className={`${PILL_BUTTON_CLASS} justify-center`}><Ban /> {tc.toLoadClose}</button>
+                <button type="button" onClick={() => onCloseDraft(r)} className={PILL_BUTTON_CLASS}><Ban /> {tc.toLoadClose}</button>
               ) : null}
               {onLoad && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-                <button type="button" onClick={() => onLoad(r)} className={`${PILL_PRIMARY_BUTTON_CLASS} justify-center`}><Truck /> {tc.toLoadLoad}</button>
+                <button type="button" onClick={() => onLoad(r)} className={PILL_PRIMARY_BUTTON_CLASS}><Truck /> {tc.toLoadLoad}</button>
               ) : null}
             </div>
           ) : (

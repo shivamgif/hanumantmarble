@@ -217,7 +217,7 @@ export function LoadBar({ lines, submitting, disabled, tc }) {
     <div className="sticky bottom-0 z-10 -mx-6 mt-6 flex flex-col gap-3 sm:flex-row sm:items-center border-t border-border glass-toolbar dark:[--bar:var(--background)] px-6 py-4">
       <p className="min-w-0 flex-1 text-sm font-medium tabular-nums text-foreground" role="status">{text}</p>
       <button type="submit" disabled={disabled} className={`${SUBMIT_BUTTON_CLASS} shrink-0 sm:w-auto sm:min-w-48`}>
-        <Send className="h-5 w-5" />
+        <Send />
         {submitting ? tc.submitting : tc.toLoadSend}
         <SaveKey />
       </button>

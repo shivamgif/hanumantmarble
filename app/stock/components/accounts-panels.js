@@ -10,7 +10,7 @@ import { AGE_BUCKETS, GROUPS, PARTY_GROUPS, VOUCHER_TYPES } from '@/lib/accounts
 import { toCsv } from '@/lib/gst-returns.mjs';
 import { TDS_SECTIONS } from '@/lib/tds.mjs';
 import { GST_STATES } from '@/lib/gst-invoice.mjs';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS, segmentClass } from '../lib/stock-utils';
 import { Badge } from '@/components/ui/badge';
 import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { ErrorBox } from './error-box';
@@ -18,6 +18,8 @@ import { formatRupees } from './invoice-form';
 import { BillAllocator, drCr } from './voucher-form';
 import { formatDay, formatDayTime } from '@/lib/dates.mjs';
 import { MonthPicker } from '@/components/ui/month-picker';
+import { DateInput } from '@/components/ui/date-input';
+import { Segments } from './tab-track';
 
 async function readJson(response) {
   const json = await response.json().catch(() => ({}));
@@ -110,23 +112,23 @@ export function DayBookPanel({ business, role, me, isApprover, refreshKey, onCha
   const filtered = Object.values(filters).some(Boolean);
   return (
     <section className="glass-panel overflow-hidden rounded-lg">
-      <div className="flex flex-wrap items-end gap-2 border-b border-border p-4">
+      <div className="grid grid-cols-2 items-end gap-2 border-b border-border p-4 sm:flex sm:flex-wrap">
         {['from', 'to'].map((key) => (
           <label key={key} className="text-xs">
             <span className={FORM_LABEL_CLASS}>{t(key)}</span>
-            <input type="date" value={filters[key]} onChange={(e) => setFilters((f) => ({ ...f, [key]: e.target.value }))} className={`${FORM_INPUT_CLASS} w-40`} />
+            <DateInput value={filters[key]} onChange={(e) => setFilters((f) => ({ ...f, [key]: e.target.value }))} className="sm:w-40" />
           </label>
         ))}
         <label className="text-xs">
           <span className={FORM_LABEL_CLASS}>{t('type')}</span>
-          <SelectField value={filters.type} onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value }))} className={`${FORM_INPUT_CLASS} w-40`}>
+          <SelectField value={filters.type} onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value }))} className={`${FORM_INPUT_CLASS} sm:w-40`}>
             <option value="">{t('all')}</option>
             {Object.keys(VOUCHER_TYPES).map((type) => <option key={type} value={type}>{t(type)}</option>)}
           </SelectField>
         </label>
         <label className="text-xs">
           <span className={FORM_LABEL_CLASS}>{t('status')}</span>
-          <SelectField value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} className={`${FORM_INPUT_CLASS} w-36`}>
+          <SelectField value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} className={`${FORM_INPUT_CLASS} sm:w-36`}>
             <option value="">{t('all')}</option>
             {['draft', 'posted', 'cancelled'].map((s) => <option key={s} value={s}>{t(s)}</option>)}
           </SelectField>
@@ -230,9 +232,10 @@ export function DayBookPanel({ business, role, me, isApprover, refreshKey, onCha
           {settling ? (
             <div className="mt-4 space-y-4">
               <SettleForDraft voucher={settling} business={business} value={allocations} onChange={setAllocations} t={t} />
-              <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={() => act(settling, 'post', { allocations })}>
-                <Check className="h-3.5 w-3.5" /> {t('post')}
-              </button>
+              <div className={FORM_ACTIONS_CLASS}>
+                <button type="button" className={PILL_BUTTON_CLASS} onClick={() => setSettling(null)}>{t('cancel')}</button>
+                <button type="button" className={PILL_PRIMARY_BUTTON_CLASS} onClick={() => act(settling, 'post', { allocations })}><Check /> {t('post')}</button>
+              </div>
             </div>
           ) : null}
         </SheetContent>
@@ -268,11 +271,11 @@ export function OutstandingPanel({ business, refreshKey, t }) {
   const canRemind = (party) => kind === 'receivable' && party.phone && party.total > 0;
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap gap-2">
+      <Segments aria-label={t('type')} className="sm:w-fit">
         {['receivable', 'payable'].map((k) => (
-          <button key={k} type="button" onClick={() => setKind(k)} className={kind === k ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}>{t(k)}</button>
+          <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={segmentClass(kind === k)}>{t(k)}</button>
         ))}
-      </div>
+      </Segments>
       {data ? (
         <div className={CLASSES.statGrid}>
           {AGE_BUCKETS.map((bucket) => (
@@ -494,11 +497,11 @@ function TallyExportCard({ business, lastExportedAt, onChanged, notify, t }) {
     <form onSubmit={download} className="glass-panel space-y-4 rounded-lg p-4 lg:col-span-2">
       <h3 className="font-semibold">{t('tallyExport')}</h3>
       <p className="text-xs text-slate-500">{t('tallyExportHint')}</p>
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap [&>:nth-child(n+3)]:max-sm:col-span-2">
         <label className="text-xs"><span className={FORM_LABEL_CLASS}>{t('from')}</span>
-          <input type="date" required value={range.from} max={range.to} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className={`${FORM_INPUT_CLASS} w-44`} /></label>
+          <DateInput required value={range.from} max={range.to} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className="sm:w-44" /></label>
         <label className="text-xs"><span className={FORM_LABEL_CLASS}>{t('to')}</span>
-          <input type="date" required value={range.to} min={range.from} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className={`${FORM_INPUT_CLASS} w-44`} /></label>
+          <DateInput required value={range.to} min={range.from} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className="sm:w-44" /></label>
         <label className="flex items-center gap-2 pb-2 text-sm">
           <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} /> {t('tallyOnlyNew')}
         </label>
@@ -609,10 +612,10 @@ export function SetupPanel({ business, isApprover, refreshKey, onChanged, notify
         <h3 className="font-semibold">{t('booksStart')}</h3>
         <p className="text-xs text-slate-500">{t('booksStartHint')}</p>
         <div className="flex flex-wrap items-end gap-2">
-          <input type="date" value={startDate} disabled={!isApprover || setup.counts.posted > (setup.opening ? 1 : 0)}
-            onChange={(e) => setStartDate(e.target.value)} className={`${FORM_INPUT_CLASS} w-44`} aria-label={t('booksStart')} />
+          <DateInput value={startDate} disabled={!isApprover || setup.counts.posted > (setup.opening ? 1 : 0)}
+            onChange={(e) => setStartDate(e.target.value)} aria-label={t('booksStart')} className="sm:w-44" />
           {isApprover ? (
-            <button type="button" disabled={busy || !startDate || startDate === setup.business.books_start_date} className={PILL_PRIMARY_BUTTON_CLASS}
+            <button type="button" disabled={busy || !startDate || startDate === setup.business.books_start_date} className={`${PILL_PRIMARY_BUTTON_CLASS} max-sm:w-full`}
               onClick={() => run({ action: 'start', booksStartDate: startDate }, () => `${t('booksStart')}: ${formatDay(startDate)}`)}>{t('save')}</button>
           ) : null}
         </div>
@@ -729,7 +732,7 @@ export function GstReturnsPanel({ business, isApprover, refreshKey, onChanged, n
     <section className="space-y-4">
       <div className="glass-panel flex flex-wrap items-end gap-2 rounded-lg p-4">
         <label className="text-xs"><span className={FORM_LABEL_CLASS}>{t('gstMonth')}</span>
-          <MonthPicker value={month} max={istToday().slice(0, 7)} onChange={setMonth} className="w-44" />
+          <MonthPicker value={month} max={istToday().slice(0, 7)} onChange={setMonth} className="sm:w-44" />
         </label>
         <p className="min-w-[14rem] flex-1 text-xs text-slate-500">{t('gstHint')}</p>
       </div>
@@ -965,19 +968,19 @@ export function ReportsPanel({ business, refreshKey, t }) {
   return (
     <section className="space-y-4">
       <div className="glass-panel flex flex-wrap items-end gap-2 rounded-lg p-4">
-        <div className="flex flex-wrap gap-2" role="tablist">
+        <Segments aria-label={t('type')} className="scrollbar-none max-sm:w-full max-sm:overflow-x-auto">
           {REPORTS.map((key) => (
-            <button key={key} type="button" role="tab" aria-selected={kind === key} onClick={() => setKind(key)} className={kind === key ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}>
+            <button key={key} type="button" aria-pressed={kind === key} onClick={() => setKind(key)} className={segmentClass(kind === key)}>
               {t(`report_${key}`)}
             </button>
           ))}
-        </div>
+        </Segments>
         {ranged ? (
           <label className="text-xs"><span className={FORM_LABEL_CLASS}>{t('from')}</span>
-            <input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} className={`${FORM_INPUT_CLASS} w-40`} /></label>
+            <DateInput value={range.from} max={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} className="sm:w-40" /></label>
         ) : null}
         <label className="text-xs"><span className={FORM_LABEL_CLASS}>{ranged ? t('to') : t('reportAsOn')}</span>
-          <input type="date" value={range.to} min={ranged ? range.from : undefined} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} className={`${FORM_INPUT_CLASS} w-40`} /></label>
+          <DateInput value={range.to} min={ranged ? range.from : undefined} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} className="sm:w-40" /></label>
       </div>
 
       {!data ? <Empty state={state} t={t} /> : (

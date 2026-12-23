@@ -251,7 +251,7 @@ export function DispatchesPanel({
             onClick={toggleDateSort}
             aria-label={dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
             title={dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
-            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-muted sm:px-4 ${dispatchGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
+            className={`${PILL_BUTTON_CLASS} ${dispatchGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
           >
             <CalendarDays className="hidden h-4 w-4 sm:block" />
             <span className="hidden sm:inline">{dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}</span>

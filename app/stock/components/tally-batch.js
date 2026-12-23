@@ -5,7 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { batchesOf } from '@/lib/batches.mjs';
-import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
 import { Checkmark } from '@/components/ui/motion';
 import { tr } from '@/lib/translations';
 
@@ -164,7 +164,7 @@ export function BatchDialog({ job, onClose, onStop }) {
           ) : null}
           {job.stopped ? <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{tr`${n(left)} not sent: still in the list.`}</p> : null}
 
-          <div className="mt-6 flex justify-end gap-2">
+          <div className={`${FORM_ACTIONS_CLASS} mt-6`}>
             {job.running ? (
               <button type="button" className={PILL_BUTTON_CLASS} disabled={job.stopping} onClick={onStop}>
                 {job.stopping ? tr('Stopping after this batch…') : tr('Stop after this batch')}

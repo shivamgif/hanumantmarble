@@ -10,7 +10,7 @@ import { addMissing, itemKind, KIND_UNIT, lineUnit, leftToReceive, orderMessage 
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { waMeUrl } from '@/lib/whatsapp.mjs';
 import { ItemSuggestCombobox } from './stock-form-fields';
-import { ERROR_BOX_CLASS, fillText, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, segmentClass } from '../lib/stock-utils';
+import { ERROR_BOX_CLASS, fillText, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, segmentClass, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
 import { Segments } from './tab-track';
 import { formatDay } from '@/lib/dates.mjs';
 
@@ -95,7 +95,7 @@ function NewOrder({ activeItems, suppliers, onSaved, onCancel, t }) {
       </ul>
       <button type="button" onClick={() => setRows((all) => [...all, { itemId: '', qty: '' }])} className={PILL_BUTTON_CLASS}><Plus className="h-3.5 w-3.5" /> {t('addItem')}</button>
       <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('notes')} aria-label={t('notes')} className={FORM_INPUT_CLASS} />
-      <div className="flex justify-end gap-2">
+      <div className={FORM_ACTIONS_CLASS}>
         <button type="button" onClick={onCancel} className={PILL_BUTTON_CLASS}>{t('cancel')}</button>
         <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>{t('saveOrder')}</button>
       </div>

@@ -11,7 +11,7 @@ import { collapseOut } from '@/components/ui/motion';
 import { ListSkeleton } from '@/components/ui/skeleton';
 import { FormSectionTitle, SaveKey, TextareaFormField } from './stock-form-fields';
 import { ErrorBox } from './error-box';
-import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_CLASS, PILL_BASE } from '../lib/stock-utils';
 
 /**
  * `busy` locks the fields (saving, or an entry still loading). `blocked` only
@@ -64,7 +64,7 @@ export function NotesFold({ form, label, title = label, required = false }) {
 
 export function AddRowButton({ onClick, children }) {
   return (
-    <button type="button" onClick={onClick} className="mt-4 inline-flex min-h-9 items-center gap-2 rounded-lg bg-muted px-4 text-[13px] font-semibold text-foreground transition hover:bg-border active:scale-[0.96] max-sm:min-h-11 [&>svg]:text-brand-primary">
+    <button type="button" onClick={onClick} className={`${PILL_BASE} mt-4 bg-muted font-semibold text-foreground hover:bg-border max-sm:w-full [&>svg]:text-brand-primary`}>
       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
       {children}
     </button>
@@ -73,7 +73,7 @@ export function AddRowButton({ onClick, children }) {
 
 function RemoveButton({ onClick, label, className = '' }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} title={label} className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-muted dark:text-red-400 ${className}`}>
+    <button type="button" onClick={onClick} aria-label={label} title={label} className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-700 transition-colors hover:bg-muted focus-ring dark:text-rose-400 ${className}`}>
       <X className="h-4 w-4" />
     </button>
   );
@@ -179,7 +179,7 @@ export function FormFooter({ icon: Icon, label, disabled, children }) {
   return (
     <div className={`${FORM_FOOTER_CLASS} flex-col gap-2 sm:flex-row sm:items-center`}>
       {children}
-      <button type="submit" disabled={disabled} className={`${SUBMIT_BUTTON_CLASS} max-sm:h-11 sm:w-auto sm:min-w-48`}>
+      <button type="submit" disabled={disabled} className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}>
         <Icon aria-hidden="true" />
         {label}
         <SaveKey />

@@ -7,9 +7,10 @@ import { displayDate } from '@/lib/attendance-register.mjs';
 import { Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { AUTO_CLOSED_NOTE } from '@/lib/attendance.mjs';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS, PILL_DANGER_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { DateInput } from '@/components/ui/date-input';
 
 // Entries cross the wire as IST wall-clock "YYYY-MM-DDTHH:MM:SS" (see
 // serializeEntry), which is exactly what <input type="datetime-local"> wants
@@ -151,13 +152,9 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3">
               <label className={FORM_LABEL_CLASS}>
                 Start date
-                <input
-                  type="date"
-                  required
+                <DateInput required
                   value={draft.workDate}
-                  onChange={set('workDate')}
-                  className={FORM_INPUT_CLASS}
-                />
+                  onChange={set('workDate')} className="mt-2" />
               </label>
               <label className={FORM_LABEL_CLASS}>
                 Clock in
@@ -166,19 +163,15 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
                   required
                   value={draft.clockInAt}
                   onChange={set('clockInAt')}
-                  className={FORM_INPUT_CLASS}
+                  className={`${FORM_INPUT_CLASS} mt-2`}
                 />
               </label>
               <label className={FORM_LABEL_CLASS}>
                 End date
-                <input
-                  type="date"
-                  required
+                <DateInput required
                   min={draft.workDate}
                   value={draft.endDate || draft.workDate}
-                  onChange={set('endDate')}
-                  className={FORM_INPUT_CLASS}
-                />
+                  onChange={set('endDate')} className="mt-2" />
               </label>
               <label className={FORM_LABEL_CLASS}>
                 Clock out
@@ -187,7 +180,7 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
                   required
                   value={draft.clockOutAt}
                   onChange={set('clockOutAt')}
-                  className={FORM_INPUT_CLASS}
+                  className={`${FORM_INPUT_CLASS} mt-2`}
                 />
               </label>
             </div>
@@ -252,28 +245,12 @@ export function AttendanceEntrySheet({ open, entry = null, employeeId, workDate,
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            {!isNew ? (
-              <button
-                type="button"
-                onClick={remove}
-                disabled={saving}
-                className={`${PILL_BUTTON_CLASS} text-rose-600 dark:text-rose-400`}
-              >
-                <Trash2 />
-                Remove
-              </button>
-            ) : (
-              <span />
+          <div className={`${FORM_ACTIONS_CLASS} pt-2`}>
+            {isNew ? null : (
+              <button type="button" onClick={remove} disabled={saving} className={`${PILL_DANGER_CLASS} sm:mr-auto`}><Trash2 /> Remove</button>
             )}
-            <div className="flex gap-2">
-              <button type="button" onClick={onClose} disabled={saving} className={PILL_BUTTON_CLASS}>
-                Cancel
-              </button>
-              <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>
-                {saving ? 'Saving…' : 'Save'}
-              </button>
-            </div>
+            <button type="button" onClick={onClose} disabled={saving} className={PILL_BUTTON_CLASS}>Cancel</button>
+            <button type="submit" disabled={saving} className={PILL_PRIMARY_BUTTON_CLASS}>{saving ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
         <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />

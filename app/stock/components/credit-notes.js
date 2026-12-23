@@ -12,7 +12,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Badge } from '@/components/ui/badge';
 import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { formatRupees } from './invoice-form';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
 
 /** How each status reads as a Badge, here and in the invoice list. */
 export const STATUS_BADGE = { pending: 'pending', approved: 'approved', dispatched: 'approved', part_sent: 'pending', rejected: 'rejected', cancelled: 'neutral' };
@@ -199,9 +199,11 @@ export function NoteSheet({ request, onClose, onSaved, t }) {
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={1000} className={FORM_INPUT_CLASS} />
             </label>
 
-            <button type="submit" disabled={submitting || !picked.length} className={PILL_PRIMARY_BUTTON_CLASS}>
-              {submitting ? t('submitting') : t('submitEstimate')}
-            </button>
+            <div className={FORM_ACTIONS_CLASS}>
+              <button type="submit" disabled={submitting || !picked.length} className={PILL_PRIMARY_BUTTON_CLASS}>
+                {submitting ? t('submitting') : t('submitEstimate')}
+              </button>
+            </div>
           </form>
         )}
       </SheetContent>

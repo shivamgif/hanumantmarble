@@ -252,7 +252,7 @@ export function InvoiceFormContent({
             </p>
           ) : null}
           {onSubmitAndApprove ? (
-            <button type="button" disabled={submitting || blocked} onClick={form.handleSubmit(onSubmitAndApprove)} className={`${SUBMIT_SECONDARY_CLASS} max-sm:h-11 sm:w-auto`}>
+            <button type="button" disabled={submitting || blocked} onClick={form.handleSubmit(onSubmitAndApprove)} className={`${SUBMIT_SECONDARY_CLASS} sm:w-auto`}>
               <Check aria-hidden="true" /> {t('saveAndApprove')}
             </button>
           ) : null}
@@ -379,7 +379,7 @@ export function InvoiceFormContent({
               onClick={(e) => removeRow('charges', fieldRow.id, e.currentTarget.closest('[data-charge]'))}
               aria-label={t('removeCharge')}
               title={t('removeCharge')}
-              className="mt-5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-muted dark:text-red-400"
+              className="mt-5 inline-flex h-11 w-11 items-center justify-center rounded-xl text-rose-700 transition-colors hover:bg-muted focus-ring dark:text-rose-400"
             >
               <X className="h-4 w-4" />
             </button>

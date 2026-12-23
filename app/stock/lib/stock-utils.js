@@ -511,7 +511,7 @@ export function getSortedRows(rows, sortState, accessors) {
 }
 
 export const FORM_LABEL_CLASS = 'block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2';
-export const FORM_INPUT_CLASS = 'w-full rounded-xl border border-input bg-card px-4 py-[7px] text-sm text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500';
+export const FORM_INPUT_CLASS = 'stock-field w-full rounded-xl border border-input bg-card px-4 py-[7px] text-sm text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500';
 export const FORM_CARD_CLASS = 'glass-panel rounded-lg p-4 sm:p-6';
 // Dispatch/purchase drawer sections: a rule between sections instead of a card
 // round each, so the drawer is one surface rather than cards inside cards.
@@ -526,15 +526,20 @@ export const FORM_FOOTER_CLASS = 'sticky -bottom-6 z-10 mt-6 -mb-6 flex justify-
 // are all 36px, so a toolbar mixing them lines up.
 // Panel header action pills. On a phone, PANEL_ACTIONS_CLASS turns the
 // secondary ones into icon buttons so a header row holds them all.
-export const PILL_BASE = 'stock-control flex min-h-9 shrink-0 items-center gap-2 rounded-xl px-3 py-1 text-[13px] font-medium [&>svg]:h-4 [&>svg]:w-4 disabled:pointer-events-none disabled:opacity-50';
+export const PILL_BASE = 'stock-control flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-3 py-1 text-[13px] font-medium [&>svg]:h-4 [&>svg]:w-4 disabled:pointer-events-none disabled:opacity-50';
 export const PILL_BUTTON_CLASS = `${PILL_BASE} border border-border bg-card text-slate-700 hover:bg-muted dark:text-slate-200`;
-// Form submit buttons: one 36px row, the same height as the inputs above them.
-export const SUBMIT_BUTTON_BASE = 'flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4';
-export const SUBMIT_BUTTON_CLASS = `${SUBMIT_BUTTON_BASE} bg-primary text-primary-foreground hover:brightness-110`;
-export const SUBMIT_SECONDARY_CLASS = `${SUBMIT_BUTTON_BASE} border border-border bg-card text-foreground hover:bg-muted`;
+// The one action in red: it removes or refuses. Red words, never a red block.
+export const PILL_DANGER_CLASS = `${PILL_BASE} border border-border bg-card text-rose-700 hover:bg-muted dark:text-rose-400`;
+// The button that closes a long form, as wide as its bar. Every other form uses the pills:
+// on a phone a form's submit button takes what is left of its row (styles/globals.css).
+export const SUBMIT_BUTTON_BASE = `${PILL_BASE} w-full !px-4 !font-semibold`;
 // Buttons over a printable page: equal shares of one full-width row on a phone.
 export const DOC_ACTIONS_CLASS = 'flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center max-sm:[&>*]:whitespace-nowrap';
 export const PILL_PRIMARY_BUTTON_CLASS = `${PILL_BASE} bg-primary font-semibold text-primary-foreground hover:bg-primary/90`;
+export const SUBMIT_BUTTON_CLASS = `${SUBMIT_BUTTON_BASE} bg-primary text-primary-foreground hover:bg-primary/90`;
+export const SUBMIT_SECONDARY_CLASS = `${SUBMIT_BUTTON_BASE} border border-border bg-card text-foreground hover:bg-muted`;
+// The last row of a form, sheet or dialog: the way out, then the action. Equal halves on a phone, on the right from sm up.
+export const FORM_ACTIONS_CLASS = 'form-actions';
 // The key chip inside a primary button, shown only where a keyboard is likely
 // (xl screens). Pair it with aria-keyshortcuts on the button.
 export const KBD_ON_PRIMARY_CLASS = 'hidden rounded bg-white/20 px-1.5 font-sans text-[11px] font-medium leading-5 xl:inline';

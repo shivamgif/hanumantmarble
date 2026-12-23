@@ -1065,13 +1065,27 @@ html[lang="hi"] h3 {
 
 /* One checkbox and radio, in the company accent. */
 .stock-scope :is(input[type='checkbox'], input[type='radio']) { width: 1rem; height: 1rem; flex-shrink: 0; accent-color: rgb(var(--primary)); }
-/* Date and time fields are the device's own picker, at the height of every other field. */
+/* The last row of a form, sheet or dialog. */
+.stock-scope .form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+@media (max-width: 639px) {
+  .stock-scope .form-actions > :is(a, button) { flex: 1 1 0; white-space: nowrap; }
+  /* One submit button for a thumb: it fills its line, or what the fields and Cancel leave of it. */
+  .stock-scope form button[type='submit'] { flex: 1 1 0; width: 100%; white-space: nowrap; }
+}
+/* Date and time fields are a real input at the height of every other field. */
 .stock-scope :is(input[type='date'], input[type='time'], input[type='month']) { -webkit-appearance: none; appearance: none; height: 36px; text-align: left; position: relative; }
 .stock-scope ::-webkit-calendar-picker-indicator { position: absolute; right: 12px; margin: 0; }
 .stock-scope ::-webkit-date-and-time-value { text-align: left; }
+/* The app's calendar icon stands in for the browser's (components/ui/date-input.jsx);
+   under a finger the whole field opens the phone's picker. */
+.date-input ::-webkit-calendar-picker-indicator { display: none; }
+@media (pointer: coarse) {
+  .stock-scope .date-input ::-webkit-calendar-picker-indicator { display: block; inset: 0; width: 100%; height: 100%; opacity: 0; }
+}
 @media (max-width: 639px), (pointer: coarse) {
   .stock-scope :is(.stock-control, .stock-segments button, .work-queues > *) { min-height: 44px; }
   .stock-scope .stock-switch button { min-height: 40px; }
+  .stock-scope .stock-field { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .stock-scope .stock-control, .stock-scope .stock-control:active { transition: none; transform: none; }

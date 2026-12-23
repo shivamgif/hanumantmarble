@@ -13,7 +13,7 @@ import { pickGodown } from '@/lib/location-stock.mjs';
 import {
   FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime,
   SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, invalidateShipmentCache,
-  countedUnit,
+  countedUnit, PILL_PRIMARY_BUTTON_CLASS,
 } from '../lib/stock-utils';
 import { tr } from '@/lib/translations';
 
@@ -300,7 +300,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                   type="button"
                   disabled={submitting || !qty}
                   onClick={onSubmitClick}
-                  className="inline-flex h-9 items-center gap-2 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className={PILL_PRIMARY_BUTTON_CLASS}
                 >
                   {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {tr('Confirm')}

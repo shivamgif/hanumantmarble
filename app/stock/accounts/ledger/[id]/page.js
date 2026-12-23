@@ -10,6 +10,7 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, DOC_ACTIONS_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
 import { drCr, useAccountsText } from '../../../components/voucher-form';
 import { formatDay } from '@/lib/dates.mjs';
+import { DateInput } from '@/components/ui/date-input';
 
 /**
  * Ledger statement — also the cash book and bank book. Printable: send it to
@@ -43,7 +44,7 @@ export default function LedgerStatementPage() {
         <Link href={backTo('/stock/accounts')} className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('title')}</Link>
         <div className={DOC_ACTIONS_CLASS}>
           {['from', 'to'].map((key) => (
-            <input key={key} type="date" aria-label={t(key)} value={range[key]} onChange={(e) => setRange((r) => ({ ...r, [key]: e.target.value }))} className={`${FORM_INPUT_CLASS} w-40 max-sm:basis-[40%]`} />
+            <DateInput key={key} aria-label={t(key)} value={range[key]} onChange={(e) => setRange((r) => ({ ...r, [key]: e.target.value }))} className="w-40 max-sm:basis-[40%]" />
           ))}
           <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}><Printer className="h-3.5 w-3.5" /> Print</button>
         </div>
