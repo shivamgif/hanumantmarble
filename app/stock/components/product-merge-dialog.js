@@ -4,7 +4,6 @@ import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import { ignoreToasts } from '@/components/ui/sheet';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ignoreToasts } from '@/components/ui/sheet';
 import { toast } from '@/app/stock/components/stock-toast';
 import { tr } from '@/lib/translations';
 import { FORM_ACTIONS_CLASS, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
