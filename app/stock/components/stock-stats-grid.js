@@ -1,4 +1,4 @@
-// What is on hand, by division. No grand total: boxes, bags and sqft don't add up.
+// What is on hand, by division. No grand total: bags, pieces and sqft don't add up.
 export function StockStatsGrid({ divisions, pending, scoped, allLabel }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -9,7 +9,7 @@ export function StockStatsGrid({ divisions, pending, scoped, allLabel }) {
           <div key={label} className="flex shrink-0 items-baseline gap-x-1.5 whitespace-nowrap">
             <dt className="text-xs text-slate-500 dark:text-slate-400">{division}</dt>
             <dd className="text-sm font-semibold leading-tight tabular-nums text-slate-900 dark:text-slate-50">
-              {value.toLocaleString('en-IN')}
+              {value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
               <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{unit}</span>
             </dd>
           </div>

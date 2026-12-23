@@ -59,6 +59,7 @@ import { ShipmentPreviewSheet } from './components/shipment-preview-sheet';
 import { ShowroomPanel } from './components/showroom-panel';
 import { WRITE_ROLES } from './components/showroom-section';
 import { showroomSplit } from '@/lib/stock-showroom';
+import { sqftPerBox } from '@/lib/stock-sqft';
 import { inventoryAt } from '@/lib/location-stock.mjs';
 import { saveList, savedList } from '@/lib/list-return';
 import { StockToast, useToastNotice } from './components/stock-toast';
@@ -1495,17 +1496,18 @@ export default function StockDashboard() {
     const dispatchPending = data?.pendingDispatchCount ?? 0;
     // Stone is stocked in sqft, so its on-hand level is current_sqft — using the
     // box columns would report every stone item as 0 and never flag a reorder.
-    // Per-division on-hand split, one entry per division and unit: boxes, bags
-    // and sqft never add up, and a division can hold more than one of them.
-    const unitOf = (item) => (item.unit_of_measure === 'bag' ? countedUnit(item) : item.unit_of_measure === 'sqft' ? 'sqft' : 'boxes');
+    // Per-division on-hand split, one entry per division and unit. Tiles are
+    // shown in sqft, since a box holds a different area in every size; a tile
+    // with no size or pieces a box stays in boxes.
     const byDivision = new Map();
     const unitsPerDivision = new Map();
     for (const item of items) {
       const division = item.division_name || '—';
-      const unit = unitOf(item);
+      const perBox = item.unit_of_measure === 'box' ? sqftPerBox(item) : null;
+      const unit = item.unit_of_measure === 'bag' ? countedUnit(item) : perBox || item.unit_of_measure === 'sqft' ? 'sqft' : 'boxes';
       const key = `${division}|${unit}`;
       const entry = byDivision.get(key) || { division, unit, value: 0 };
-      entry.value += onHand(item);
+      entry.value += onHand(item) * (perBox || 1);
       byDivision.set(key, entry);
       unitsPerDivision.set(division, (unitsPerDivision.get(division) || new Set()).add(unit));
     }
