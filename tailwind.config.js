@@ -8,6 +8,7 @@ module.exports = {
     './pages/**/*.{js,jsx}',
     './components/**/*.{js,jsx}',
     './app/**/*.{js,jsx}',
+    './hooks/**/*.{js,jsx}',
     './src/**/*.{js,jsx}',
   ],
   theme: {

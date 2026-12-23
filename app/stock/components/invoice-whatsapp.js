@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Link2Off, Phone } from 'lucide-react';
 import { WhatsAppGlyph } from '@/components/ui/whatsapp-button';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { SwipeAction } from '@/components/ui/swipe-row';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { invoiceTemplate, showPhone, waPhone } from '@/lib/whatsapp.mjs';
 import { PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
@@ -112,6 +113,22 @@ export function PhoneLinks({ phone, api = null, label = '', className = '' }) {
       ) : null}
       {dialog}
     </span>
+  );
+}
+
+/** The same two, WhatsApp and call, behind a swiped list row. Render it only for a number `waPhone` accepts. */
+export function PhoneSwipeActions({ phone, api = null, label = '' }) {
+  const t = useInvoiceText();
+  const { open, dialog } = useWhatsAppSend({ api, t, title: label });
+  const wa = waPhone(phone);
+  return (
+    <>
+      {api
+        ? <SwipeAction icon={WhatsAppGlyph} label={t('whatsapp')} name={label} tone="whatsapp" onClick={() => open(phone)} />
+        : <SwipeAction icon={WhatsAppGlyph} label={t('whatsapp')} name={label} tone="whatsapp" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" />}
+      <SwipeAction icon={Phone} label={t('call')} name={label} tone="good" href={`tel:+${wa}`} />
+      {dialog}
+    </>
   );
 }
 

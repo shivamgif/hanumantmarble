@@ -19,7 +19,7 @@ import { NavBadge } from '@/components/stock/layout/StockSidebar';
 import { TENANT_COOKIE } from '@/lib/tenant-cookie';
 import { switchTheme } from '@/components/ui/motion';
 import { openNew } from '@/lib/shortcuts.mjs';
-import { GlassLayer, GlassLens, GlassPane } from '@/components/liquid-glass';
+import { GlassBar, GlassLayer, GlassLens } from '@/components/liquid-glass';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { tr } from '@/lib/translations';
 
@@ -784,7 +784,7 @@ export default function StockTopbar({
         MOBILE_TABS links plus More, so labels fit. Outside <header>: its tuck
         transform would carry a fixed child along. --stock-dock is its height. */}
     <nav data-glass-host="" className="glass fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 mx-auto max-w-md rounded-full border p-[3px] lg:hidden" aria-label={t('mobileNav')}>
-      <GlassPane />
+      <GlassBar />
       <div role="tablist" data-glass-host="" className="relative isolate grid auto-cols-fr grid-flow-col gap-0.5">
         <GlassLens value={dockHref} orientation="horizontal" />
         {tabs.map((item) => <TabLink key={`mobile-top-${item.href}`} item={item} active={item.href === dockHref} onNavigate={(event) => goTo(event, item.href)} />)}

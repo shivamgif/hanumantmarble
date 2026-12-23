@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { ArrowRightLeft, ClipboardCheck, ClipboardList, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Plus, Search } from 'lucide-react';
+import { ArrowRightLeft, ClipboardCheck, ClipboardList, Download, Boxes, ChevronDown, IndianRupee, Package, Plus, Search } from 'lucide-react';
+import { SortHead } from './list-tools';
 import { ItemEditBar, ItemInputs } from './item-edit';
 import { CountSheets } from './count-sheets';
 import { PhoneNew } from '@/components/stock/layout/StockTopbar';
@@ -9,6 +10,7 @@ import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
 import { CHIP_ROW_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, exportToCSV, countedUnit, fillText, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS } from '../lib/stock-utils';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { showroomSplit } from '@/lib/stock-showroom';
 import { SelectField } from '@/components/ui/select';
 import { tr } from '@/lib/translations';
@@ -40,7 +42,7 @@ function stockQty(item, t) {
   return { value: fmtQty(n), unit: t('boxes').toLowerCase(), extra: pieces > 0 ? `+${pieces} pc` : null, low: reorder > 0 && n <= reorder };
 }
 
-export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = null, insightsLabel, restoreInsights, location = '', setLocation, onQuote = null, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
+export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = null, insightsLabel, restoreInsights, location = '', setLocation, onQuote = null, onEditItem = null, pagination, sort, setSort, search, setSearch, openPreview, t, tc, pageSize, setPageSize, userRole, mode, setMode, edits, setEdits, entry, setEntry, onSaved, onToast, godowns = [], myGodownId = null }) {
   // The godown being counted: this person's own unless they pick another. Kept by the
   // page beside the typed quantities, so a visit to another tab can't part them.
   const { from: picked = '', to: toPicked = '' } = entry;
@@ -64,6 +66,9 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
       direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
     }));
   }, [setSort]);
+
+  const canCount = Boolean(onEditItem) && ['admin', 'manager', 'stock_maintainer'].includes(userRole);
+  const canRate = canCount && userRole !== 'stock_maintainer';
 
   return (
     <div className="stock-tab-panel" key="stock-panel-items">
@@ -116,11 +121,11 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
       <PhoneNew />
       </div>
       {mode === 'sheets' ? (
-        <div className="glass-panel rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
+        <div className="glass-panel rounded-lg">
           <CountSheets t={t} onToast={onToast} allItems={allItems} onBack={() => setMode(null)} />
         </div>
       ) : (
-      <div id="current-stock" className="glass-panel overflow-clip rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
+      <div id="current-stock" className="glass-panel overflow-clip rounded-lg">
 
         {mode && mode !== 'sheets' ? (
           <ItemEditBar
@@ -176,9 +181,19 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
             const q = stockQty(item, t);
             const sr = showroomSplit(item);
             return (
-              <li key={item.id} className={mode ? undefined : 'flex items-stretch'}>
+              <SwipeRow
+                key={item.id}
+                actions={mode || !(canCount || onQuote) ? null : (
+                  <>
+                    {onQuote ? <SwipeAction icon={Plus} label={t('addToEstimate')} name={item.name} tone="primary" onClick={() => onQuote(item)} /> : null}
+                    {canCount ? <SwipeAction icon={ClipboardCheck} label={t('countStock')} name={item.name} onClick={() => onEditItem('count', item)} /> : null}
+                    {canRate ? <SwipeAction icon={IndianRupee} label={t('editRates')} name={item.name} onClick={() => onEditItem('rates', item)} /> : null}
+                  </>
+                )}
+              >
+              <div className={mode ? undefined : 'flex items-stretch'}>
                 {mode ? <div className="px-4 pt-2"><p className="mb-2 text-sm font-medium">{item.name} <span className="text-xs text-muted-foreground">{item.sku}</span></p><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} godownId={godownId} /></div> : null}
-                <button type="button" onClick={() => openPreview(item)} className={`${mode ? 'hidden' : 'flex'} min-w-0 flex-1 items-start justify-between gap-2 py-2 pl-4 text-left active:bg-muted/60 ${onQuote ? 'pr-1' : 'pr-4'}`}>
+                <button type="button" onClick={() => openPreview(item)} className={`${mode ? 'hidden' : 'flex'} min-w-0 flex-1 items-start justify-between gap-2 py-3 pl-4 text-left active:bg-muted/60 ${onQuote ? 'pr-1' : 'pr-4'}`}>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       {item.name}
@@ -207,44 +222,28 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
                     </span>
                   </button>
                 ) : null}
-              </li>
+              </div>
+              </SwipeRow>
             );
           })}
         </ul>
 
         <div className="hidden max-xl:overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left">
+          <table className="list-table">
             <thead className={LIST_HEAD_CLASS}>
-              <tr className="border-b border-border">
+              <tr>
                 {[
                   { id: 'name', label: t('name') },
                   { id: 'whole', label: t('whole'), align: 'right' },
                   { id: 'broken', label: t('broken'), align: 'right' },
                   { id: 'showroom', label: tc.atShowroom ?? 'At Showroom', align: 'right' },
                   { id: 'reorder', label: t('reorder'), align: 'right' },
-                ].slice(0, mode ? 1 : undefined).map((col) => (
-                  <th key={col.id} className={`whitespace-nowrap px-4 py-2 ${col.align === 'right' ? 'text-right' : ''}`}>
-                    <button
-                      type="button"
-                      onClick={() => toggleSort(col.id)}
-                      className={`text-xs font-medium hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150 inline-flex items-center gap-1 group/th focus-ring rounded-lg ${sort.key === col.id ? 'text-slate-900 dark:text-slate-100' : 'text-muted-foreground'}`}
-                    >
-                      {col.label}
-                      {sort.key === col.id ? (
-                        sort.direction === 'asc'
-                          ? <ChevronUp className="h-3 w-3 text-brand-primary" />
-                          : <ChevronDown className="h-3 w-3 text-brand-primary" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3 opacity-0 transition-opacity group-hover/th:opacity-40" />
-                      )}
-                    </button>
-                  </th>
-                ))}
+                ].slice(0, mode ? 1 : undefined).map((col) => <SortHead key={col.id} {...col} sort={sort} onSort={toggleSort} />)}
                 {mode ? <th colSpan={4} aria-hidden="true" /> : null}
-                {onQuote && !mode ? <th className="w-12 px-2 py-2"><span className="sr-only">{t('addToEstimate')}</span></th> : null}
+                {onQuote && !mode ? <th className="w-12"><span className="sr-only">{t('addToEstimate')}</span></th> : null}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {pagination.rows.map((item) => {
                 const q = stockQty(item, t);
                 const isTile = item.unit_of_measure !== 'bag' && item.unit_of_measure !== 'sqft';
@@ -252,7 +251,7 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
                 return (
                   <tr
                     key={item.id}
-                    className="group/row cursor-pointer transition-colors duration-100 hover:bg-muted/60 focus-visible:bg-muted/60 outline-none"
+                    className="group/row cursor-pointer transition-colors duration-100 focus-visible:bg-muted/60 outline-none"
                     onClick={() => { if (!mode) openPreview(item); }}
                     tabIndex={mode ? -1 : 0}
                     role="button"
@@ -263,7 +262,7 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
                       }
                     }}
                   >
-                    <td className="px-4 py-2">
+                    <td>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-slate-900 dark:text-slate-100">{item.name}</span>
                         {item.unit_of_measure === 'bag' && (
@@ -281,15 +280,15 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
                         ))}
                       </div>
                     </td>
-                    {mode ? <td colSpan={4} className="px-4 py-2"><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} godownId={godownId} /></td> : <>
-                    <td className="whitespace-nowrap px-4 py-2 text-right">
+                    {mode ? <td colSpan={4}><ItemInputs mode={mode} item={item} edits={edits} setEdits={setEdits} t={t} godownId={godownId} /></td> : <>
+                    <td className="whitespace-nowrap text-right">
                       <div className={`tabular-nums text-sm font-semibold ${q.low ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`} title={q.low ? `At or below reorder level (${item.reorder_level})` : undefined}>
                         {q.value} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">{q.unit}</span>
                       </div>
                       {q.extra ? <div className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{q.extra}</div> : null}
                       {item.promised_qty > 0 ? <div className="text-xs tabular-nums text-violet-700 dark:text-violet-400">{fmtQty(item.promised_qty)} {t(location ? 'promisedAll' : 'promised')}</div> : null}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right">
+                    <td className="whitespace-nowrap text-right">
                       {!isTile ? (
                         <div className="tabular-nums text-sm text-muted-foreground">—</div>
                       ) : (
@@ -301,7 +300,7 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
                         </div>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right">
+                    <td className="whitespace-nowrap text-right">
                       {/* Stock physically at the showroom: display pieces, cassette
                           slabs. Owned and sellable, but not in the warehouse count. */}
                       {!total ? (
@@ -319,11 +318,11 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
                         </div>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right">
+                    <td className="whitespace-nowrap text-right">
                       <div className="tabular-nums text-sm text-slate-500 dark:text-slate-400">{item.reorder_level}</div>
                     </td>
                     {onQuote ? (
-                      <td className="px-2 py-2 text-right">
+                      <td className="text-right">
                         <button type="button" onClick={(event) => { event.stopPropagation(); onQuote(item); }} onKeyDown={(event) => event.stopPropagation()}
                           aria-label={`${t('addToEstimate')}: ${item.name}`} title={t('addToEstimate')}
                           className="hit-area relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-brand-primary transition-[background-color,transform] duration-150 hover:bg-muted active:scale-95 active:duration-80 focus-ring">

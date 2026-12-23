@@ -8,11 +8,12 @@
   color: var(--ink);
 }
 .page {
-  max-width: 1440px;
+  max-width: 1600px;
   margin: auto;
-  padding: clamp(14px, 2vw, 28px);
+  padding: 16px;
   container-type: inline-size;
 }
+@media (min-width: 640px) { .page { padding: 20px 24px; } }
 .header, .toolbar, .period, .actions, .stepper, .search, .date, .tool, .primary, .icon, .reviews summary {
   display: flex;
   align-items: center;
@@ -74,25 +75,26 @@
 @media (min-width: 1024px) {
   .register thead { position: sticky; top: 56px; z-index: 1; }
 }
-.register { width: 100%; font-size: 13px; white-space: nowrap; }
-.register :is(td, th) { padding: 5px 10px; text-align: right; }
-.register th:first-child { text-align: left; padding-left: 24px; width: 29%; white-space: normal; overflow-wrap: anywhere; }
+.register { width: 100%; font-size: 14px; white-space: nowrap; }
+.register :is(td, th) { padding: 6px 10px; text-align: right; }
+.register th:first-child { text-align: left; padding-left: 16px; width: 29%; white-space: normal; overflow-wrap: anywhere; }
 .register th:last-child, .register .action { width: 54px; padding: 4px 14px 4px 0; }
 .register[data-daily="true"] thead th:nth-child(2), .register .status { text-align: left; }
-.register thead { color: var(--quiet); background: color-mix(in srgb, rgb(var(--background)) 72%, rgb(var(--card))); }
-.register thead th { height: 38px; font-weight: 500; font-size: 12px; }
-.register tbody tr { cursor: pointer; height: 49px; border-top: 1px solid var(--line); }
+.register thead { color: var(--quiet); background: rgb(var(--muted)); }
+.register thead th { height: 34px; font-weight: 500; font-size: 12px; }
+.register tbody tr { cursor: pointer; height: 49px; border-top: 1px solid rgb(var(--border)); }
 .register tbody tr:last-child td:last-child { border-bottom-right-radius: var(--radius-card); }
 .register tbody tr:last-child th { border-bottom-left-radius: var(--radius-card); }
-.register tbody th button { font-weight: 550; text-align: left; min-height: 34px; }
+.register tbody th button { font-weight: 500; text-align: left; min-height: 34px; }
 .register tbody th svg { display: inline; margin-left: 6px; color: var(--quiet); }
 .register .worked { font-weight: 600; }
 .register .worked span { color: var(--tint); }
-.register td small { display: none; }
 .register th small { display: block; }
 .register .action > svg { margin: auto; color: var(--quiet); }
+/* Nothing to say stays quiet, and add/edit steps forward on the row in hand. */
+.register tbody td[data-empty="true"], .register .emptyLate { color: rgb(var(--muted-foreground) / .5); font-weight: 400; }
 .register .status span { display: inline-flex; gap: 7px; align-items: center; font-size: 12px; font-weight: 500; }
-.status span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--input)); }
+.status [data-status]::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--input)); }
 .status :is([data-status="onDuty"], [data-status="present"])::before { background: #14aa68; }
 .status :is([data-status="halfDay"], [data-status="shortHours"], [data-status="onBreak"], [data-status="review"])::before { background: #e38c0a; }
 .status :is([data-status="noPunch"], [data-status="absent"])::before { background: #ec5261; }
@@ -107,6 +109,15 @@
 .reviews[open] summary svg:last-child { transform: rotate(90deg); }
 .reviews[open] { padding-bottom: 10px; }
 
+.list { display: none; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; gap: 2px 16px; padding: 12px 16px; text-align: left; font-size: 14px; }
+.row:active { background: rgb(var(--muted) / .5); }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.name svg { display: inline; margin-left: 6px; color: var(--quiet); }
+.row strong { font-weight: 600; }
+.meta { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 0 12px; font-size: 12px; line-height: 18px; color: var(--quiet); }
+.meta [data-status] { display: inline-flex; align-items: center; gap: 7px; }
+
 .sheet.sheet:global(.glass) {
   width: min(100%, 480px);
   overflow-y: auto;
@@ -118,7 +129,8 @@
   .sheet input { font-size: 16px; padding-inline: 8px; }
 }
 .history { container-type: inline-size; }
-.punch { display: grid; grid-template-columns: 1fr 1fr auto auto; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.punch { display: grid; grid-template-columns: 1fr 1fr auto auto; align-items: center; gap: 10px; padding: 12px 16px; font-size: 13px; }
+.punchRow { border-top: 1px solid rgb(var(--border)); }
 .punch strong { font-weight: 600; }
 @container (max-width: 580px) {
   .punch { grid-template-columns: 1fr auto auto; gap: 5px; }
@@ -127,6 +139,11 @@
 @container (min-width: 876px) and (max-width: 1020px) {
   .actions .tool span { display: none; }
   .actions .tool { padding-inline: 12px; }
+}
+/* One line: title, tabs, then the round + last. Below this the + sits beside the title. */
+@container (min-width: 761px) {
+  .header > :nth-child(2) { order: 1; }
+  .header > :nth-child(3) { margin-left: auto; }
 }
 @container (max-width: 875px) {
   .period { width: 100%; }
@@ -144,28 +161,13 @@
   .metrics { display: flex; overflow-x: auto; scrollbar-width: none; padding: 4px 8px; }
   .metrics button { display: flex; flex: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; }
   .metrics strong { margin: 0; font-size: 15px; letter-spacing: 0; }
-  .register, .register tbody { display: block; }
-  .register thead { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
-  .register tbody tr { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; height: auto; padding: 12px 48px 12px 16px; position: relative; }
-  .register tbody :is(th:first-child, td) { width: auto; padding: 0; font-size: 12px; }
-  .register tbody th:first-child { flex: 1 1 50%; font-size: 14px; }
-  .register tbody th button { min-height: 24px; }
-  .register .worked { order: 1; }
-  .register .action { position: absolute; right: 0; top: 50%; transform: translateY(-50%); max-width: 48px; padding: 0; }
-  .action .icon { height: 44px; width: 44px; }
-  .register tbody td:not(.action, .worked) { order: 2; color: var(--quiet); }
-  .register tbody td.late { color: #a54b07; }
-  :global(.dark) .register tbody td.late { color: #ffbf77; }
-  .register tbody tr::before { content: ''; flex-basis: 100%; order: 2; height: 0; margin-bottom: -5px; }
-  .register td small { display: inline; font-size: 11px; }
-  .register tbody tr[data-daily="true"] :is(.breaks, .emptyLate) { display: none; }
-  .register tbody td[data-empty="true"] { display: none; }
-  .register tbody .action { width: 44px; }
-  .clockOut::before { content: '– '; margin-left: -8px; }
+  .register { display: none; }
+  .list { display: block; border-top: 1px solid rgb(var(--border)); }
+  .list > li + li { border-top: 1px solid rgb(var(--border)); }
 }
 @container (max-width: 560px) {
   .period { justify-content: space-between; gap: 8px; }
-  .segments { width: 100%; margin-top: 3px; }
+  .segments { width: 100%; }
   .stepper { flex: 1; justify-content: space-between; }
   .actions { gap: 8px; }
   .actions .tool span { display: none; }

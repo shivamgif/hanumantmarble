@@ -12,7 +12,7 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
-import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS, FORM_LABEL_CLASS } from '@/app/stock/lib/stock-utils';
+import { formatDateTime as formatDate, formatLineVolume, formatShipmentVolume, tabButtonClass, CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, SUBMIT_SECONDARY_CLASS, FORM_LABEL_CLASS, ROW_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
 import { PageHeader } from '@/app/stock/components/page-header';
 import { ErrorBox } from '@/app/stock/components/error-box';
 import EntryPreviewSheet, { PreviewKeyValueGrid } from '@/components/ui/entry-preview-sheet';
@@ -22,6 +22,7 @@ import { usePageSize } from '@/hooks/usePageSize';
 import { validateStockPassword } from '@/lib/password-policy';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { Badge } from '@/components/ui/badge';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { ListSkeleton, PageSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -41,7 +42,8 @@ import {
   Clock,
   Pencil,
   Truck,
-  Copy
+  Copy,
+  Trash2,
 } from 'lucide-react';
 
 import { AnalyticsCard } from '@/app/stock/components/dashboard-ui';
@@ -116,6 +118,19 @@ const correctionHref = (row) => (SOURCE_VIEWS[row.source_entity_type]
 
 /** Still waiting for someone, as the server sees it. */
 const isOpenRequest = (row) => ['pending', 'reviewed'].includes(row?.status);
+
+// A count or a merge is approved from its own sheet, not marked fixed from the list.
+const needsReview = (row) => Boolean(row.requested_changes?.lines || row.requested_changes?.merge);
+
+const cancelledQty = (item) => [
+  Number(item.total_sqft_qty || 0) > 0
+    ? tr`${Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft`
+    : tr`${item.total_whole_qty} Whole`,
+  Number(item.total_broken_qty) > 0 && `${item.total_broken_qty} ${tr('Broken')}`,
+].filter(Boolean).join(' · ');
+
+// A list inside a card runs to the card's own edges: no box inside a box.
+const CARD_LIST_CLASS = '-mx-4 border-y border-border sm:-mx-6';
 
 const requestSource = (row) => {
   const changes = row?.requested_changes || {};
@@ -623,7 +638,7 @@ export default function AdminDashboard() {
   // On the row itself: a stock count is read before it is approved, so that one opens it.
   function requestButton(row) {
     if (!isOpenRequest(row)) return null;
-    const isCount = Boolean(row.requested_changes?.lines || row.requested_changes?.merge);
+    const isCount = needsReview(row);
     return (
       <button
         type="button"
@@ -874,46 +889,29 @@ export default function AdminDashboard() {
                 title={tr('Cancelled Inbound Entries')}
                 subtitle={tr('Manage and delete cancelled inbound shipments')}
               >
-                <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
-                  <table className="w-full text-left text-sm whitespace-nowrap">
-                    <thead className="sticky top-0 z-20 bg-muted">
-                      <tr className="border-b border-border">
-                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('date')}</th>
-                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{td('purchases')}</th>
-                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{td('supplier')}</th>
-                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{td('quantities')}</th>
-                        <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
+                <div className={`${CARD_LIST_CLASS} hidden overflow-x-auto md:block`}>
+                  <table className="list-table whitespace-nowrap">
+                    <thead>
+                      <tr>
+                        <th>{t('date')}</th>
+                        <th>{td('purchases')}</th>
+                        <th>{td('supplier')}</th>
+                        <th>{td('quantities')}</th>
+                        <th className="text-right">{t('actions')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
+                    <tbody>
                       {cancelledArrivalPagination.rows.map((item) => (
                         <tr
                           key={item.id}
                           className="group cursor-pointer transition-colors duration-100 hover:bg-muted/60"
                           onClick={() => openShipmentPreview('arrival', item)}
                         >
-                          <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{formatDate(item.arrival_date || item.created_at)}</td>
-                          <td className="px-4 py-2">
-                            <div className="flex flex-col gap-1">
-                              <span className="w-fit bg-muted px-2 py-1 rounded-lg border border-border font-semibold text-amber-600 dark:text-amber-400 text-[11px]">{item.shipment_number}</span>
-                              <span className="text-slate-500 dark:text-slate-400 text-xs font-medium">{item.maintainer_name || '-'}</span>
-                            </div>
-                          </td>
-                          <td className="px-4 py-2">
-                            <div className="flex flex-col gap-1">
-                              <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs truncate max-w-[150px]">{item.supplier_name || '—'}</span>
-                              <span className="text-slate-500 dark:text-slate-400 text-xs font-medium">{item.truck_license_plate || '—'}</span>
-                            </div>
-                          </td>
-                          <td className="px-4 py-2">
-                            <div className="flex flex-col gap-1">
-                              {Number(item.total_sqft_qty || 0) > 0
-                                ? <span className="text-sky-600 dark:text-sky-400 font-semibold text-xs font-sans">{Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs">{tr('Sqft')}</span></span>
-                                : <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs font-sans">{item.total_whole_qty} <span className="text-xs text-slate-400">{tr('Whole')}</span></span>}
-                              {Number(item.total_broken_qty) > 0 && <span className="text-rose-700 dark:text-rose-400 font-semibold text-xs font-sans">{item.total_broken_qty} <span className="font-normal">{tr('Broken')}</span></span>}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2 text-right">
+                          <td className="text-muted-foreground">{formatDate(item.arrival_date || item.created_at)}</td>
+                          <td><span className="font-medium text-foreground">{item.shipment_number}</span><span className="block text-xs text-muted-foreground">{item.maintainer_name || '—'}</span></td>
+                          <td><span className="block max-w-[220px] truncate font-medium text-foreground">{item.supplier_name || '—'}</span><span className="text-xs text-muted-foreground">{item.truck_license_plate || '—'}</span></td>
+                          <td className="tabular-nums">{cancelledQty(item)}</td>
+                          <td className="text-right">
                             <button
                               type="button"
                               onClick={(event) => {
@@ -921,7 +919,7 @@ export default function AdminDashboard() {
                                 promptDeleteShipment('inbound-shipments', item);
                               }}
                               disabled={actionLoading === `inbound-shipments-${item.id}-delete`}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted text-red-600 hover:bg-red-500 hover:text-white transition disabled:opacity-50"
+                              className={`${ROW_BUTTON_CLASS} !text-rose-700 dark:!text-rose-300`}
                             >
                               {t('delete')}
                             </button>
@@ -933,50 +931,22 @@ export default function AdminDashboard() {
                 </div>
 
                 {/* Mobile Cards for Cancelled Arrivals */}
-                <div className="md:hidden space-y-4">
+                <ul className={`${CARD_LIST_CLASS} divide-y divide-border md:hidden`}>
                   {cancelledArrivalPagination.rows.map((item) => (
-                    <div
-                      key={`cancelled-mob-${item.id}`}
-                      onClick={() => openShipmentPreview('arrival', item)}
-                      className="p-6 rounded-lg border border-border  bg-muted  space-y-4 active:scale-[0.98] transition-transform"
-                    >
-                      <div className="flex justify-between items-start mb-4">
-                        <div>
-                          <p className="text-xs font-medium text-slate-400 mb-1">{t('date')}</p>
-                          <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatDate(item.arrival_date || item.created_at)}</p>
-                        </div>
-                        <Badge variant="outline" className="bg-muted text-amber-600 dark:text-amber-400 border-border">{tr('Cancelled')}</Badge>
-                      </div>
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <p className="text-xs font-medium text-slate-400 mb-1">{tr`${t('shipmentNo')} & Maintainer`}</p>
-                          <p className="text-sm font-semibold text-amber-600 dark:text-amber-400 mb-1">{item.shipment_number}</p>
-                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.maintainer_name || '-'}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-xs font-medium text-slate-400 mb-1">{tr('Source & Quantities')}</p>
-                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 max-w-[120px] truncate mb-1">{item.supplier_name || '—'}</p>
-                          {Number(item.total_sqft_qty || 0) > 0
-                          ? <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">{tr`${Number(item.total_sqft_qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Sqft`}</p>
-                          : <p className="text-xs font-semibold text-slate-900 dark:text-white">{tr`${item.total_whole_qty} Whole`}</p>}
-                        </div>
-                      </div>
-                      <div className="flex gap-2 pt-2">
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleShipmentAction('inbound-shipments', item.id, 'delete', null, { status: 'cancelled' });
-                          }}
-                          disabled={actionLoading === `inbound-shipments-${item.id}-delete`}
-                          className="flex-1 h-10 flex items-center justify-center gap-2 rounded-lg bg-red-600 text-white text-[13px] font-semibold"
-                        >
-                          <X className="h-4 w-4" />{tr(' Delete')}
-                        </button>
-                      </div>
-                    </div>
+                    <SwipeRow key={`cancelled-mob-${item.id}`} actions={(
+                      <SwipeAction icon={Trash2} label={t('delete')} name={item.shipment_number} tone="danger" disabled={actionLoading === `inbound-shipments-${item.id}-delete`} onClick={() => promptDeleteShipment('inbound-shipments', item)} />
+                    )}>
+                      <button type="button" onClick={() => openShipmentPreview('arrival', item)} className="flex w-full items-start justify-between gap-4 px-4 py-3 text-left active:bg-muted/50">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium text-foreground">{item.supplier_name || item.shipment_number}</span>
+                          <span className="block text-xs text-muted-foreground">{item.shipment_number} · {item.maintainer_name || '—'}</span>
+                          <span className="block text-xs text-muted-foreground">{cancelledQty(item)}</span>
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{formatDate(item.arrival_date || item.created_at)}</span>
+                      </button>
+                    </SwipeRow>
                   ))}
-                </div>
+                </ul>
                 <PaginationControls
                   page={cancelledArrivalPagination.page}
                   pageCount={cancelledArrivalPagination.pageCount}
@@ -985,7 +955,7 @@ export default function AdminDashboard() {
                   onPageChange={setCancelledArrivalPage}
                   onPageSizeChange={setPageSize}
                   labels={{ showing: t('paginationShowing'), of: t('paginationOf'), previous: t('paginationPrevious'), next: t('paginationNext'), page: t('paginationPage') }}
-                  className="mt-6 border-t pt-4 border-slate-100 dark:border-slate-800"
+                  className="pt-4"
                 />
               </AnalyticsCard>
             )}
@@ -1006,42 +976,32 @@ export default function AdminDashboard() {
                 </button>
               </div>
             ) : null}
-            <div id="change-requests-panel" className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="sticky top-0 z-20 bg-muted">
-                  <tr className="border-b border-border">
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('requestNo')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('source')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('type')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('status')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('requestedBy')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
+            <div id="change-requests-panel" className={`${CARD_LIST_CLASS} hidden overflow-x-auto md:block`}>
+              <table className="list-table whitespace-nowrap">
+                <thead>
+                  <tr>
+                    <th>{t('requestNo')}</th>
+                    <th>{t('source')}</th>
+                    <th>{t('type')}</th>
+                    <th>{t('status')}</th>
+                    <th>{t('requestedBy')}</th>
+                    <th className="text-right">{t('actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody>
                   {changeRequestPagination.rows.map((requestRow) => (
                     <tr
                       key={requestRow.id}
-                      className={`group cursor-pointer transition-colors duration-100 hover:bg-border/60 ${highlightedChangeRequestId === requestRow.id ? 'bg-muted ring-1 ring-border' : ''
+                      className={`group cursor-pointer transition-colors duration-100 hover:bg-muted/60 ${highlightedChangeRequestId === requestRow.id ? 'bg-muted ring-1 ring-border' : ''
                         }`}
                       onClick={() => openChangeRequestPreview(requestRow)}
                     >
-                      <td className="px-4 py-2 font-semibold text-foreground text-xs">
-                        <span className="bg-muted px-2 py-1 rounded-lg border border-border">{requestRow.request_number || `CR-${requestRow.id}`}</span>
-                      </td>
-                      <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{requestSource(requestRow)}</td>
-                      <td className="px-4 py-2 text-slate-900 dark:text-slate-100 font-semibold text-xs">{requestRow.request_type}</td>
-                      <td className="px-4 py-2">
-                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border ${getStatusVariant(requestRow.status) === 'approved' ? 'bg-muted text-emerald-600 border-border' :
-                          getStatusVariant(requestRow.status) === 'pending' ? 'bg-muted text-amber-600 border-border' :
-                            'bg-slate-500/10 text-slate-600 border-slate-500/20'
-                          }`}>
-                          <span className="w-1 h-1 rounded-full bg-current" />
-                          {requestRow.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 text-slate-500 dark:text-slate-400 font-medium text-xs">{requestRow.requested_by_name || '—'}</td>
-                      <td className="px-4 py-2 text-right">{requestButton(requestRow)}</td>
+                      <td className="font-medium text-foreground">{requestRow.request_number || `CR-${requestRow.id}`}</td>
+                      <td className="min-w-[14rem] whitespace-normal text-foreground">{requestSource(requestRow)}</td>
+                      <td className="text-muted-foreground">{requestRow.request_type}</td>
+                      <td><Badge variant={getStatusVariant(requestRow.status)}>{tr(requestRow.status)}</Badge></td>
+                      <td className="text-muted-foreground">{requestRow.requested_by_name || '—'}</td>
+                      <td className="text-right">{requestButton(requestRow)}</td>
                     </tr>
                   ))}
                   {changeRequestPagination.total === 0 && (
@@ -1052,49 +1012,28 @@ export default function AdminDashboard() {
             </div>
 
             {/* Mobile Cards for Change Requests */}
-            <div className="md:hidden space-y-4">
+            <ul className={`${CARD_LIST_CLASS} divide-y divide-border md:hidden`}>
               {changeRequestPagination.rows.map((item) => (
-                <div
+                <SwipeRow
                   key={`cr-mob-${item.id}`}
-                  onClick={() => openChangeRequestPreview(item)}
-                  className={`p-6 rounded-lg border transition active:scale-[0.98] ${highlightedChangeRequestId === item.id
-                      ? 'border-foreground bg-muted ring-1 ring-border'
-                      : 'border-slate-100 dark:border-white/5 bg-slate-50/30'
-                    }`}
+                  className={highlightedChangeRequestId === item.id ? 'bg-muted' : ''}
+                  actions={isOpenRequest(item) ? (
+                    needsReview(item)
+                      ? <SwipeAction icon={Eye} label={t('review')} name={requestSource(item)} tone="primary" onClick={() => openChangeRequestPreview(item)} />
+                      : <SwipeAction icon={ShieldCheck} label={t('markFixed')} name={requestSource(item)} tone="good" disabled={Boolean(actionLoading)} onClick={() => markFixed(item)} />
+                  ) : null}
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <p className="text-xs font-medium text-slate-400 mb-1">{t('requestNo')}</p>
-                      <p className="text-sm font-semibold text-foreground">{item.request_number || `CR-${item.id}`}</p>
-                    </div>
-                    <span className={`inline-flex items-center gap-2 px-4 py-1 rounded-lg text-xs font-semibold border ${getStatusVariant(item.status) === 'approved' ? 'bg-muted text-emerald-600 border-border' :
-                        getStatusVariant(item.status) === 'pending' ? 'bg-muted text-amber-600 border-border' :
-                          'bg-slate-500/10 text-slate-600 border-slate-500/20'
-                      }`}>
-                      {item.status}
+                  <button type="button" onClick={() => openChangeRequestPreview(item)} className="flex w-full items-start justify-between gap-4 px-4 py-3 text-left active:bg-muted/50">
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">{requestSource(item)}</span>
+                      <span className="block text-xs text-muted-foreground">{[item.request_number || `CR-${item.id}`, item.request_type, item.requested_by_name].filter(Boolean).join(' · ')}</span>
                     </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-xs font-medium text-slate-400 mb-1">{t('type')}</p>
-                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">{item.request_type}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-medium text-slate-400 mb-1">{t('requestedBy')}</p>
-                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">{item.requested_by_name || '—'}</p>
-                    </div>
-                  </div>
-                  <div className="mt-2 pt-4 border-t border-slate-100 dark:border-white/5">
-                    <p className="text-xs font-medium text-slate-400 mb-1">{t('source')}</p>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white">{requestSource(item)}</p>
-                  </div>
-                  {isOpenRequest(item) ? <div className="mt-4 flex justify-end">{requestButton(item)}</div> : null}
-                </div>
+                    <Badge variant={getStatusVariant(item.status)}>{tr(item.status)}</Badge>
+                  </button>
+                </SwipeRow>
               ))}
-              {changeRequestPagination.total === 0 && (
-                <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400 rounded-lg border border-dashed border-border">{t('noChangeRequests')}</div>
-              )}
-            </div>
+              {changeRequestPagination.total === 0 && <li className="px-4 py-8 text-center text-sm text-muted-foreground">{t('noChangeRequests')}</li>}
+            </ul>
             <PaginationControls
               page={changeRequestPagination.page}
               pageCount={changeRequestPagination.pageCount}
@@ -1103,7 +1042,7 @@ export default function AdminDashboard() {
               onPageChange={setChangeRequestPage}
               onPageSizeChange={setPageSize}
               labels={{ showing: t('paginationShowing'), of: t('paginationOf'), previous: t('paginationPrevious'), next: t('paginationNext'), page: t('paginationPage') }}
-              className="mt-6 border-t pt-4 border-slate-100 dark:border-slate-800"
+              className="pt-4"
             />
           </AnalyticsCard>
         </section>
@@ -1294,24 +1233,24 @@ export default function AdminDashboard() {
                 </form>
               </div>
             )}
-            <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/20 dark:bg-slate-900/10">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="sticky top-0 z-20 bg-muted">
-                  <tr className="border-b border-border">
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('user')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('role')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('status')}</th>
-                    <th className="px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">{t('actions')}</th>
+            <div className={`${CARD_LIST_CLASS} hidden overflow-x-auto md:block`}>
+              <table className="list-table whitespace-nowrap">
+                <thead>
+                  <tr>
+                    <th>{t('user')}</th>
+                    <th>{t('role')}</th>
+                    <th>{t('status')}</th>
+                    <th className="text-right">{t('actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody>
                   {userPagination.rows.map((u) => (
                     <tr
                       key={u.id}
                       className="group cursor-pointer transition-colors duration-100 hover:bg-muted/60"
                       onClick={() => openUserPreview(u)}
                     >
-                      <td className="px-4 py-2">
+                      <td>
                         <div className="flex items-center gap-2">
                           <div className="h-8 w-8 rounded-full bg-muted text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs">
                             {getInitials(u.full_name, u.email)}
@@ -1322,23 +1261,11 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2">
-                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium capitalize border ${u.role === 'admin' ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100' :
-                          u.role === 'manager' ? 'bg-card text-slate-800 border-slate-400 dark:text-slate-200 dark:border-slate-500' :
-                            'bg-card text-slate-600 border-border dark:text-slate-300'
-                          }`}>
-                          {u.role.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-1.5 h-1.5 rounded-full ${u.is_active ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                          <span className="text-xs font-medium text-slate-500">{u.is_active ? t('active') : t('inactive')}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="capitalize text-foreground">{tr(u.role.replace(/_/g, ' '))}</td>
+                      <td><Badge variant={u.is_active ? 'approved' : 'rejected'}>{u.is_active ? t('active') : t('inactive')}</Badge></td>
+                      <td className="text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button type="button" onClick={(event) => { event.stopPropagation(); openUserPreview(u); }} className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-foreground transition hover:bg-muted">
+                          <button type="button" onClick={(event) => { event.stopPropagation(); openUserPreview(u); }} className={ROW_BUTTON_CLASS}>
                             {td('edit')}
                           </button>
                           {isMe(u) ? null : (
@@ -1349,10 +1276,7 @@ export default function AdminDashboard() {
                                 promptToggleUser(u);
                               }}
                               disabled={actionLoading === `user-${u.id}-update`}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${u.is_active
-                                ? 'bg-muted text-amber-600 hover:bg-amber-500 hover:text-white'
-                                : 'bg-muted text-emerald-600 hover:bg-emerald-500 hover:text-white'
-                                }`}
+                              className={`${ROW_BUTTON_CLASS} ${u.is_active ? '!text-rose-700 dark:!text-rose-300' : '!text-emerald-700 dark:!text-emerald-400'}`}
                             >
                               {u.is_active ? tr('Suspend') : tr('Restore')}
                             </button>
@@ -1369,62 +1293,29 @@ export default function AdminDashboard() {
             </div>
 
             {/* Mobile Cards for Users */}
-            <div className="md:hidden space-y-4">
+            <ul className={`${CARD_LIST_CLASS} divide-y divide-border md:hidden`}>
               {userPagination.rows.map((u) => (
-                <div
-                  key={`user-mob-${u.id}`}
-                  onClick={() => openUserPreview(u)}
-                  className="p-6 rounded-lg border border-slate-100 dark:border-white/5 bg-slate-50/30 dark:bg-slate-900/10 space-y-4 active:scale-[0.98] transition-transform"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="h-12 w-12 rounded-lg bg-muted text-foreground flex items-center justify-center font-semibold text-sm border border-border shadow-card">
-                      {getInitials(u.full_name, u.email)}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-slate-900 dark:text-white tracking-tight leading-none mb-2 truncate">{u.full_name || 'N/A'}</p>
-                      <p className="text-xs font-medium text-slate-400 truncate">{u.email}</p>
-                    </div>
-                    <span className={`shrink-0 inline-flex items-center gap-2 px-4 py-1 rounded-lg text-xs font-semibold border ${u.role === 'admin' ? 'bg-muted text-indigo-600 border-border' :
-                      u.role === 'manager' ? 'bg-muted text-amber-600 border-border' :
-                        'bg-slate-500/10 text-slate-600 border-slate-500/20'
-                      }`}>
-                      {u.role.replace(/_/g, ' ')}
+                <SwipeRow key={`user-mob-${u.id}`} actions={(
+                  <>
+                    <SwipeAction icon={Pencil} label={td('edit')} name={u.full_name} onClick={() => openUserPreview(u)} />
+                    {isMe(u) ? null : (
+                      <SwipeAction icon={u.is_active ? ShieldAlert : ShieldCheck} label={u.is_active ? tr('Suspend') : tr('Restore')} name={u.full_name} tone={u.is_active ? 'danger' : 'good'}
+                        disabled={actionLoading === `user-${u.id}-update`} onClick={() => promptToggleUser(u)} />
+                    )}
+                  </>
+                )}>
+                  <button type="button" onClick={() => openUserPreview(u)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">{getInitials(u.full_name, u.email)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-foreground">{u.full_name || 'N/A'}</span>
+                      <span className="block truncate text-xs text-muted-foreground"><span className="capitalize">{tr(u.role.replace(/_/g, ' '))}</span>{u.email ? ` · ${u.email}` : ''}</span>
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-2">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${u.is_active ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                      <span className="text-xs font-medium text-slate-500">{u.is_active ? t('active') : t('inactive')}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={(event) => { event.stopPropagation(); openUserPreview(u); }} className="px-4 py-2 rounded-lg border border-border text-[13px] font-semibold text-foreground">
-                        {td('edit')}
-                      </button>
-                      {isMe(u) ? null : (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            promptToggleUser(u);
-                          }}
-                          disabled={actionLoading === `user-${u.id}-update`}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition text-[13px] font-semibold ${u.is_active
-                              ? 'bg-muted text-amber-600 border-border'
-                              : 'bg-muted text-emerald-600 border-border'
-                            }`}
-                        >
-                          {u.is_active ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-                          <span>{u.is_active ? tr('Suspend') : tr('Restore')}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                    {u.is_active ? null : <Badge variant="rejected">{t('inactive')}</Badge>}
+                  </button>
+                </SwipeRow>
               ))}
-              {userPagination.total === 0 && (
-                <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400 rounded-lg border border-dashed border-border">{t('noUsersFound')}</div>
-              )}
-            </div>
+              {userPagination.total === 0 && <li className="px-4 py-8 text-center text-sm text-muted-foreground">{t('noUsersFound')}</li>}
+            </ul>
             <PaginationControls
               page={userPagination.page}
               pageCount={userPagination.pageCount}
@@ -1433,7 +1324,7 @@ export default function AdminDashboard() {
               onPageChange={setUserPage}
               onPageSizeChange={setPageSize}
               labels={{ showing: t('paginationShowing'), of: t('paginationOf'), previous: t('paginationPrevious'), next: t('paginationNext'), page: t('paginationPage') }}
-              className="mt-6 border-t pt-4 border-slate-100 dark:border-slate-800"
+              className="pt-4"
             />
           </AnalyticsCard>
         </section>

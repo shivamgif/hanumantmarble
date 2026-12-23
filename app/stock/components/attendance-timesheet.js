@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { Download, MapPinOff, Pencil } from 'lucide-react';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatMinutes, istMonth, istToday, needsReview } from '@/lib/attendance.mjs';
 import { displayDate, duration, liveMinutes } from '@/lib/attendance-register.mjs';
@@ -149,7 +150,7 @@ export function AttendanceTimesheet({ month, userId, onEdit, reloadKey }) {
       ) : !rows.length ? (
         <p className="py-6 text-center text-sm text-muted-foreground">{t('noEntries')}</p>
       ) : (
-        <PunchList rows={rows} now={now} userId={userId} onEdit={onEdit} />
+        <div className="-mx-4"><PunchList rows={rows} now={now} userId={userId} onEdit={onEdit} /></div>
       )}
     </section>
   );
@@ -164,7 +165,10 @@ export function PunchList({ rows, now, userId, team, onEdit }) {
         const running = row.isOpen && row.work_date === today;
         const review = needsReview(row) || (row.isOpen && !running);
         return (
-          <div key={row.id} className={styles.punch}>
+          <SwipeRow key={row.id} as="div" className={styles.punchRow} actions={onEdit ? (
+            <SwipeAction icon={Pencil} label={t('edit')} name={displayDate(row.work_date) + ' ' + clockTime(row.clock_in_at)} onClick={() => onEdit(row)} />
+          ) : null}>
+          <div className={styles.punch}>
             <div>
               <strong>
                 {team && row.user_name + ' · '}
@@ -208,7 +212,7 @@ export function PunchList({ rows, now, userId, team, onEdit }) {
             {onEdit && (
               <button
                 type="button"
-                className={styles.icon}
+                className={`${styles.icon} max-md:hidden`}
                 aria-label={t('edit') + ' ' + displayDate(row.work_date) + ' ' + clockTime(row.clock_in_at)}
                 onClick={() => onEdit(row)}
               >
@@ -216,6 +220,7 @@ export function PunchList({ rows, now, userId, team, onEdit }) {
               </button>
             )}
           </div>
+          </SwipeRow>
         );
       })}
     </div>

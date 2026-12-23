@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  CalendarClock,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -21,6 +22,7 @@ import { MonthPicker } from '@/components/ui/month-picker';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import {
   AttendanceTimesheet,
   clockTime,
@@ -183,6 +185,57 @@ function ExportMenu({ visible, dates, entries }) {
   );
 }
 
+const canEditDay = (person, day, onEdit) => Boolean(onEdit) && day.rows.length <= 1 && (day.rows.length > 0 || person.tracksAttendance);
+
+/** Phones: a row each, saying only what is known. Tap for the month, swipe to add or change the day. */
+function RegisterList({ visible, daily, onHistory, onEdit }) {
+  const t = useAttendanceText();
+  return (
+    <ul className={styles.list} aria-label={t('title')}>
+      {visible.map(({ person, days, worked, counts }) => {
+        const day = days[0];
+        const punched = days.some((d) => d.rows.length);
+        const running = days.some((d) => d.running);
+        const review = days.some((d) => d.review);
+        const late = daily ? day.late : 0;
+        return (
+          <SwipeRow
+            key={person.id}
+            actions={(
+              <>
+                {daily && canEditDay(person, day, onEdit) ? (
+                  <SwipeAction icon={punched ? Pencil : Plus} label={t(punched ? 'edit' : 'addEntry')} name={person.name} tone="primary"
+                    onClick={() => onEdit(day.rows[0] || null, person.id, day.date)} />
+                ) : null}
+                <SwipeAction icon={CalendarClock} label={t('month')} name={person.name} onClick={() => onHistory(person)} />
+              </>
+            )}
+          >
+            <button type="button" className={styles.row} onClick={() => onHistory(person)}>
+              <span className={styles.name}>
+                {person.name}
+                {days.some((d) => d.rows.some((r) => r.is_outside_geofence)) && <MapPinOff size={14} aria-label={t('outside')} />}
+              </span>
+              {punched && (worked || !review) ? (
+                <strong>{running ? <span title={t('running')} aria-label={t('running')}>≈ </span> : null}{formatMinutes(worked)}</strong>
+              ) : null}
+              <span className={`${styles.meta} ${styles.status}`}>
+                {daily ? <span data-status={day.status}>{t(day.status)}</span> : null}
+                {daily && day.clockIn ? <span className={styles.times}>{clockTime(day.clockIn)}{day.clockOut ? ` – ${clockTime(day.clockOut)}` : ''}</span> : null}
+                {late ? <span className={styles.late}>{duration(late)} {t('late')}</span> : null}
+                {daily ? null : TOTALS.filter((key) => counts[key]).map((key) => (
+                  <span key={key} className={key === 'late' ? styles.late : undefined}>{t(key)} {counts[key]}</span>
+                ))}
+                {review && (!daily || day.status !== 'review') ? <span className={styles.late}>{t('review')}</span> : null}
+              </span>
+            </button>
+          </SwipeRow>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Register({ visible, daily, onHistory, onEdit }) {
   const t = useAttendanceText();
   const columns = daily ? ['status', 'in', 'out', 'break', 'late'] : TOTALS;
@@ -207,7 +260,7 @@ function Register({ visible, daily, onHistory, onEdit }) {
           const punched = days.some((d) => d.rows.length);
           const running = days.some((d) => d.running);
           const review = days.some((d) => d.review);
-          const canEdit = daily && onEdit && day.rows.length <= 1 && (punched || person.tracksAttendance);
+          const canEdit = daily && canEditDay(person, day, onEdit);
           const Action = canEdit ? (punched ? Pencil : Plus) : ChevronRight;
           const history = () => onHistory(person);
           const status = day.status;
@@ -238,10 +291,9 @@ function Register({ visible, daily, onHistory, onEdit }) {
                   <td className={styles.clockOut} data-empty={!day.clockOut}>
                     {clockTime(day.clockOut)}
                   </td>
-                  <td className={styles.breaks}>{duration(day.breakMinutes)}</td>
+                  <td data-empty={!day.breakMinutes}>{duration(day.breakMinutes)}</td>
                   <td className={day.late ? styles.late : styles.emptyLate}>
                     {duration(day.late)}
-                    <small> {t('late')}</small>
                   </td>
                 </>
               ) : (
@@ -251,12 +303,11 @@ function Register({ visible, daily, onHistory, onEdit }) {
                     data-empty={!counts[key]}
                     className={key === 'late' && counts.late ? styles.late : undefined}
                   >
-                    <small>{t(key)} </small>
                     {counts[key] || '—'}
                   </td>
                 ))
               )}
-              <td className={styles.worked}>
+              <td className={styles.worked} data-empty={!(punched && (worked || !review))}>
                 {running && (
                   <span title={t('running')} aria-label={t('running')}>
                     ≈{' '}
@@ -325,6 +376,10 @@ export function AttendanceOverview({ employees, initialPeriod, reloadKey, onEdit
     // Group exceptions first, then active staff, then finished shifts.
     const rank = ({ days: [d] }) => (d.review ? 0 : d.running ? 1 : d.rows.length ? 2 : 3);
     visible.sort((a, b) => rank(a) - rank(b) || a.person.name.localeCompare(b.person.name));
+  }
+  function onHistory(employee) {
+    setMonth(date.slice(0, 7));
+    setPerson(employee);
   }
   function selectDate(d) {
     setAnchor(d >= today ? null : d);
@@ -414,19 +469,12 @@ export function AttendanceOverview({ employees, initialPeriod, reloadKey, onEdit
               </div>
             )}
             {listOpen ? (
-              <div className="px-4 sm:px-6">
-                <PunchList rows={entries} now={now} team onEdit={onEdit} />
-              </div>
+              <PunchList rows={entries} now={now} team onEdit={onEdit} />
             ) : visible.length ? (
-              <Register
-                daily={daily}
-                visible={visible}
-                onEdit={onEdit}
-                onHistory={(employee) => {
-                  setMonth(date.slice(0, 7));
-                  setPerson(employee);
-                }}
-              />
+              <>
+                <Register {...{ daily, visible, onEdit, onHistory }} />
+                <RegisterList {...{ daily, visible, onEdit, onHistory }} />
+              </>
             ) : (
               <div className="p-8 text-center text-sm text-muted-foreground" role="status">
                 {t(roster.length ? 'noResults' : 'noStaff')}

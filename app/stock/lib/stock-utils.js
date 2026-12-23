@@ -543,23 +543,26 @@ export const KBD_ON_PRIMARY_CLASS = 'hidden rounded bg-white/20 px-1.5 font-sans
 // a button marked keep-label (two actions an icon can't tell apart).
 export const PANEL_ACTIONS_CLASS = 'ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:w-9 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:justify-center max-sm:[&>button:not(.bg-primary):not(.keep-label)]:gap-0 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:px-0 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:text-[0px]';
 
-// A dashboard data panel (dispatches, purchases, stock, showroom). On a phone it
-// runs edge to edge, cancelling the page's p-4, so rows get one 16px gutter
-// instead of a card inset inside a page inset.
+// A list's card: the same inset, corners and rows on every page, phone and
+// desktop. Tables inside take `list-table` (styles/globals.css).
 // A long list scrolls with the page, under its own glass search row, which stops
 // just below the app bar and follows its tuck on phones. The row is 53px tall
 // (a 36px control, 8px each side, a rule), which is where the column heads stop.
 export const LIST_TOOLBAR_CLASS = 'glass-toolbar sticky top-[var(--stock-header,0px)] z-10 translate-y-[var(--stock-tuck,0px)] border-b border-border px-4 py-2 transition-transform duration-200 motion-reduce:transition-none';
-export const LIST_HEAD_CLASS = 'z-[5] bg-muted xl:sticky xl:top-[calc(var(--stock-header,56px)+53px)]';
+export const LIST_HEAD_CLASS = 'z-[5] xl:sticky xl:top-[calc(var(--stock-header,56px)+53px)]';
 // clip, not hidden: hidden would make the card a scroll box and nothing inside could stick to the page.
-export const PANEL_SECTION_CLASS = 'flex h-full flex-col overflow-clip scroll-mt-6 glass-panel rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0';
+export const PANEL_SECTION_CLASS = 'flex h-full flex-col overflow-clip scroll-mt-6 glass-panel rounded-lg';
+// The day a run of rows belongs to, one step lighter than the head above it.
+export const LIST_DAY_CLASS = 'bg-muted/60 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200';
+// The one button at the end of a desktop row.
+export const ROW_BUTTON_CLASS = 'rounded-lg border border-border bg-card px-3 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-muted disabled:opacity-50 dark:text-slate-300';
 
 // A row of chips or filters: on a phone one line that scrolls to the screen's edges, else wrapped.
 export const CHIP_ROW_CLASS = 'flex items-center gap-2 scrollbar-none max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:shrink-0 sm:flex-wrap';
 
 // A small either/or choice inside a form or card, in the look of the page tabs:
 // a track holding buttons with aria-pressed. 36px, 44px under a finger.
-export const SEGMENT_TRACK_CLASS = 'stock-segments flex max-w-full items-center p-px';
+export const SEGMENT_TRACK_CLASS = 'stock-segments stock-switch flex max-w-full items-center';
 export const segmentClass = (isActive) => `flex-1 whitespace-nowrap px-3 text-[13px] transition-colors focus-ring disabled:opacity-40 ${isActive ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`;
 
 // Page tab buttons, inside <TabTrack> (components/tab-track.js), which holds

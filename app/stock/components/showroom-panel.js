@@ -137,7 +137,7 @@ export function ShowroomPanel({ onMove, tc, pageSize, setPageSize, refreshKey })
           {pagination.rows.map((movement) => {
             const action = showroomActionOf(movement);
             return (
-              <li key={movement.id} className="flex items-start justify-between gap-2 px-4 py-2">
+              <li key={movement.id} className="flex items-start justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{movement.name}</p>
                   <p className="truncate text-xs text-slate-500 dark:text-slate-400">
@@ -157,43 +157,38 @@ export function ShowroomPanel({ onMove, tc, pageSize, setPageSize, refreshKey })
           ) : null}
         </ul>
         <div className={`hidden max-xl:overflow-x-auto md:block ${error ? '!hidden' : ''}`}>
-          <table className="w-full text-left whitespace-nowrap border-collapse">
+          <table className="list-table whitespace-nowrap">
             <thead className={LIST_HEAD_CLASS}>
-              <tr className="border-b border-border/60">
-                {[tr('Date'), 'SKU', tr('Item'), tr('Action'), tr('Qty'), tr('By'), tr('Notes')].map((label, index) => (
+              <tr>
+                {[tr('Date'), tr('Item'), tr('Action'), tr('Qty'), tr('By'), tr('Notes')].map((label, index) => (
                   <th
                     key={label}
-                    className={`px-4 py-4 text-xs font-medium text-muted-foreground ${index === 4 ? 'text-right' : ''}`}
+                    className={index === 3 ? 'text-right' : undefined}
                   >
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {pagination.rows.map((movement) => {
                 const action = showroomActionOf(movement);
                 return (
-                  <tr key={movement.id} className="transition-colors duration-150 hover:bg-muted/50">
-                    <td className="px-4 py-2 tabular-nums text-xs font-bold text-slate-500">{formatDateTime(movement.created_at)}</td>
-                    <td className="px-4 py-2">
-                      <span className="text-xs font-bold tracking-tight text-slate-700 dark:text-white/90 bg-slate-100 dark:bg-white/5 px-2 py-1 rounded-lg border border-slate-200/60 dark:border-white/5">
-                        {movement.sku}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-xs font-bold text-slate-900 dark:text-white">{movement.name}</td>
-                    <td className={`px-4 py-2 text-xs font-semibold ${action ? SHOWROOM_ACTIONS[action].tone : 'text-slate-500'}`}>
+                  <tr key={movement.id}>
+                    <td className="tabular-nums text-muted-foreground">{formatDateTime(movement.created_at)}</td>
+                    <td className="whitespace-normal font-medium text-foreground">{movement.name}<span className="block text-xs font-normal text-muted-foreground">{movement.sku}</span></td>
+                    <td className={`font-medium ${action ? SHOWROOM_ACTIONS[action].tone : 'text-muted-foreground'}`}>
                       {action ? SHOWROOM_ACTIONS[action].short : movement.movement_type}
                     </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-xs font-bold text-slate-900 dark:text-white">{formatShowroomQty(movement)}</td>
-                    <td className="px-4 py-2 text-xs font-bold text-slate-400">{movement.created_by}</td>
-                    <td className="px-4 py-2 text-xs text-slate-500 italic max-w-xs truncate">{movement.notes || '—'}</td>
+                    <td className="text-right font-semibold tabular-nums text-foreground">{formatShowroomQty(movement)}</td>
+                    <td className="text-muted-foreground">{movement.created_by}</td>
+                    <td className="max-w-xs truncate text-muted-foreground" title={movement.notes || undefined}>{movement.notes || '—'}</td>
                   </tr>
                 );
               })}
               {pagination.total === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center">
+                  <td colSpan={6} className="px-4 py-8 text-center">
                     <Store className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
                     <div className="mt-2 text-xs font-medium text-slate-400">
                       {loading ? tr('Loading…') : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}

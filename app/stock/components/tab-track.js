@@ -57,7 +57,7 @@ function Options({ children, option, className = '', ...props }) {
 /** A small either/or choice inside a form or card, in the look of the page tabs. */
 export function Segments({ children, className = '', ...props }) {
   return (
-    <div className={`stock-segments max-w-full p-px ${className}`}>
+    <div className={`stock-segments stock-switch max-w-full ${className}`}>
       <Options option="radio" role="radiogroup" {...props}>{children}</Options>
     </div>
   );

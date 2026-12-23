@@ -180,7 +180,6 @@ export default function StockDashboard() {
   const [processedDeepLink, setProcessedDeepLink] = useState('');
   const [highlightedShipmentKey, setHighlightedShipmentKey] = useState(null);
   const [arrivalExpandedId, setArrivalExpandedId] = useState(null);
-  const [dispatchExpandedId, setDispatchExpandedId] = useState(null);
   const [stockPage, setStockPage] = useState(stockBack.page || 1);
   const [arrivalPage, setArrivalPage] = useState(1);
   const [dispatchPage, setDispatchPage] = useState(1);
@@ -1665,6 +1664,7 @@ export default function StockDashboard() {
             location={stockLocation}
             setLocation={setStockLocation}
             onQuote={quoteItem}
+            onEditItem={editItemInList}
             pagination={stockPaginationWithPage}
             sort={stockSort}
             setSort={setStockSort}
@@ -1777,8 +1777,6 @@ export default function StockDashboard() {
           editingId={editingDispatchId}
           editingLabel={editingDispatchId ? entryLabel(dispatches, editingDispatchId) : null}
           onToast={setToast}
-          dispatchExpandedId={dispatchExpandedId}
-          setDispatchExpandedId={setDispatchExpandedId}
           highlightedShipmentKey={highlightedShipmentKey}
           handleDispatchSubmit={handleDispatchSubmit}
           handleDispatchInvalid={handleDispatchInvalid}
@@ -1828,6 +1826,7 @@ export default function StockDashboard() {
         onQuote={quoteItem}
         onEditItem={editItemInList}
         onAddPhoto={addPhoto}
+        onEdit={(kind, record) => { closePreview(); (kind === 'arrival' ? handleEditArrival : handleEditDispatch)(record); }}
       />
 
       <ReasonDialog request={reasonDialog} onClose={() => setReasonDialog(null)} />

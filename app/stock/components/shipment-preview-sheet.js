@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip, Truck, Ban } from 'lucide-react';
+import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Pencil, Paperclip, Truck, Ban } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
@@ -109,7 +109,7 @@ function DocumentCard({ document, tc, reference }) {
 }
 
 // One line per item: name and specs on the left, quantity and money on the right.
-function ItemRow({ item, isInbound, canViewPricing, tc }) {
+export function ItemRow({ item, isInbound, canViewPricing, tc }) {
   const uom = item.unit_of_measure;
   const spec = uom === 'bag'
     ? (item.weight_per_unit_kg ? tr`${item.weight_per_unit_kg} kg/bag` : item.type_name)
@@ -175,7 +175,7 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft, onQuote }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft, onQuote, onEdit }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
@@ -480,6 +480,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             >
               <FileMinus className="h-4 w-4" /> {tc.raiseDebitNote ?? tr('Raise debit note')}
             </Link>
+          ) : null}
+          {onEdit && ['admin', 'manager'].includes(userRole) && !isToLoad && r.created_by !== 'tally-issue' ? (
+            <div className="flex"><button type="button" onClick={() => onEdit(previewState.kind, r)} className={PILL_BUTTON_CLASS}><Pencil className="h-3.5 w-3.5" /> {tc.edit}</button></div>
           ) : null}
           {onAddPhoto && (userRole === 'salesperson' ? previewState.kind === 'dispatch' : userRole !== 'read_only_admin') ? (
             <div className="flex">

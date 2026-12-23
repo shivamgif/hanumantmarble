@@ -18,21 +18,23 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation, tr } from '@/lib/translations';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
-import { invoiceTemplate } from '@/lib/whatsapp.mjs';
+import { invoiceTemplate, waPhone } from '@/lib/whatsapp.mjs';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
-import { PhoneLinks } from '../components/invoice-whatsapp';
+import { PhoneLinks, PhoneSwipeActions } from '../components/invoice-whatsapp';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
+import { Badge } from '@/components/ui/badge';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { DEFAULT_PAGE_SIZE, getPageCount } from '@/lib/pagination';
 import { InvoiceFormContent, formatRupees, invoiceStatus, useInvoiceText } from '../components/invoice-form';
 import { DraftNotice } from '../components/stock-form-fields';
 import { StockToast, useToastNotice } from '../components/stock-toast';
-import { NoteSheet, NotesList, STATUS_TONE } from '../components/credit-notes';
+import { NoteSheet, NotesList, STATUS_BADGE } from '../components/credit-notes';
 import {
   CLASSES,
   createDispatchItemRow,
@@ -45,7 +47,7 @@ import {
   PILL_PRIMARY_BUTTON_CLASS,
   FORM_INPUT_CLASS,
   FORM_LABEL_CLASS,
-  tabButtonClass, LIST_TOOLBAR_CLASS
+  tabButtonClass, LIST_DAY_CLASS, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS
 } from '../lib/stock-utils';
 import { ErrorBox } from '../components/error-box';
 import { markReturn, saveList, savedList } from '@/lib/list-return';
@@ -181,10 +183,9 @@ async function loadInvoiceBranches() {
     .map((location) => ({ ...location, stateCode: byId.get(location.businessId).stateCode, city: byId.get(location.businessId).city }));
 }
 
-const TAG = 'rounded-lg px-2 py-1 text-xs font-medium';
 // One grid for the header and every row: a table on wide screens; on a phone,
-// customer | amount, products | quantity, status | actions.
-const GRID = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_7rem_8.5rem_minmax(0,1fr)_10rem] md:items-center';
+// customer | amount, then the products, then status and actions | quantity.
+const GRID = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_6rem_8rem_minmax(9.5rem,1fr)] md:items-center';
 const stop = (event) => event.stopPropagation();
 
 /** The number a row is known by: the invoice number, else the proforma's, else the estimate's. */
@@ -202,15 +203,15 @@ function sendApi(invoice, role) {
 /** A row's status and the other numbers it goes by. */
 function InvoiceTags({ invoice, t }) {
   if (invoice.source === 'tally') {
-    const tag = invoice.deleted ? [STATUS_TONE.cancelled, t('deletedInTally')]
-      : invoice.kind === 'credit_note' ? [STATUS_TONE.part_sent, t('creditNote')]
-        : invoice.dispatches ? [STATUS_TONE.dispatched, invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
-          : invoice.otherGodowns ? ['bg-muted text-slate-600 dark:text-slate-300', invoice.otherGodowns.join(' · ')]
-            : [STATUS_TONE.approved, t('notDispatched')];
+    const tag = invoice.deleted ? ['neutral', t('deletedInTally')]
+      : invoice.kind === 'credit_note' ? ['pending', t('creditNote')]
+        : invoice.dispatches ? ['approved', invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
+          : invoice.otherGodowns ? ['neutral', invoice.otherGodowns.join(' · ')]
+            : ['pending', t('notDispatched')];
     return (
       <>
-        <span className={`${TAG} ${tag[0]}`}>{tag[1]}</span>
-        {invoice.held ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('heldInTally')}</span> : null}
+        <Badge variant={tag[0]}>{tag[1]}</Badge>
+        {invoice.held ? <Badge variant="pending">{t('heldInTally')}</Badge> : null}
         {invoice.deliveredTo ? <span className="text-xs text-slate-500">{t('deliveredTo', { name: invoice.deliveredTo })}</span> : null}
         {invoice.app_ref ? <span className="text-xs text-slate-500">{t('appRef')} {invoice.app_ref}</span> : null}
       </>
@@ -219,15 +220,15 @@ function InvoiceTags({ invoice, t }) {
   const status = invoiceStatus(invoice);
   return (
     <>
-      <span className={`${TAG} ${STATUS_TONE[status]}`}>{t(status)}</span>
+      <Badge variant={STATUS_BADGE[status] || 'neutral'}>{t(status)}</Badge>
       {invoice.proforma_number && !invoice.invoice_number ? (
-        <span className={`${TAG} bg-muted text-sky-700 dark:text-sky-400`}>
+        <span className="text-xs text-muted-foreground">
           {t('proforma')}{invoice.proforma_rev ? ` · ${t('rev')} ${invoice.proforma_rev}` : ''} · {t('validUntil')} {formatDay(invoice.proforma_valid_until_text)}
         </span>
       ) : null}
       {invoice.proforma_number && invoice.invoice_number ? <span className="text-xs text-slate-500">{invoice.proforma_number}</span> : null}
       {invoice.status === 'approved' && invoice.einvoice_status === 'pending' ? (
-        <span className={`${TAG} bg-muted text-rose-700 dark:text-rose-400`}>{t('irnPending')}</span>
+        <Badge variant="rejected">{t('irnPending')}</Badge>
       ) : null}
       {invoice.dispatch_invoice_number && invoice.dispatch_invoice_number !== invoice.invoice_number ? (
         <span className="text-xs text-slate-500">Tally {invoice.dispatch_invoice_number}</span>
@@ -793,7 +794,7 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
-      <section className="glass-panel overflow-clip rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" onClickCapture={keepList}>
+      <section className="glass-panel overflow-clip rounded-lg" onClickCapture={keepList}>
         {(
           <div className={`${LIST_TOOLBAR_CLASS} flex items-center gap-2`}>
             <div className="relative min-w-0 flex-1">
@@ -919,20 +920,19 @@ export default function InvoicesPage() {
               ) : null}
             </div>
           ) : null}
-          {invoices.length ? <div className={`${GRID} hidden border-b border-border bg-muted px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 md:grid`}>
+          {invoices.length ? <div className={`${GRID} ${LIST_HEAD_CLASS} hidden border-b border-border bg-muted px-4 py-2 text-xs font-medium text-muted-foreground md:grid`}>
             <span>{td('customer')}</span>
             <span>{td('products')}</span>
             <span className="text-right">{td('quantities')}</span>
             <span className="text-right">{t('amount')}</span>
             <span>{td('status')}</span>
-            <span />
           </div> : null}
           <ul>
             {groupRowsByDay(invoices, (row) => row.invoice_date_text || row.created_at, {
               today: td('today'), yesterday: td('yesterday'), locale: language === 'hi' ? 'hi-IN' : 'en-IN',
             }).map((group) => (
               <Fragment key={group.key}>
-                <li className="border-b border-border bg-muted/60 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</li>
+                <li className={`border-b border-border ${LIST_DAY_CLASS}`}>{group.label}</li>
                 {group.rows.map((invoice) => {
                   const tally = invoice.source === 'tally';
                   const href = tally ? `/stock/invoices/tally/${invoice.id}` : `/stock/invoices/${invoice.id}`;
@@ -945,14 +945,25 @@ export default function InvoicesPage() {
                     markReturn('/stock/invoices');
                     router.push(href);
                   };
+                  const canCall = Boolean(waPhone(invoice.phone));
+                  const editable = !tally && canEdit(invoice);
                   return (
-                    <li
+                    <SwipeRow
                       key={`${invoice.source}-${invoice.id}`}
+                      className="border-b border-border last:border-b-0"
+                      actions={canCall || editable ? (
+                        <>
+                          {canCall ? <PhoneSwipeActions phone={invoice.phone} api={sendApi(invoice, accessRole)} label={number} /> : null}
+                          {editable ? <SwipeAction icon={Pencil} label={isApprover ? t('review') : t('edit')} name={number} disabled={busy} onClick={() => openEstimateForm(invoice)} /> : null}
+                        </>
+                      ) : null}
+                    >
+                    <div
                       role="link"
                       tabIndex={0}
                       onClick={open}
                       onKeyDown={(event) => { if (event.key === 'Enter') open(event); }}
-                      className={`group/row ${GRID} cursor-pointer border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-border/60 focus-visible:bg-muted focus-visible:outline-none`}
+                      className={`group/row ${GRID} cursor-pointer px-4 py-3 transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-none`}
                     >
                       <div className="order-1 min-w-0 md:order-none">
                         <div className="flex min-w-0 items-center gap-2">
@@ -988,10 +999,10 @@ export default function InvoicesPage() {
                           {[invoice.location_name, invoice.salesperson_name, invoice.referred_by_name ? `${t('ref')}: ${invoice.referred_by_name}` : ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
-                      <p className="order-3 min-w-0 truncate text-sm text-slate-700 dark:text-slate-300 md:order-none" title={invoice.products || undefined}>
+                      <p className="order-3 col-span-2 line-clamp-2 min-w-0 md:col-span-1 text-xs text-muted-foreground [overflow-wrap:anywhere] md:order-none md:text-sm md:text-foreground" title={invoice.products || undefined}>
                         {invoice.products || (tally && !invoice.lines_loaded ? <span className="text-xs text-slate-500">{t('itemsComing')}</span> : '—')}
                       </p>
-                      <div className="order-4 text-right text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100 md:order-none">
+                      <div className="order-5 flex flex-wrap items-center justify-end gap-x-3 self-center text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100 md:order-none md:block md:text-right">
                         {invoice.quantities?.length ? invoice.quantities.map(({ unit, qty }) => (
                           <div key={unit}>{qty.toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs font-normal text-slate-500">{tr(unit)}</span></div>
                         )) : <span className="text-slate-400">—</span>}
@@ -1002,12 +1013,10 @@ export default function InvoicesPage() {
                           <p className="text-xs tabular-nums text-slate-500">{formatRupees(invoice.taxable_total)} {t('exclGst')}</p>
                         ) : null}
                       </div>
-                      <div className="order-5 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
+                      <div className="order-4 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
                         <InvoiceTags invoice={invoice} t={t} />
-                      </div>
-                      <div className="order-6 flex items-center justify-end gap-2 md:order-none" onClick={stop} onKeyDown={stop}>
                         {tally ? null : (
-                          <>
+                          <div className="ml-auto flex items-center gap-2" onClick={stop} onKeyDown={stop}>
                             {/* One primary action on the row; the rest live in the ⋯ menu. */}
                             {canApproveInvoice(invoice) ? (
                               <button
@@ -1024,8 +1033,8 @@ export default function InvoicesPage() {
                               >
                                 <Check className="h-3.5 w-3.5" /> {t('approve')}
                               </button>
-                            ) : canEdit(invoice) ? (
-                              <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={PILL_BUTTON_CLASS}>
+                            ) : editable ? (
+                              <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={`${PILL_BUTTON_CLASS} max-md:hidden`}>
                                 <Pencil className="h-3.5 w-3.5" /> {isApprover ? t('review') : t('edit')}
                               </button>
                             ) : null}
@@ -1091,10 +1100,11 @@ export default function InvoicesPage() {
                                 },
                               ]}
                             />
-                          </>
+                          </div>
                         )}
                       </div>
-                    </li>
+                    </div>
+                    </SwipeRow>
                   );
                 })}
               </Fragment>

@@ -1,10 +1,10 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { EyeOff, GripHorizontal, LayoutGrid, RotateCcw, Eye } from 'lucide-react';
+import { EyeOff, GripHorizontal, GripVertical, LayoutGrid, RotateCcw, Eye } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SPANS, snapSpan } from '@/lib/layout-prefs.mjs';
-import { DRAG_EASE, DRAG_LIFT, DragGhost, usePointerSort } from '@/hooks/usePointerSort';
+import { DRAG_EASE, DRAG_LIFT, DRAG_LIFT_LARGE, usePointerSort } from '@/hooks/usePointerSort';
 import { useFlip } from '@/components/ui/motion';
 
 // Static strings so Tailwind keeps them.
@@ -81,12 +81,13 @@ export function WidgetGrid({ items, widgets, onChange, t }) {
               data-sort-scope="widgets"
               data-sort-id={item.id}
               data-flip={item.id}
-              className={`group/widget relative flex min-w-0 flex-col rounded-lg ${SPAN_CLASS[span]} ${DRAG_EASE} ${dragging ? DRAG_LIFT : ''}`}
+              data-lifted={dragging ? '' : undefined}
+              className={`group/widget relative flex min-w-0 flex-col rounded-lg ${SPAN_CLASS[span]} ${dragging ? DRAG_LIFT_LARGE : DRAG_EASE}`}
             >
               {/* Move + hide, on the card's top edge, outside its content. */}
               <div className={`absolute -top-3 left-1/2 z-10 flex h-6 -translate-x-1/2 items-center rounded-full border border-border bg-card px-0.5 shadow-sm ${dragging || resize?.id === item.id ? 'opacity-100' : REVEAL}`}>
                 <button
-                  {...sort.gripProps(item.id, `${t('dragToMove')}: ${title}`, title)}
+                  {...sort.gripProps(item.id, `${t('dragToMove')}: ${title}`)}
                   className="flex h-5 w-7 cursor-grab items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring active:cursor-grabbing"
                 >
                   <GripHorizontal className="h-3.5 w-3.5" />
@@ -119,18 +120,20 @@ export function WidgetGrid({ items, widgets, onChange, t }) {
           );
         })}
       </div>
-      <DragGhost ghost={sort.ghost} />
     </>
   );
 }
 
 /**
- * Customize: every card on the tab, each with show/hide and a width picker,
+ * Customize: every card on the tab, each with a grip, show/hide and a width picker,
  * and the reset. The same changes the in-place grip and edge make, for anyone
  * who never finds those (they only appear on hover). Sits in the page header.
  */
 export function LayoutMenu({ items, widgets, onChange, onReset, t }) {
-  const list = items.filter((item) => widgets[item.id]);
+  const listRef = useRef(null);
+  const sort = usePointerSort(items, onChange, { scope: 'widget-list', isVisible: (item) => widgets[item.id], axis: 'y' });
+  const list = sort.list.filter((item) => widgets[item.id]);
+  useFlip(listRef, list.map((item) => item.id).join('|'));
   const hiddenCount = list.filter((item) => item.hidden).length;
   const update = (id, patch) => onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   return (
@@ -148,11 +151,24 @@ export function LayoutMenu({ items, widgets, onChange, onReset, t }) {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-2">
         <p className="px-1 pb-2 text-[11px] leading-relaxed text-muted-foreground">{t('layoutHint')}</p>
-        <ul className="space-y-0.5">
+        <ul ref={listRef} className="space-y-0.5">
           {list.map((item) => {
             const { title } = widgets[item.id];
             return (
-              <li key={item.id} className="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-muted/50">
+              <li
+                key={item.id}
+                data-sort-scope="widget-list"
+                data-sort-id={item.id}
+                data-flip={item.id}
+                data-lifted={sort.dragId === item.id ? '' : undefined}
+                className={`flex items-center gap-2 rounded-md px-1 py-1 ${sort.dragId === item.id ? DRAG_LIFT : `${DRAG_EASE} hover:bg-muted/50`}`}
+              >
+                <button
+                  {...sort.gripProps(item.id, `${t('dragToMove')}: ${title}`)}
+                  className="hit-area relative flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-ring active:cursor-grabbing"
+                >
+                  <GripVertical className="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => update(item.id, { hidden: !item.hidden })}

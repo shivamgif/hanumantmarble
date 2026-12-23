@@ -72,7 +72,8 @@ export function collapseOut(el, duration = 220) {
  * Slides the [data-flip] children of `ref` from where they were to where they
  * are whenever `key` changes (a reorder): neighbours make room during a drag
  * instead of jumping. Positions are measured against the list itself, so a
- * scroll between renders is not mistaken for movement.
+ * scroll between renders is not mistaken for movement. An item in the hand
+ * (data-lifted) follows the pointer, not this.
  */
 export function useFlip(ref, key) {
   const places = useRef(new Map());
@@ -89,7 +90,7 @@ export function useFlip(ref, key) {
       const at = { x: box.left - origin.left, y: box.top - origin.top };
       const was = places.current.get(el.dataset.flip);
       next.set(el.dataset.flip, at);
-      if (!was || calm) return;
+      if (!was || calm || 'lifted' in el.dataset) return;
       const dx = was.x - at.x;
       const dy = was.y - at.y;
       if (dx || dy) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 200, easing: EASE_OUT });

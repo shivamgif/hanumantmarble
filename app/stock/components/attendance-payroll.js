@@ -5,6 +5,7 @@ import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BookOpen, Download, Settings2 } from 'lucide-react';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
@@ -215,23 +216,21 @@ export function AttendancePayroll() {
         <NameList className="mb-4 rounded-lg bg-muted px-4 py-1" title={tr('No salary set, so paid ₹0')} names={data.missingSalary} />
       ) : null}
 
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[900px]">
-          <thead className="sticky top-0 bg-background">
-            <tr className="border-b border-border/60">
+      <div className="-mx-4 hidden overflow-x-auto border-t border-border sm:-mx-6 md:block">
+        <table className="list-table min-w-[900px]">
+          <thead>
+            <tr>
               {[tr('Employee'), tr('Present'), tr('Half'), tr('Leave'), tr('Absent'), 'OT', tr('Per day'), tr('Earned'), tr('OT pay'), tr('Gross'), 'PF', 'ESI', 'TDS', tr('Net payable')].map((label) => (
                 <th
                   key={label}
-                  className={`px-4 py-2 text-xs font-medium text-slate-500 ${
-                    label === 'Employee' ? 'text-left' : 'text-right'
-                  }`}
+                  className={label === tr('Employee') ? undefined : 'text-right'}
                 >
                   {label}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/40">
+          <tbody>
             {loading ? (
               <tr>
                 <td colSpan={14} className="px-4 py-4">
@@ -240,14 +239,14 @@ export function AttendancePayroll() {
               </tr>
             ) : error && !data ? null : !rows.length ? (
               <tr>
-                <td colSpan={14} className="px-4 py-8 text-center text-xs font-bold text-slate-500">
+                <td colSpan={14} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {tr('No tracked employees.')}
                 </td>
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.userId} className="transition hover:bg-slate-500/5">
-                  <td className="px-4 py-2 text-xs font-bold">
+                <tr key={row.userId}>
+                  <td className="font-medium">
                     {row.name}
                     {!row.hasLogin ? (
                       <span className="ml-2 text-xs font-medium text-slate-500">{tr('no login')}</span>
@@ -258,21 +257,21 @@ export function AttendancePayroll() {
                       </button>
                     ) : null}
                   </td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.presentDays}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.halfDays || '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.paidLeaveDays || '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums text-rose-500">{row.absentDays || '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">
+                  <td className="text-right tabular-nums">{row.presentDays}</td>
+                  <td className="text-right tabular-nums">{row.halfDays || '—'}</td>
+                  <td className="text-right tabular-nums">{row.paidLeaveDays || '—'}</td>
+                  <td className="text-right tabular-nums text-rose-700 dark:text-rose-300">{row.absentDays || '—'}</td>
+                  <td className="text-right tabular-nums">
                     {row.overtimeMinutes ? formatMinutes(row.overtimeMinutes) : '—'}
                   </td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{rupees(row.perDay)}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{rupees(row.earnedBase)}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.overtimePay ? rupees(row.overtimePay) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{rupees(row.netPay)}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.statutory.pfEmployee ? rupees(row.statutory.pfEmployee) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.statutory.esiEmployee ? rupees(row.statutory.esiEmployee) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.statutory.tds ? rupees(row.statutory.tds) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs font-bold tabular-nums">{rupees(row.statutory.netPayable)}</td>
+                  <td className="text-right tabular-nums">{rupees(row.perDay)}</td>
+                  <td className="text-right tabular-nums">{rupees(row.earnedBase)}</td>
+                  <td className="text-right tabular-nums">{row.overtimePay ? rupees(row.overtimePay) : '—'}</td>
+                  <td className="text-right tabular-nums">{rupees(row.netPay)}</td>
+                  <td className="text-right tabular-nums">{row.statutory.pfEmployee ? rupees(row.statutory.pfEmployee) : '—'}</td>
+                  <td className="text-right tabular-nums">{row.statutory.esiEmployee ? rupees(row.statutory.esiEmployee) : '—'}</td>
+                  <td className="text-right tabular-nums">{row.statutory.tds ? rupees(row.statutory.tds) : '—'}</td>
+                  <td className="text-right font-semibold tabular-nums">{rupees(row.statutory.netPayable)}</td>
                 </tr>
               ))
             )}
@@ -280,19 +279,21 @@ export function AttendancePayroll() {
         </table>
       </div>
 
-      <div className="space-y-2 md:hidden">
+      <ul className="-mx-4 divide-y divide-border border-t border-border md:hidden">
         {rows.map((row) => (
-          <article key={row.userId} className="rounded-lg border border-border/60 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold">{row.name}</span>
-              <span className="text-xs font-bold tabular-nums">{rupees(row.statutory?.netPayable ?? row.netPay)}</span>
+          <SwipeRow key={row.userId} actions={isApprover ? <SwipeAction icon={Settings2} label={tr('Statutory')} name={row.name} onClick={() => setEditing(row)} /> : null}>
+            <div className="px-4 py-3">
+              <div className="flex items-baseline justify-between gap-4 text-sm">
+                <span className="font-medium">{row.name}</span>
+                <span className="font-semibold tabular-nums">{rupees(row.statutory?.netPayable ?? row.netPay)}</span>
+              </div>
+              <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                {tr`${row.presentDays} present · ${row.absentDays} absent · ${formatMinutes(row.overtimeMinutes)} OT`}
+              </p>
             </div>
-            <p className="mt-1 text-[11px] font-bold tabular-nums text-slate-500">
-              {tr`${row.presentDays} present · ${row.absentDays} absent · ${formatMinutes(row.overtimeMinutes)} OT`}
-            </p>
-          </article>
+          </SwipeRow>
         ))}
-      </div>
+      </ul>
 
       <StatutorySheet row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setRefreshKey((k) => k + 1); }} />
     </div>

@@ -999,6 +999,9 @@ html[lang="hi"] h3 {
 }
 .stock-scope .stock-segments button { border-radius: 999px; }
 .stock-scope .stock-segments button { min-height: 34px; height: auto; padding-block: 6px; }
+/* A small switch: the same 4px of track round the chip as the page tabs. */
+.stock-scope .stock-switch { padding: 4px; }
+.stock-scope .stock-switch button { min-height: 28px; padding-block: 4px; }
 .stock-scope .stock-segments .glass-chip { box-shadow: 0 1px 4px rgb(15 23 42 / .12), inset 0 1px 0 rgb(255 255 255 / .3); }
 .stock-scope .stock-control {
   transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
@@ -1016,15 +1019,50 @@ html[lang="hi"] h3 {
 .stock-scope .inventory-actions button { padding-inline: 10px; gap: 5px; }
 .stock-scope .inventory-actions button:last-child { margin-left: auto; }
 .stock-scope #current-stock :is(li, td:first-child) { overflow-wrap: anywhere; }
-.stock-scope #current-stock td { padding-block: 7px; }
-.stock-scope #current-stock :is(th, td):not(:first-child) { padding-inline: 10px; }
-/* Corners: cards, menus and small rounded-md pieces take one of the three sizes.
-   A panel that runs edge to edge on a phone (max-sm:rounded-none) stays square. */
-.stock-scope :is(.glass-panel, .glass).rounded-lg:not(.max-sm\:rounded-none) { border-radius: var(--radius-card); }
+/* Corners: cards, menus and small rounded-md pieces take one of the three sizes. */
+.stock-scope :is(.glass-panel, .glass).rounded-lg { border-radius: var(--radius-card); }
 .stock-scope .rounded-md { border-radius: var(--radius); }
-@media (min-width: 640px) {
-  .stock-scope .glass-panel.rounded-lg { border-radius: var(--radius-card); }
+
+/* One look for every list. A table: 12px head on the muted tone, 14px cells,
+   16px gutters, a hairline between rows. The phone list of the same records
+   shares the head tone (day rows), the gutters and the hairline. */
+.stock-scope .list-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .875rem; line-height: 1.25rem; }
+.stock-scope .list-table thead { background: rgb(var(--muted)); }
+.stock-scope .list-table th { padding: 8px 16px; font-size: .75rem; line-height: 1rem; font-weight: 500; color: rgb(var(--muted-foreground)); white-space: nowrap; }
+.stock-scope .list-table td { padding: 10px 16px; vertical-align: middle; }
+.stock-scope .list-table tbody tr { border-top: 1px solid rgb(var(--border)); }
+.stock-scope .list-table thead + tbody > tr:first-child { border-top: 0; }
+@media (hover: hover) { .stock-scope .list-table tbody tr[role='button']:hover { background: rgb(var(--muted) / .6); } }
+
+/* A row that swipes open on a phone (components/ui/swipe-row.jsx). */
+.swipe-actions { display: none; }
+@media (max-width: 767px) {
+  .swipe-row {
+    display: flex;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .swipe-row::-webkit-scrollbar { display: none; }
+  .swipe-content { position: relative; flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
+  .swipe-actions { display: flex; flex: none; gap: 2px; padding-inline: 8px; background: rgb(var(--muted)); scroll-snap-align: end; }
+  .swipe-action {
+    display: flex;
+    width: 66px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    color: rgb(var(--foreground));
+  }
+  .swipe-action:active > span:first-child { transform: scale(.92); }
+  .swipe-action:disabled { opacity: .5; }
 }
+
 /* One checkbox and radio, in the company accent. */
 .stock-scope :is(input[type='checkbox'], input[type='radio']) { width: 1rem; height: 1rem; flex-shrink: 0; accent-color: rgb(var(--primary)); }
 /* Date and time fields are the device's own picker, at the height of every other field. */
@@ -1033,6 +1071,7 @@ html[lang="hi"] h3 {
 .stock-scope ::-webkit-date-and-time-value { text-align: left; }
 @media (max-width: 639px), (pointer: coarse) {
   .stock-scope :is(.stock-control, .stock-segments button, .work-queues > *) { min-height: 44px; }
+  .stock-scope .stock-switch button { min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .stock-scope .stock-control, .stock-scope .stock-control:active { transition: none; transform: none; }

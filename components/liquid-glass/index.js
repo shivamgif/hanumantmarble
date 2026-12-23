@@ -31,5 +31,13 @@ const PANE_OPTICS = {
 };
 export const GlassPane = (props) => <GlassLayer swell={false} tint={0.78} blur={5} optics={PANE_OPTICS} {...props} />;
 
+// The phone bar has the page moving behind it and one short word per icon, so it
+// can show far more glass than a menu: less tint, a wider bend, light on its rim.
+const BAR_OPTICS = {
+  ...PANE_OPTICS, bendDepth: 1, bendCurve: 7, saturation: 1.8, light: 0.5,
+  dark: { ...PANE_OPTICS.dark, tint: 0.5 },
+};
+export const GlassBar = () => <GlassPane tint={0.5} blur={4} optics={BAR_OPTICS} />;
+
 /** The same for menus that open on a click. The storefront shares those menus and keeps its own look. */
 export const MenuGlass = () => (document.body.classList.contains('stock-scope') ? <GlassPane /> : null);

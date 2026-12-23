@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownWideNarrow, Search } from 'lucide-react';
+import { ArrowDownWideNarrow, Pencil, Search, X } from 'lucide-react';
 import { approvalQueue } from '@/lib/approval-queue.mjs';
 import { paginateRows } from '@/lib/pagination';
 import PaginationControls from '@/components/ui/pagination-controls';
-import { FORM_INPUT_CLASS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
+import { FORM_INPUT_CLASS, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { formatDay, formatDayTime } from '@/lib/dates.mjs';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -70,8 +71,8 @@ export function ApprovalQueue({ arrivals = [], dispatches = [], busy, t, td, hi,
   }, [all, busy]);
 
   return (
-    <div ref={root} className="glass-panel overflow-hidden rounded-2xl">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+    <div ref={root} className="glass-panel overflow-clip rounded-lg">
+      <div className={`${LIST_TOOLBAR_CLASS} flex flex-wrap items-center gap-2`}>
         <div className="flex flex-wrap gap-1">
           {[
             ['all', hi ? 'सभी' : 'All', all.length],
@@ -94,25 +95,42 @@ export function ApprovalQueue({ arrivals = [], dispatches = [], busy, t, td, hi,
           <ArrowDownWideNarrow />{newest ? (hi ? 'नए पहले' : 'Newest first') : (hi ? 'पुराने पहले' : 'Oldest first')}
         </button>
       </div>
+      {list.total ? (
+        <div aria-hidden="true" className={`${LIST_HEAD_CLASS} hidden items-center gap-x-4 border-b border-border bg-muted px-4 py-2 text-xs font-medium text-muted-foreground md:flex`}>
+          <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-4">
+            <span>{hi ? 'पार्टी' : 'Party'}</span><span>{hi ? 'तारीख' : 'Date'}</span><span className="text-right">{hi ? 'मात्रा' : 'Quantity'}</span>
+          </span>
+          <span className="w-[13.5rem]" />
+        </div>
+      ) : null}
       <ul className="divide-y divide-border" aria-busy={Boolean(busy)}>
         {list.rows.map((row, index) => {
           const { item, key, kind, party, date } = row;
           const inbound = kind === 'arrival';
           const type = inbound ? 'inbound-shipments' : 'outbound-shipments';
           const label = inbound ? td('purchases') : td('dispatches');
+          const when = (
+            <>
+              {Number.isFinite(Date.parse(date)) && <span className="block font-medium text-foreground">{formatDay(date)}</span>}
+              <WaitingTime submitted={row.submitted} time={row.time} hi={hi} />
+            </>
+          );
           const remember = () => { last.current = { key, index }; };
           return (
-            <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 hover:bg-muted/35 sm:px-4">
+            <SwipeRow key={key} actions={(
+              <>
+                <SwipeAction icon={Pencil} label={td('edit')} name={item.shipment_number} disabled={Boolean(busy)} onClick={() => edit(inbound ? 'purchases' : 'dispatches', item)} />
+                <SwipeAction icon={X} label={t('reject')} name={item.shipment_number} tone="danger" disabled={Boolean(busy)} onClick={() => { remember(); reject(type, item); }} />
+              </>
+            )}>
+            <div className="flex items-center gap-x-4 px-4 py-2 hover:bg-muted/60">
               <button type="button" data-preview="" onClick={() => { remember(); preview(kind, item); }}
-                className="grid min-w-0 flex-[1_1_27rem] grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 rounded-lg py-1 text-left text-sm [overflow-wrap:anywhere] sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                <span className="font-semibold">{party || '—'}
+                className="grid min-w-0 flex-1 items-center gap-x-4 gap-y-1 rounded-lg py-1 text-left text-sm [overflow-wrap:anywhere] md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                <span className="font-medium">{party || '—'}
                   <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{label} · {item.shipment_number}</span>
                 </span>
-                <span className="text-right text-xs text-muted-foreground sm:text-left">
-                  {Number.isFinite(Date.parse(date)) && <span className="block font-medium text-foreground">{formatDay(date)}</span>}
-                  <WaitingTime submitted={row.submitted} time={row.time} hi={hi} />
-                </span>
-                <span className="text-right font-medium max-sm:col-span-2 max-sm:flex max-sm:flex-wrap max-sm:justify-between">
+                <span className="text-xs text-muted-foreground max-md:hidden">{when}</span>
+                <span className="font-medium max-md:flex max-md:flex-wrap max-md:items-baseline max-md:gap-x-2 md:text-right">
                   {!inbound && item.total_selling_price_excl != null && <span className="block">{money.format(item.total_selling_price_excl)}</span>}
                   <span className="text-xs text-muted-foreground"><Quantities item={item} hi={hi} /></span>
                 </span>
@@ -120,21 +138,23 @@ export function ApprovalQueue({ arrivals = [], dispatches = [], busy, t, td, hi,
                   {[item.maintainer_name && `${hi ? 'दर्ज किया' : 'By'} ${item.maintainer_name}`, item.driver_name && `${hi ? 'चालक' : 'Driver'} ${item.driver_name}`, item.truck_license_plate].filter(Boolean).join(' · ')}
                 </span>
               </button>
-              <div className="ml-auto flex flex-wrap items-center gap-1" role="group" aria-label={item.shipment_number}>
-                <button type="button" className="stock-control min-h-9 rounded-xl px-3 text-[13px] font-medium hover:bg-muted" disabled={Boolean(busy)}
+              <div className="ml-auto flex shrink-0 items-center justify-end gap-1 max-md:flex-col max-md:items-end max-md:gap-2 md:w-[13.5rem]" role="group" aria-label={item.shipment_number}>
+                <span className="text-right text-xs text-muted-foreground md:hidden">{when}</span>
+                <button type="button" className="stock-control min-h-9 rounded-xl px-3 text-[13px] font-medium hover:bg-muted max-md:hidden" disabled={Boolean(busy)}
                   onClick={() => edit(inbound ? 'purchases' : 'dispatches', item)}>{td('edit')}</button>
-                <button type="button" className="stock-control min-h-9 rounded-xl px-3 text-[13px] font-medium text-rose-700 hover:bg-muted dark:text-rose-300" disabled={Boolean(busy)}
+                <button type="button" className="stock-control min-h-9 rounded-xl px-3 text-[13px] font-medium text-rose-700 hover:bg-muted dark:text-rose-300 max-md:hidden" disabled={Boolean(busy)}
                   onClick={() => { remember(); reject(type, item); }}>{t('reject')}</button>
                 <button type="button" className={PILL_BUTTON_CLASS} disabled={Boolean(busy)}
                   onClick={() => { remember(); approve(type, item); }}>{t('approve')}</button>
               </div>
-            </li>
+            </div>
+            </SwipeRow>
           );
         })}
       </ul>
       {!list.total && <p className="p-6 text-center text-sm text-muted-foreground" role="status">{query ? (hi ? 'कोई मिलान नहीं मिला' : 'No matching records') : t('noPending')}</p>}
       {list.total > 0 && <PaginationControls page={list.page} pageCount={list.pageCount} total={list.total} pageSize={pageSize}
-        onPageChange={setPage} onPageSizeChange={setPageSize} className="border-t border-border p-3"
+        onPageChange={setPage} onPageSizeChange={setPageSize} className="border-t border-border p-4"
         labels={{ showing: t('paginationShowing'), of: t('paginationOf'), previous: t('paginationPrevious'), next: t('paginationNext'), page: t('paginationPage') }} />}
     </div>
   );

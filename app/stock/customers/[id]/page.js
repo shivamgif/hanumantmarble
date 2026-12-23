@@ -12,14 +12,15 @@ import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { formatRupees, invoiceStatus, useInvoiceText } from '../../components/invoice-form';
 import { PageHeader } from '../../components/page-header';
-import { STATUS_TONE } from '../../components/credit-notes';
+import { Badge } from '@/components/ui/badge';
+import { STATUS_BADGE } from '../../components/credit-notes';
 import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../lib/stock-utils';
 import { ErrorBox } from '../../components/error-box';
 import { formatDay } from '@/lib/dates.mjs';
 
 function List({ title, rows, empty, children }) {
   return (
-    <section className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">
+    <section className="glass-panel overflow-hidden rounded-lg">
       <h2 className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">{title} <span className="font-normal text-muted-foreground">{rows.length}</span></h2>
       {rows.length ? <ul className="divide-y divide-border">{rows.map(children)}</ul> : <p className="px-4 py-6 text-sm text-muted-foreground">{empty}</p>}
     </section>
@@ -87,7 +88,7 @@ export default function CustomerPage() {
                       {row.deleted ? t('deletedInTally') : row.kind === 'credit_note' ? t('creditNote') : row.dispatches ? t('dispatched') : t('notDispatched')}
                     </span>
                   ) : (
-                    <span className={`text-xs ${STATUS_TONE[invoiceStatus(row)]?.replace('bg-muted', '')}`}>{t(invoiceStatus(row))}</span>
+                    <Badge variant={STATUS_BADGE[invoiceStatus(row)] || 'neutral'}>{t(invoiceStatus(row))}</Badge>
                   )}
                 </span>
               </Link>

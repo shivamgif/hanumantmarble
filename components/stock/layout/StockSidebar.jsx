@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRef } from 'react';
 import { Bell, Check, ChevronsUpDown, Eye, EyeOff, GripVertical, Languages, MoonStar, RotateCcw, SlidersHorizontal, SunMedium, LogOut, ChevronLeft, ChevronRight } from 'lucide-react';
-import { DRAG_EASE, DRAG_LIFT, DragGhost, usePointerSort } from '@/hooks/usePointerSort';
+import { DRAG_EASE, DRAG_LIFT, usePointerSort } from '@/hooks/usePointerSort';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -80,6 +80,7 @@ export default function StockSidebar({
     getId: navId,
     isVisible: (item) => !item.hidden,
     pinned: PINNED_NAV,
+    axis: 'y',
   });
   const shownNav = collapsed ? navigationItems : sort.list.filter((item) => !item.hidden);
   // Neighbours slide out of the dragged link's way instead of jumping.
@@ -156,7 +157,8 @@ export default function StockSidebar({
                 data-sort-scope="nav"
                 data-sort-id={item.href}
                 data-flip={item.href}
-                className={`group/nav relative rounded-lg ${DRAG_EASE} ${dragging ? DRAG_LIFT : ''}`}
+                data-lifted={dragging ? '' : undefined}
+                className={`group/nav relative rounded-lg ${dragging ? DRAG_LIFT : DRAG_EASE}`}
               >
                 <SidebarNavItem
                   Icon={item.icon}
@@ -174,7 +176,7 @@ export default function StockSidebar({
                 ) : null}
                 {!collapsed && !pinned ? (
                   <button
-                    {...sort.gripProps(item.href, `${t('dragToMove')}: ${item.label}`, item.label)}
+                    {...sort.gripProps(item.href, `${t('dragToMove')}: ${item.label}`)}
                     className={`absolute inset-y-0 left-0 flex w-4 cursor-grab items-center justify-center rounded-l-lg text-muted-foreground focus-ring active:cursor-grabbing ${NAV_REVEAL}`}
                   >
                     <GripVertical className="h-3.5 w-3.5" />
@@ -195,7 +197,6 @@ export default function StockSidebar({
             );
           })}
         </nav>
-        <DragGhost ghost={sort.ghost} />
       </div>
 
       {/* Bottom controls */}

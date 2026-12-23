@@ -5,8 +5,9 @@ import { ListSkeleton } from '@/components/ui/skeleton';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
-import { ClipboardList, Search, CalendarDays, ArrowDown, ArrowUp, Package, Boxes, Layers } from 'lucide-react';
+import { ChevronDown, ClipboardList, Pencil, Search, CalendarDays, ArrowDown, ArrowUp, Package, Boxes, Layers } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
@@ -16,11 +17,12 @@ import { PurchaseOrdersSheet } from './purchase-orders';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { attachPhotos } from '@/lib/stock-document-client';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
-import { createStoneArrivalItemRow, createInitialStoneArrivalDraft, createBagArrivalItemRow, createInitialBagArrivalDraft, csvDate, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, toNumber, trimText, fetchShipmentDetails, invalidateShipmentCache, fetchArrivals, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, segmentClass, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS } from '../lib/stock-utils';
+import { createStoneArrivalItemRow, createInitialStoneArrivalDraft, createBagArrivalItemRow, createInitialBagArrivalDraft, csvDate, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, toNumber, trimText, fetchShipmentDetails, invalidateShipmentCache, fetchArrivals, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, segmentClass, LIST_DAY_CLASS, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS, ROW_BUTTON_CLASS } from '../lib/stock-utils';
 import { Segments } from './tab-track';
 import { PhoneNew } from '@/components/stock/layout/StockTopbar';
-import { EmptyList, ExportButton, PeriodSelect, ShipmentQty } from './list-tools';
+import { EmptyList, ExportButton, PeriodSelect, ShipmentQty, SortHead } from './list-tools';
 import { ErrorBox } from './error-box';
+import { ItemRow } from './shipment-preview-sheet';
 import { tr } from '@/lib/translations';
 
 const PURCHASE_COLUMNS = [
@@ -43,6 +45,48 @@ const PURCHASE_COLUMNS = [
 
 // Where it came from and the godown it went to; either alone when that is all that is known.
 const routeOf = (a) => [a.origin_city, a.destination_warehouse_name].filter(Boolean).join(' → ');
+
+/** What the row has no room for: each product on the bill, and how it came. The products load when it opens. */
+function PurchaseDetails({ row, userRole, t, tc }) {
+  const [state, setState] = useState({ items: null, shipment: null, error: '' });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let gone = false;
+    fetchShipmentDetails('arrival', row.id)
+      .then((json) => { if (!gone) setState({ items: json.items || [], shipment: json.shipment, error: '' }); })
+      .catch((err) => { if (!gone) setState({ items: null, shipment: null, error: err.message }); });
+    return () => { gone = true; };
+  }, [row.id, attempt]);
+  const more = state.shipment || {};
+  const known = (value) => value && value !== '—';
+  const facts = [
+    [tc.division, row.divisions || tc.general || 'Adhesive'],
+    [tc.vehicleNo, row.truck_license_plate],
+    [tc.driver, row.driver_name],
+    [tc.transporter, more.transporter_name],
+    [tc.freight, row.freight_weight_kg ? `${Number(row.freight_weight_kg).toLocaleString('en-IN', { maximumFractionDigits: 2 })} kg` : null],
+    [tr('E-way bill'), more.eway_bill_number],
+    [tc.generatedBy, row.generated_by],
+    [tc.approvedBy, row.approved_by],
+    [tc.notes, more.notes],
+  ].filter(([, value]) => known(value));
+  return (
+    <div className="mt-3 cursor-auto border-t border-border" onClick={(event) => event.stopPropagation()}>
+      {state.error ? <div className="pt-3"><ErrorBox error={state.error} onRetry={() => setAttempt((n) => n + 1)} /></div>
+        : !state.items ? <div className="pt-3"><ListSkeleton rows={2} /></div>
+          : (
+            <ul className="-mx-4 divide-y divide-border/60 border-b border-border">
+              {state.items.map((item, index) => <ItemRow key={item.id || index} item={item} isInbound canViewPricing={['admin', 'manager'].includes(userRole)} tc={tc} />)}
+            </ul>
+          )}
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+        {facts.map(([label, value]) => (
+          <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium [overflow-wrap:anywhere]">{value}</dd></div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 export function PurchasesPanel({
   arrivalForm,
@@ -540,9 +584,9 @@ export function PurchasesPanel({
             onClick={toggleDateSort}
             aria-label={arrivalSort.key === 'datetime' && arrivalSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
             title={arrivalSort.key === 'datetime' && arrivalSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
-            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-4 text-[13px] font-medium transition-colors hover:bg-muted ${arrivalGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
+            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-muted sm:px-4 ${arrivalGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
           >
-            <CalendarDays className="h-4 w-4" />
+            <CalendarDays className="hidden h-4 w-4 sm:block" />
             <span className="hidden sm:inline">{arrivalSort.key === 'datetime' && arrivalSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}</span>
             {arrivalGrouped ? (arrivalSort.direction === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />) : null}
           </button>
@@ -563,17 +607,22 @@ export function PurchasesPanel({
           {arrivalGroups.map((group) => (
             <div key={group.key} className="border-t border-border first:border-t-0">
               {arrivalGrouped && (
-                <h3 className="border-b border-border bg-muted px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</h3>
+                <h3 className={`border-b border-border ${LIST_DAY_CLASS}`}>{group.label}</h3>
               )}
-              <div className="divide-y divide-border px-4">
+              <ul className="divide-y divide-border">
               {group.rows.map((a) => {
                 const expanded = arrivalExpandedId === a.id;
                 return (
-                  <article key={`arrival-mobile-${a.id}`} className="py-2">
+                  <SwipeRow
+                    key={`arrival-mobile-${a.id}`}
+                    actions={canEdit && a.created_by !== 'tally-issue'
+                      ? <SwipeAction icon={Pencil} label={tc.edit} name={a.invoice_number || a.shipment_number} onClick={() => onEdit(a)} />
+                      : null}
+                  >
+                  <article className="cursor-pointer px-4 py-3 active:bg-muted/50" onClick={() => openShipmentPreview('arrival', a)}>
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => openShipmentPreview('arrival', a)}
                         className="min-w-0 flex-1 text-left"
                         aria-label={tr`Open purchase ${a.invoice_number || a.shipment_number}`}
                       >
@@ -600,80 +649,49 @@ export function PurchasesPanel({
                       {Number(a.grand_total) > 0 ? <span className="ml-auto text-sm font-semibold tabular-nums text-foreground">₹{Number(a.grand_total).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span> : null}
                     </div>
                     {routeOf(a) ? <p className="mt-1 text-xs text-muted-foreground">{routeOf(a)}</p> : null}
-                    <div className="mt-1 flex items-end justify-between gap-3">
-                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{a.product_names || a.product_skus}</p>
-                      <div className="flex shrink-0 items-center gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setArrivalExpandedId((current) => (current === a.id ? null : a.id))}
-                          className="hit-area relative rounded-lg border border-border px-2 py-1 font-semibold text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
-                          aria-label={expanded ? tc.collapse : tc.expand}
-                        >
-                          {expanded ? tc.collapse : tc.expand}
-                        </button>
-                        {canEdit && a.created_by !== 'tally-issue' && (
-                          <button
-                            type="button"
-                            className="hit-area relative rounded-lg border border-border px-2 py-1 font-semibold text-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
-                            onClick={e => { e.stopPropagation(); onEdit(a); }}
-                          >
-                            {tc.edit}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {expanded ? (
-                      <div className="mt-2 space-y-1 border-t border-border pt-2 text-xs text-slate-500 dark:text-slate-400">
-                        <p><span className="font-semibold">{tc.division}:</span> {a.divisions || tc.general || 'Adhesive'}</p>
-                        {a.freight_weight_kg ? <p><span className="font-semibold">{tc.freight}:</span> {Number(a.freight_weight_kg).toFixed(2)} kg</p> : null}
-                        <p><span className="font-semibold">{tc.generatedBy}:</span> {a.generated_by || '—'}</p>
-                        {a.approved_by ? <p><span className="font-semibold">{tc.approvedBy}:</span> {a.approved_by}</p> : null}
-                      </div>
-                    ) : null}
+                    <button
+                      type="button"
+                      onClick={(event) => { event.stopPropagation(); setArrivalExpandedId((current) => (current === a.id ? null : a.id)); }}
+                      aria-expanded={expanded}
+                      aria-label={`${expanded ? tc.collapse : tc.expand}: ${a.product_names || a.product_skus || ''}`}
+                      className="hit-area relative mt-1 flex w-full items-start gap-1 rounded text-left text-xs text-muted-foreground focus-ring"
+                    >
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{a.product_names || a.product_skus}</span>
+                      <ChevronDown className={`mt-px h-3.5 w-3.5 shrink-0 text-foreground transition-transform duration-200 motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    </button>
+                    {expanded ? <PurchaseDetails row={a} userRole={userRole} t={t} tc={tc} /> : null}
                   </article>
+                  </SwipeRow>
                 );
               })}
-              </div>
+              </ul>
             </div>
           ))}
         </div>
         <div className="flex-1 max-xl:overflow-x-auto">
-          <table className="hidden w-full text-left whitespace-nowrap md:table border-collapse">
+          <table className="list-table hidden whitespace-nowrap md:table">
             <thead className={LIST_HEAD_CLASS}>
-              <tr className="border-b border-border">
+              <tr>
                 {[
                   { id: 'supplier', label: tc.supplier },
                   { id: 'products', label: tc.products },
                   { id: 'quantities', label: tc.quantities, align: 'right' },
-                  { id: 'grandTotal', label: tc.grandTotal, align: 'right' },
-                  ...(canEdit ? [{ id: 'edit', label: tc.edit, align: 'right' }] : []),
+                  { id: 'grandTotal', label: tr('Total'), title: tc.grandTotal, align: 'right' },
                   { id: 'status', label: t('status') },
-                ].map((col) => (
-                  <th key={col.id} className={`px-4 py-2 ${col.align === 'right' ? 'text-right' : ''}`}>
-                    <button
-                      type="button"
-                      onClick={() => col.id !== 'edit' ? toggleSort(col.id) : undefined}
-                      className={`text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-2 whitespace-normal [text-align:inherit] group/th ${col.id !== 'edit' ? 'hover:text-foreground' : 'cursor-default transition duration-200'}`}
-                    >
-                      {col.label}
-                      {col.id !== 'edit' && (
-                        <span className={`h-1 w-1 rounded-full bg-foreground opacity-0 transition-opacity ${arrivalSort.key === col.id ? 'opacity-100' : 'group-hover/th:opacity-40'}`} />
-                      )}
-                    </button>
-                  </th>
-                ))}
+                ].map((col) => <SortHead key={col.id} {...col} sort={arrivalSort} onSort={toggleSort} />)}
+                {canEdit ? <th><span className="sr-only">{tc.edit}</span></th> : null}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {arrivalGroups.map((group) => group.rows.map((a, index) => (
                 <Fragment key={a.id}>
                 {arrivalGrouped && index === 0 ? (
-                  <tr className="bg-muted">
-                    <td colSpan={canEdit ? 6 : 5} className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</td>
+                  <tr>
+                    <td colSpan={canEdit ? 6 : 5} className={LIST_DAY_CLASS}>{group.label}</td>
                   </tr>
                 ) : null}
                 <tr
-                  className={`group/row cursor-pointer transition-colors duration-100 hover:bg-border/60 ${highlightedShipmentKey === `arrival-${a.id}` ? 'bg-muted ring-1 ring-border' : ''}`}
+                  className={`group/row cursor-pointer transition-colors duration-100 ${highlightedShipmentKey === `arrival-${a.id}` ? 'bg-muted ring-1 ring-border' : ''}`}
                   onClick={() => openShipmentPreview('arrival', a)}
                   tabIndex={0}
                   role="button"
@@ -685,19 +703,19 @@ export function PurchasesPanel({
                   }}
                   title={tr('Click to preview')}
                 >
-                  <td className="px-4 py-2">
-                    <div className="max-w-[240px] whitespace-normal [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={a.supplier_name || ''}>{a.supplier_name || '—'}</div>
+                  <td>
+                    <div className="min-w-[10rem] max-w-[240px] whitespace-normal [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={a.supplier_name || ''}>{a.supplier_name || '—'}</div>
                     <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400" title={a.invoice_date ? `${tc.invoice} ${formatDateTime(a.invoice_date)}` : undefined}>
                       <span className="text-brand-primary group-hover/row:underline underline-offset-2">{a.invoice_number || a.shipment_number}</span>
                       {arrivalWhen(a) ? <><span aria-hidden="true">·</span><span className="tabular-nums">{arrivalWhen(a)}</span></> : null}
                       {a.created_by === 'tally-issue' ? <Badge variant="neutral">{t('fromTally')}</Badge> : null}
                     </div>
                   </td>
-                  <td className="px-4 py-2">
+                  <td>
                     <div className="min-w-[9rem] whitespace-normal line-clamp-2 [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={a.product_names || a.product_skus || ''}>{a.product_names || a.product_skus || '—'}</div>
                     <div className="mt-1 whitespace-normal text-xs text-muted-foreground">{[a.divisions || tc.general || 'Adhesive', routeOf(a)].filter(Boolean).join(' · ')}</div>
                   </td>
-                  <td className="px-4 py-2 text-right">
+                  <td className="text-right">
                     <div className="flex flex-col items-end gap-1">
                       <ShipmentQty row={a} t={t} />
                       {Number(a.total_qty_sqm || 0) > 0 && (
@@ -707,15 +725,16 @@ export function PurchasesPanel({
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-2 text-right">
+                  <td className="text-right">
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100 tabular-nums">₹{Number(a.grand_total || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
                   </td>
+                  <td><Badge variant={getStatusVariant(a.status)}>{tr(a.status)}</Badge></td>
                   {canEdit && (
-                    <td className="px-4 py-2 text-right">
+                    <td className="text-right">
                       {a.created_by !== 'tally-issue' ? (
                       <button
                         type="button"
-                        className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-muted transition-colors"
+                        className={ROW_BUTTON_CLASS}
                         onClick={e => { e.stopPropagation(); onEdit(a); }}
                       >
                         {tc.edit}
@@ -723,7 +742,6 @@ export function PurchasesPanel({
                       ) : null}
                     </td>
                   )}
-                  <td className="px-4 py-2"><Badge variant={getStatusVariant(a.status)}>{tr(a.status)}</Badge></td>
                 </tr>
                 </Fragment>
               )))}

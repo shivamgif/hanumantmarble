@@ -3,8 +3,9 @@
 import { ListSkeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { Fragment, useCallback, useState } from 'react';
-import { BarChart3, Search, CalendarDays, ArrowDown, ArrowUp, Send } from 'lucide-react';
+import { BarChart3, Pencil, Search, CalendarDays, ArrowDown, ArrowUp, Send } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
@@ -17,10 +18,11 @@ import { useInvoiceText } from './invoice-form';
 import { DraftNotice } from './stock-form-fields';
 import { groupRowsByDay } from '../lib/group-by-day.mjs';
 import { ProductSalesReport } from './product-sales-report';
-import { csvDate, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, tabButtonClass, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS } from '../lib/stock-utils';
-import { EmptyList, ExportButton, PeriodSelect, ShipmentQty } from './list-tools';
+import { csvDate, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, fetchDispatches, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, tabButtonClass, LIST_DAY_CLASS, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS, ROW_BUTTON_CLASS } from '../lib/stock-utils';
+import { EmptyList, ExportButton, PeriodSelect, ShipmentQty, SortHead } from './list-tools';
 import { ErrorBox } from './error-box';
-import { PhoneLinks } from './invoice-whatsapp';
+import { PhoneLinks, PhoneSwipeActions } from './invoice-whatsapp';
+import { waPhone } from '@/lib/whatsapp.mjs';
 import { invoiceHref, whatsappApi } from '@/lib/tally-invoice-roles.mjs';
 import { tr } from '@/lib/translations';
 
@@ -79,8 +81,6 @@ export function DispatchesPanel({
   setDispatchSort,
   dispatchPagination,
   setDispatchPage,
-  dispatchExpandedId,
-  setDispatchExpandedId,
   highlightedShipmentKey,
   handleDispatchSubmit,
   handleDispatchInvalid,
@@ -251,9 +251,9 @@ export function DispatchesPanel({
             onClick={toggleDateSort}
             aria-label={dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
             title={dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}
-            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-4 text-[13px] font-medium transition-colors hover:bg-muted ${dispatchGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
+            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-muted sm:px-4 ${dispatchGrouped ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
           >
-            <CalendarDays className="h-4 w-4" />
+            <CalendarDays className="hidden h-4 w-4 sm:block" />
             <span className="hidden sm:inline">{dispatchSort.key === 'datetime' && dispatchSort.direction === 'asc' ? tc.oldestFirst : tc.newestFirst}</span>
             {dispatchGrouped ? (dispatchSort.direction === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />) : null}
           </button>
@@ -274,17 +274,27 @@ export function DispatchesPanel({
           {dispatchGroups.map((group) => (
             <div key={group.key} className="border-t border-border first:border-t-0">
               {dispatchGrouped && (
-                <h3 className="border-b border-border bg-muted px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</h3>
+                <h3 className={`border-b border-border ${LIST_DAY_CLASS}`}>{group.label}</h3>
               )}
-              <div className="divide-y divide-border px-4">
+              <ul className="divide-y divide-border">
               {group.rows.map((d) => {
-                const expanded = dispatchExpandedId === d.id;
+                const canCall = Boolean(waPhone(d.customer_phone_number));
+                const number = d.invoice_number || d.shipment_number;
                 return (
-                  <article key={`dispatch-mobile-${d.id}`} className="py-2">
+                  <SwipeRow
+                    key={`dispatch-mobile-${d.id}`}
+                    actions={canCall || canEdit ? (
+                      <>
+                        {canCall ? <PhoneSwipeActions phone={d.customer_phone_number} api={whatsappApi(d, userRole)} label={number} /> : null}
+                        {canEdit ? <SwipeAction icon={Pencil} label={tc.edit} name={number} onClick={() => onEdit(d)} /> : null}
+                      </>
+                    ) : null}
+                  >
+                    {/* The whole row opens it, like every other list; the name is the button for keys and readers. */}
+                    <article className="cursor-pointer px-4 py-3 active:bg-muted/50" onClick={() => openShipmentPreview('dispatch', d)}>
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => openShipmentPreview('dispatch', d)}
                         className="min-w-0 flex-1 text-left"
                         aria-label={tr`Open dispatch ${d.invoice_number || d.shipment_number}`}
                       >
@@ -301,9 +311,9 @@ export function DispatchesPanel({
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
                       <ShipmentQty row={d} t={t} />
                       {canEdit && Number(d.total_selling_price_excl || 0) > 0 ? (
-                        <span className="ml-auto font-bold text-emerald-600 dark:text-emerald-400">
-                          ₹{Number(d.total_selling_price_excl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                          <span className="ml-1 text-xs font-bold opacity-70">/ ₹{(Number(d.total_selling_price_excl) * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })} GST</span>
+                        <span className="ml-auto flex items-baseline gap-2 tabular-nums">
+                          <span className="text-muted-foreground">{tr`${`₹${(Number(d.total_selling_price_excl) * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} incl. GST`}</span>
+                          <span className="text-sm font-semibold text-foreground">₹{Number(d.total_selling_price_excl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
                         </span>
                       ) : null}
                     </div>
@@ -312,77 +322,41 @@ export function DispatchesPanel({
                         Returned: {Number(d.total_return_whole_qty || 0)} Whole / {Number(d.total_return_broken_qty || 0)} Broken
                       </p>
                     ) : null}
-                    <div className="mt-1 flex items-end justify-between gap-3">
-                      <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{d.product_names || d.product_skus}</p>
-                      <div className="flex shrink-0 items-center gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setDispatchExpandedId((current) => (current === d.id ? null : d.id))}
-                          className="hit-area relative rounded-lg border border-border px-2 py-1 font-semibold text-muted-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700"
-                          aria-label={expanded ? tc.collapse : tc.expand}
-                        >
-                          {expanded ? tc.collapse : tc.expand}
-                        </button>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            className="hit-area relative rounded-lg border border-border px-2 py-1 font-semibold text-foreground transition hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
-                            onClick={e => { e.stopPropagation(); onEdit(d); }}
-                          >
-                            {tc.edit}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {expanded ? (
-                      <div className="mt-1 space-y-1 text-xs text-slate-500 dark:text-slate-400">
-                        <p>{t('by')}: {d.generated_by || '—'}</p>
-                      </div>
-                    ) : null}
-                  </article>
+                    <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {[d.product_names || d.product_skus, d.generated_by && `${t('by')} ${d.generated_by}`].filter(Boolean).join(' · ')}
+                    </p>
+                    </article>
+                  </SwipeRow>
                 );
               })}
-              </div>
+              </ul>
             </div>
           ))}
         </div>
         <div className="flex-1 max-xl:overflow-x-auto">
-          <table className="hidden w-full text-left whitespace-nowrap md:table border-collapse">
+          <table className="list-table hidden whitespace-nowrap md:table">
             <thead className={LIST_HEAD_CLASS}>
-              <tr className="border-b border-border">
+              <tr>
                 {[
                   { id: 'customer', label: tc.customer },
                   { id: 'products', label: tc.products },
                   { id: 'quantities', label: tc.quantities, align: 'right' },
                   ...(canEdit ? [{ id: 'price', label: tc.sellingPrice ?? 'Selling Price', align: 'right' }] : []),
-                  ...(canEdit ? [{ id: 'edit', label: tc.edit, align: 'right' }] : []),
                   { id: 'status', label: t('status') },
-                ].map((col) => (
-                  <th key={col.id} className={`px-4 py-2 ${col.align === 'right' ? 'text-right' : ''}`}>
-                    <button
-                      type="button"
-                      onClick={() => col.id !== 'edit' ? toggleSort(col.id) : undefined}
-                      className={`text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-2 group/th ${col.id !== 'edit' ? 'hover:text-foreground' : 'cursor-default transition duration-200'}`}
-                    >
-                      {col.label}
-                      {col.id !== 'edit' && (
-                        <span className={`h-1 w-1 rounded-full bg-foreground opacity-0 transition-opacity ${dispatchSort.key === col.id ? 'opacity-100' : 'group-hover/th:opacity-40'}`} />
-                      )}
-                    </button>
-                  </th>
-                ))}
+                ].map((col) => <SortHead key={col.id} {...col} sort={dispatchSort} onSort={toggleSort} />)}
+                {canEdit ? <th><span className="sr-only">{tc.edit}</span></th> : null}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {dispatchGroups.map((group) => group.rows.map((d, index) => (
                 <Fragment key={d.id}>
                 {dispatchGrouped && index === 0 ? (
-                  <tr className="bg-muted">
-                    <td colSpan={canEdit ? 6 : 4} className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</td>
+                  <tr>
+                    <td colSpan={canEdit ? 6 : 4} className={LIST_DAY_CLASS}>{group.label}</td>
                   </tr>
                 ) : null}
                 <tr
-                  className={`group/row cursor-pointer transition-colors duration-100 hover:bg-border/60 ${highlightedShipmentKey === `dispatch-${d.id}` ? 'bg-muted ring-1 ring-border' : ''}`}
+                  className={`group/row cursor-pointer transition-colors duration-100 ${highlightedShipmentKey === `dispatch-${d.id}` ? 'bg-muted ring-1 ring-border' : ''}`}
                   onClick={() => openShipmentPreview('dispatch', d)}
                   tabIndex={0}
                   role="button"
@@ -394,7 +368,7 @@ export function DispatchesPanel({
                   }}
                   title={tr('Click to preview')}
                 >
-                  <td className="px-4 py-2">
+                  <td>
                     <div className="max-w-[240px] whitespace-normal [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={d.customer_name || ''}>{d.customer_name || '—'}</div>
                     <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       {phoneLink(d)}
@@ -403,10 +377,10 @@ export function DispatchesPanel({
                       {dispatchWhen(d) && <><span aria-hidden="true">·</span><span className="tabular-nums">{dispatchWhen(d)}</span></>}
                     </div>
                   </td>
-                  <td className="px-4 py-2">
+                  <td>
                     <div className="min-w-[9rem] whitespace-normal line-clamp-2 [overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100" title={d.product_names || d.product_skus || ''}>{d.product_names || d.product_skus || '—'}</div>
                   </td>
-                  <td className="px-4 py-2 text-right">
+                  <td className="text-right">
                     <div className="flex flex-col items-end gap-1">
                       <ShipmentQty row={d} t={t} />
                       {(Number(d.total_return_whole_qty || 0) > 0 || Number(d.total_return_broken_qty || 0) > 0) && (
@@ -417,7 +391,7 @@ export function DispatchesPanel({
                     </div>
                   </td>
                   {canEdit && (
-                    <td className="px-4 py-2 text-right">
+                    <td className="text-right">
                       {Number(d.total_selling_price_excl || 0) > 0 ? (
                         <div>
                           <div className="text-sm font-medium text-slate-900 dark:text-slate-100 tabular-nums">
@@ -430,11 +404,12 @@ export function DispatchesPanel({
                       ) : <span className="text-slate-400">—</span>}
                     </td>
                   )}
+                  <td><Badge variant={getStatusVariant(d.status)}>{tr(d.status)}</Badge></td>
                   {canEdit && (
-                    <td className="px-4 py-2 text-right">
+                    <td className="text-right">
                       <button
                         type="button"
-                        className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-muted transition-colors"
+                        className={ROW_BUTTON_CLASS}
                         onClick={e => {
                           e.stopPropagation();
                           onEdit(d);
@@ -444,7 +419,6 @@ export function DispatchesPanel({
                       </button>
                     </td>
                   )}
-                  <td className="px-4 py-2"><Badge variant={getStatusVariant(d.status)}>{tr(d.status)}</Badge></td>
                 </tr>
                 </Fragment>
               )))}
