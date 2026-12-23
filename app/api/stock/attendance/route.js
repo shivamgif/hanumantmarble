@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { AUTO_CLOSED_NOTE, entryMinutes, istMonth, toIsoDate } from '@/lib/attendance.mjs';
 import { dailyArrivals, periodDates } from '@/lib/attendance-register.mjs';
@@ -13,11 +13,7 @@ import { DATE_RE, IST_NOW, MONTH_RE, loadSettings, serializeEntry } from '@/lib/
  * ?month=YYYY-MM (default: current) | ?date=YYYY-MM-DD | ?userId=<id>
  */
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   const flags = getRoleFlags(appUser.role);
@@ -168,11 +164,7 @@ export const GET = stockRoute(async function GET(request) {
  * corrections for staff who forgot to punch out.
  */
 export const POST = stockRoute(async function POST(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }

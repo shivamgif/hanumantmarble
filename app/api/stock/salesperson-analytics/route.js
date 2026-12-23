@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { canSell, ensureDatabaseAvailable, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { canSell, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
@@ -16,21 +16,13 @@ import { normalizeSettings } from '@/lib/attendance.mjs';
 import { istToday, parseAnalyticsRange } from '@/lib/analytics-range.mjs';
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const { appUser } = await getStockContext(request);
 
   // Own numbers only — every query below is bound to appUser.id, there is no
   // ?userId= to widen it. Anyone a dispatch can be attributed to may read this,
   // which now includes an admin flagged to also sell.
   if (!appUser?.id || !canSell(appUser)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
   }
 
   try {

@@ -13,7 +13,7 @@ import { getTranslation } from '@/lib/translations';
 import BrandedLoginPage from '@/components/BrandedLoginPage';
 
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
-import { primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
+import { primeDashboard, primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
 import { forgetPushOnThisDevice, useStockNotifications } from '@/hooks/useStockNotifications';
 import { useStockShortcuts } from '@/hooks/useStockShortcuts';
 
@@ -28,6 +28,7 @@ import { CompanyMark } from '@/components/ui/brand-mark';
 import { PRODUCT_NAME } from '@/lib/product';
 
 primeStockAccess();
+primeDashboard();
 
 const ALWAYS_SHOWN = new Set(['/stock', '/stock/settings']);
 

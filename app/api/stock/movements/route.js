@@ -21,7 +21,6 @@
 import { NextResponse } from 'next/server';
 import { sql, withTransaction } from '@/lib/db';
 import {
-  ensureDatabaseAvailable,
   generateReference,
   getStockContext,
   hasAnyStockRole,
@@ -68,14 +67,6 @@ async function resolveShowroomLocation(locationId) {
 
 export const POST = stockRoute(async function POST(request) {
   const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
 
   if (!hasAnyStockRole(appUser, WRITE_ROLES)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -310,15 +301,7 @@ export const POST = stockRoute(async function POST(request) {
 });
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ movements: [], total: 0 }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   // Any provisioned stock user can read the log; only WRITE_ROLES can add to it.
   if (!appUser) {

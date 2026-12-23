@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { logTimeline, readCoordinate } from '@/lib/attendance-db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
@@ -79,11 +79,7 @@ function readAnchor(body) {
 }
 
 async function guard(request, { requireManage = true } = {}) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  if (!(await ensureDatabaseAvailable())) {
-    return { error: NextResponse.json({ error: 'Database not configured' }, { status: 503 }) };
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) {
     return { error: NextResponse.json({ error: 'No employee record for this account' }, { status: 403 }) };
   }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, generateReference, getStockContext, hasAnyStockRole, normalizeText, notifyUsers, recordTimelineEvent, resolveSourceNotifications, upsertNamedRecord, stockRoute } from '@/lib/stock-workflow';
+import { generateReference, getStockContext, hasAnyStockRole, normalizeText, notifyUsers, recordTimelineEvent, resolveSourceNotifications, upsertNamedRecord, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { documentUrlSql } from '@/lib/stock-documents.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
@@ -258,16 +258,6 @@ async function applyShipmentApproval(shipmentId, session, appUser, idempotencyKe
 }
 
 export const GET = stockRoute(async function GET(request, context) {
-  const { session } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
-
   try {
     const { id } = await context.params;
     const { searchParams } = new URL(request.url);
@@ -426,14 +416,6 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
 
 async function patchInboundShipment(request, context) {
   const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
 
   if (!hasAnyStockRole(appUser, ['admin', 'manager'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

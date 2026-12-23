@@ -1,14 +1,10 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { IST_NOW, logTimeline, serializeEntry } from '@/lib/attendance-db';
 
 async function guard(request, params) {
   const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  if (!(await ensureDatabaseAvailable())) {
-    return { error: NextResponse.json({ error: 'Database not configured' }, { status: 503 }) };
-  }
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   }

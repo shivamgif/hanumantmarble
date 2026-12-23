@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { isMissingRequiredPosition, isOutsideGeofence, istToday, openEntryMinutes } from '@/lib/attendance.mjs';
 import {
@@ -33,11 +33,7 @@ const SELFIE_ACTIONS = { in: 'in_selfie_key', out: 'out_selfie_key' };
  * the manager edit route or the kiosk.
  */
 export const POST = stockRoute(async function POST(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) {
     return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
   }
@@ -281,11 +277,7 @@ export const POST = stockRoute(async function POST(request) {
 
 /** Current punch state for the signed-in employee. */
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   try {

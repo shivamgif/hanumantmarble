@@ -1,16 +1,12 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { DATE_RE } from '@/lib/attendance-db';
 
 // Holidays change the payroll denominator, so only a manager touches them.
 // Reading them is on /api/stock/attendance/settings alongside the work rules.
 async function guard(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  if (!(await ensureDatabaseAvailable())) {
-    return { error: NextResponse.json({ error: 'Database not configured' }, { status: 503 }) };
-  }
+  const { appUser } = await getStockContext(request);
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { istToday } from '@/lib/attendance.mjs';
@@ -171,9 +171,7 @@ async function applyToArrival(id, user, request) {
 }
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
+  const { appUser } = await getStockContext(request);
   if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   const { searchParams } = new URL(request.url);
   const approver = getRoleFlags(appUser?.role).canApprove;

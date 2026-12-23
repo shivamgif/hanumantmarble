@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { dispatchTotals, godownNameExpr, invoiceDayExpr } from '@/lib/stock-analytics-sql.mjs';
@@ -36,15 +36,11 @@ function fetchDashboardUsers() {
 }
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
+  const { appUser } = await getStockContext(request);
   const userRole = normalizeStockRole(appUser?.role);
 
-  if (!session || (userRole !== 'admin' && userRole !== 'manager')) {
+  if (userRole !== 'admin' && userRole !== 'manager') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
   }
 
   try {
@@ -133,7 +129,6 @@ export const GET = stockRoute(async function GET(request) {
 
     return NextResponse.json({
       viewerRole: userRole,
-      pendingPurchases: pendingArrivals,
       pendingArrivals,
       pendingDispatches,
       cancelledArrivals,

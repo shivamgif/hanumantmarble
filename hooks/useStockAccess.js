@@ -11,6 +11,20 @@ export function primeStockAccess() {
   if (typeof window !== 'undefined') primed ??= fetch('/api/stock/access', { cache: 'no-store' });
 }
 
+// The same for the stock page's own data, which would otherwise wait for the
+// access answer. Only when /stock itself is opened: on another page it could
+// sit unused and be stale by the time someone goes there. Used once (getJson).
+export const DASHBOARD_URL = '/api/stock/dashboard?packed=1';
+let primedDashboard = null;
+export function primeDashboard() {
+  if (typeof window !== 'undefined' && window.location.pathname === '/stock') primedDashboard ??= fetch(DASHBOARD_URL).catch(() => null);
+}
+export function takePrimedDashboard() {
+  const early = primedDashboard;
+  primedDashboard = null;
+  return early;
+}
+
 export function useStockAccess(user) {
   // Under StockShell: it already checked access, so reuse that (see StockSessionContext).
   const shared = useContext(StockSessionContext);

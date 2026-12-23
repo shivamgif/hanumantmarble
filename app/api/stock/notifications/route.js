@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getStockContext, hasAnyStockRole, notificationHref, stockRoute } from '@/lib/stock-workflow';
+import { getStockContext, hasAnyStockRole, notificationHref, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { tallyAttention } from '@/lib/tally-attention';
@@ -23,15 +23,7 @@ async function waitingWork(appUser) {
 }
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, STOCK_NOTIFICATION_ROLES)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -41,32 +33,28 @@ export const GET = stockRoute(async function GET(request) {
     const { searchParams } = new URL(request.url);
     const limit = Math.min(Number(searchParams.get('limit') || 25), 100);
 
-    const [notifications, unreadRows, waiting] = await Promise.all([
+    const [rows, waiting] = await Promise.all([
       sql(
-        `SELECT id, event_type, message_text, source_table, source_id, created_at, is_read
+        // The unread count rides on every row: no rows means none unread, and it saves a round trip per poll.
+        `SELECT id, event_type, message_text, source_table, source_id, created_at, is_read,
+                (SELECT COUNT(*)::int FROM stock_notifications WHERE recipient_user_id = $1 AND is_read = FALSE) AS unread_count
          FROM stock_notifications
          WHERE recipient_user_id = $1
          ORDER BY created_at DESC
          LIMIT $2`,
         [appUser.id, limit]
       ),
-      sql(
-        `SELECT COUNT(*)::INTEGER AS unread_count
-         FROM stock_notifications
-         WHERE recipient_user_id = $1 AND is_read = FALSE`,
-        [appUser.id]
-      ),
       waitingWork(appUser),
     ]);
 
-    const enrichedNotifications = notifications.map((notification) => ({
+    const enrichedNotifications = rows.map(({ unread_count, ...notification }) => ({
       ...notification,
       actionHref: notificationHref(notification),
     }));
 
     return NextResponse.json({
       notifications: enrichedNotifications,
-      unreadCount: unreadRows[0]?.unread_count || 0,
+      unreadCount: rows[0]?.unread_count || 0,
       waiting,
     });
   } catch (error) {
@@ -76,15 +64,7 @@ export const GET = stockRoute(async function GET(request) {
 });
 
 export const PATCH = stockRoute(async function PATCH(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, STOCK_NOTIFICATION_ROLES)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

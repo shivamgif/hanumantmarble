@@ -1,18 +1,10 @@
 import { NextResponse } from 'next/server';
-import { canSell, customerSuggestions, ensureDatabaseAvailable, getRoleFlags, getStockContext, hasAnyStockRole, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
+import { canSell, customerSuggestions, getRoleFlags, getStockContext, hasAnyStockRole, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
 import { customerItems, lastBilling } from '@/lib/sales-invoices';
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ suggestions: {}, message: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer', 'salesperson'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
