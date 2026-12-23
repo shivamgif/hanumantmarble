@@ -5,6 +5,7 @@ import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
 import { generateSku, upsertItemMaster } from '@/lib/item-master';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
+import { DIVISION_GAPS_SQL } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { syncTallyDraftsSince } from '@/lib/tally-drafts';
 import {
@@ -87,7 +88,7 @@ async function productsView() {
     sql(`SELECT l.tally_name, l.target_id, l.meta, l.confirmed_at, u.name AS confirmed_by FROM tally_links l
            LEFT JOIN stock_app_users u ON u.id = l.confirmed_by_user_id WHERE l.kind = 'group'`),
     lists(),
-    divisionGaps(),
+    sql(DIVISION_GAPS_SQL),
   ]);
   const appItems = items.products;
 
@@ -176,21 +177,6 @@ async function groupItems(key) {
       id: Number(p.id), name: p.name, size: p.size_label, pieces: p.pieces_per_box, grade: p.grade,
     })),
   };
-}
-
-// Salespeople whose Tally sales this year include products of a division they don't have:
-// dispatches for them would be refused on the division rule (Phase 4 drafts too).
-async function divisionGaps() {
-  return sql(`SELECT u.id AS user_id, u.name, d.id AS division_id, d.name AS division, COUNT(*)::int AS lines
-    FROM tally_voucher_lines l
-    JOIN tally_vouchers v ON v.id = l.voucher_id AND v.kind = 'sale' AND v.voucher_date >= CURRENT_DATE - 365
-    JOIN tally_links s ON s.kind = 'salesman' AND s.tally_name = v.salesman_raw
-    JOIN tally_links k ON k.kind = 'item' AND k.tally_name = l.tally_item
-    JOIN stock_items i ON i.id = k.target_id
-    JOIN stock_divisions d ON d.id = i.division_id
-    JOIN stock_app_users u ON u.id = s.target_id
-   WHERE NOT EXISTS (SELECT 1 FROM stock_user_divisions ud WHERE ud.user_id = u.id AND ud.division_id = d.id)
-   GROUP BY u.id, u.name, d.id, d.name ORDER BY lines DESC`);
 }
 
 export const GET = stockRoute(async function GET(request) {

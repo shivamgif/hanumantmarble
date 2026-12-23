@@ -99,9 +99,9 @@ function DocumentCard({ document, tc, reference }) {
       {!document.file_url ? (
         <p className="px-4 py-6 text-center text-xs text-slate-500">{tc.noPreview}</p>
       ) : isImage ? (
-        <img src={document.file_url} alt={described} className="max-h-56 w-full bg-muted object-contain" />
+        <img src={document.file_url} alt={described} loading="lazy" className="max-h-56 w-full bg-muted object-contain" />
       ) : (
-        <iframe src={document.file_url} title={described} className="h-64 w-full bg-muted" />
+        <iframe src={document.file_url} title={described} loading="lazy" className="h-64 w-full bg-muted" />
       )}
     </section>
   );

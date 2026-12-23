@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  DOCUMENT_VIEW_ROLES,
   ensureDatabaseAvailable,
   generateReference,
   getStockContext,
@@ -11,6 +12,7 @@ import {
   readUploadFile,
   recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
+import { documentUrlSql } from '@/lib/stock-documents.mjs';
 
 const allowedDocumentTypes = new Set([
   'purchase_invoice',
@@ -48,8 +50,7 @@ export const GET = stockRoute(async function GET(request) {
     return NextResponse.json({ documents: [], message: 'Database not configured yet.' }, { status: 503 });
   }
 
-  // read_only_admin may list and download documents, but not upload (POST below).
-  if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer', 'salesperson', 'read_only_admin'])) {
+  if (!hasAnyStockRole(appUser, DOCUMENT_VIEW_ROLES)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -59,10 +60,6 @@ export const GET = stockRoute(async function GET(request) {
     const entityId = searchParams.get('entityId');
     const documentType = searchParams.get('documentType');
     const limit = Math.min(Number(searchParams.get('limit') || 50), 200);
-    // ?meta=1: every column but file_url. Files are stored inline as base64, so
-    // a 100-row list with them is megabytes; the documents page fetches one
-    // file (?id=) when it opens a preview.
-    const metaOnly = searchParams.get('meta') === '1';
     const id = searchParams.get('id');
 
     const filters = [];
@@ -91,9 +88,8 @@ export const GET = stockRoute(async function GET(request) {
     values.push(limit);
 
     const documents = await sql(
-      `SELECT ${metaOnly
-        ? 'id, document_number, document_type, entity_type, entity_id, file_name, mime_type, file_size_bytes, checksum, archived_at, notes, created_by, created_at, updated_at'
-        : '*'}
+      `SELECT id, document_number, document_type, entity_type, entity_id, file_name, ${documentUrlSql}, mime_type,
+              file_size_bytes, checksum, archived_at, notes, created_by, created_at, updated_at
        FROM stock_documents
        ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
        ORDER BY created_at DESC

@@ -2,12 +2,11 @@ import { NextResponse } from 'next/server';
 import { packRows } from '@/lib/pack-rows.mjs';
 import { canSell, ensureDatabaseAvailable, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
-import { PURCHASE_GST_SQL } from '@/lib/gst-invoice.mjs';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { listSalesInvoices, promisedStock } from '@/lib/sales-invoices';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
-import { salesLinesCte, sellFirstItem, sellFirstSql } from '@/lib/stock-analytics-sql.mjs';
+import { itemLookupCtes, salesLinesCte, sellFirstItem, sellFirstSql } from '@/lib/stock-analytics-sql.mjs';
 
 export const GET = stockRoute(async function GET(request) {
   const { session, appUser } = await getStockContext(request);
@@ -45,9 +44,7 @@ export const GET = stockRoute(async function GET(request) {
     const sqftSelect = schemaCaps.hasStoneSqft
       ? `i.current_sqft,
            i.rate_per_sqft,
-           (SELECT isi.slab_size_label FROM stock_inbound_shipment_items isi
-              WHERE isi.item_id = i.id AND isi.slab_size_label IS NOT NULL
-              ORDER BY isi.id DESC LIMIT 1) AS last_slab_size_label`
+           bought.last_slab_size_label`
       : `0::numeric AS current_sqft,
            NULL::numeric AS rate_per_sqft,
            NULL::text AS last_slab_size_label`;
@@ -91,7 +88,8 @@ export const GET = stockRoute(async function GET(request) {
         salespersonDivisionIds ? [salespersonDivisionIds] : []
       ),
       sql(
-        `SELECT
+        `WITH ${itemLookupCtes}
+         SELECT
            i.id,
            i.sku,
            i.name,
@@ -121,17 +119,13 @@ export const GET = stockRoute(async function GET(request) {
            s.unit AS size_unit,
            s.width_mm,
            s.length_mm,
-           (SELECT isi.hsn_code FROM stock_inbound_shipment_items isi
-              WHERE isi.item_id = i.id AND isi.hsn_code IS NOT NULL
-              ORDER BY isi.id DESC LIMIT 1) AS hsn_code,
-           (SELECT isi.cost_per_sqm FROM stock_inbound_shipment_items isi
-              WHERE isi.item_id = i.id AND isi.cost_per_sqm IS NOT NULL
-              ORDER BY isi.id DESC LIMIT 1) AS cost_per_sqm,
-           ${PURCHASE_GST_SQL} AS purchase_gst,
-           -- { godown id: [boxes, loose pieces, broken boxes, broken pieces, sqft] } (atGodown, lib/location-stock.mjs)
-           (SELECT json_object_agg(ls.location_id, json_build_array(ls.whole_qty, ls.piece_remainder, ls.broken_qty, ls.broken_piece_remainder, ls.sqft))
-              FROM stock_location_stock ls WHERE ls.item_id = i.id) AS by_location
+           bought.hsn_code,
+           bought.cost_per_sqm,
+           bought.purchase_gst,
+           held.by_location
          FROM stock_items i
+         LEFT JOIN bought ON bought.item_id = i.id
+         LEFT JOIN held ON held.item_id = i.id
          LEFT JOIN stock_brands b ON b.id = i.brand_id
          LEFT JOIN stock_types t ON t.id = i.type_id
          LEFT JOIN stock_divisions d ON d.id = i.division_id

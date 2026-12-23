@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { approverUserIds, ensureDatabaseAvailable, findOrCreateCustomer, generateReference, getStockContext, hasAnyStockRole, normalizeStockRole, notifyUsers, recordTimelineEvent, resolveSourceNotifications, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
+import { documentUrlSql } from '@/lib/stock-documents.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { isPieceSale } from '@/lib/stock-piece-balance';
 import { toSqft, toPositiveSqft } from '@/lib/stock-sqft';
@@ -393,7 +394,7 @@ export const GET = stockRoute(async function GET(request, context) {
     let documents = [];
     if (includeDocs) {
       documents = await sql(
-        `SELECT id, document_type, file_name, file_url, document_number, created_at, notes, mime_type
+        `SELECT id, document_type, file_name, ${documentUrlSql}, document_number, created_at, notes, mime_type
          FROM stock_documents
          WHERE entity_type = 'outbound_shipment' AND entity_id = $1
          ORDER BY created_at DESC LIMIT 20`,
