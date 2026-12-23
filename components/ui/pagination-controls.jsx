@@ -10,6 +10,7 @@ export default function PaginationControls({
   onPageSizeChange,
   pageSizeOptions = [10, 25, 50, 100],
   labels,
+  className = '',
 }) {
   const { language } = useLanguage();
   const copy = {
@@ -29,8 +30,8 @@ export default function PaginationControls({
   const end = total === 0 ? 0 : Math.min(page * pageSize, total);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-      <div className="flex items-center gap-4">
+    <div className={`flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground ${className}`}>
+      <div className="flex flex-wrap items-center gap-4">
         <span className="tabular-nums">
           {copy.showing} <span className="font-medium text-slate-900 dark:text-slate-100">{start}–{end}</span> {copy.of} {total}
         </span>
@@ -38,6 +39,7 @@ export default function PaginationControls({
           <div className="flex items-center gap-2">
             <span className="whitespace-nowrap">{copy.rowsPerPage}</span>
             <SelectField
+              aria-label={copy.rowsPerPage}
               value={pageSize}
               onChange={(e) => {
                 onPageSizeChange(Number(e.target.value));
@@ -54,7 +56,7 @@ export default function PaginationControls({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      {pageCount > 1 && <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => onPageChange(Math.max(1, page - 1))}
@@ -74,7 +76,7 @@ export default function PaginationControls({
         >
           {copy.next}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

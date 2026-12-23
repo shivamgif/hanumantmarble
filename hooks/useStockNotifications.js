@@ -63,7 +63,7 @@ export function useStockNotifications({ user, accessApproved }) {
     }
 
     try {
-      const response = await fetch('/api/stock/notifications?limit=25', { cache: 'no-store' });
+      const response = await fetch('/api/stock/notifications?limit=60', { cache: 'no-store' });
       const json = await response.json();
 
       if (!response.ok) {

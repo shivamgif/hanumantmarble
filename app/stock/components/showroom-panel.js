@@ -1,5 +1,7 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Search, Store } from 'lucide-react';
 import { ErrorBox } from './error-box';
@@ -9,9 +11,11 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
-  FORM_INPUT_CLASS, PILL_BUTTON_CLASS, formatDateTime, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod,
-  normalizeSearchValue, matchesQuery, SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS
+  FORM_INPUT_CLASS, PILL_BUTTON_CLASS, csvDate, formatDateTime, exportToCSV, EXPORT_PERIOD_PRESETS, filterRowsByPeriod,
+  normalizeSearchValue, matchesQuery, SHOWROOM_ACTIONS, showroomActionOf, formatShowroomQty, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS,
+  LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS,
 } from '../lib/stock-utils';
+import { tr } from '@/lib/translations';
 
 const HISTORY_PAGE = 1000; // the route's own cap
 
@@ -25,7 +29,7 @@ const HISTORY_PAGE = 1000; // the route's own cap
  * If this ever gets slow, push search + paging into the route's existing
  * limit/offset params.
  */
-export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refreshKey }) {
+export function ShowroomPanel({ onMove, tc, pageSize, setPageSize, refreshKey }) {
   const [movements, setMovements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -41,7 +45,7 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
       for (let offset = 0, total = 1; offset < total; offset += HISTORY_PAGE) {
         const response = await fetch(`/api/stock/movements?limit=${HISTORY_PAGE}&offset=${offset}`);
         const json = await response.json();
-        if (!response.ok) throw new Error(json.error || 'Request failed');
+        if (!response.ok) throw new Error(json.error || tr('Request failed'));
         for (const movement of json.movements || []) all.set(movement.id, movement);
         total = json.movements?.length ? Number(json.total) || 0 : 0;
       }
@@ -70,8 +74,7 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
 
   return (
     <div className="stock-tab-panel" key="stock-panel-showroom">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
-        {tabs}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
         <div className={PANEL_ACTIONS_CLASS}>
         {onMove ? <button type="button" onClick={onMove} className={PILL_BUTTON_CLASS}><Store className="h-4 w-4" /> {tc.moveToShowroom}</button> : null}
       <DropdownMenu>
@@ -80,10 +83,10 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
             type="button"
             disabled={loading || Boolean(error)}
             className={PILL_BUTTON_CLASS}
-            title="Export Showroom Movements to CSV"
+            title={tr('Export Showroom Movements to CSV')}
           >
             <Download className="h-4 w-4" />
-            Export
+            {tr('Export')}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -93,13 +96,13 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
               onClick={() => {
                 const dateStr = new Date().toISOString().split('T')[0];
                 const columns = [
-                  { id: 'date', label: 'Date', value: (row) => formatDateTime(row.created_at) },
+                  { id: 'date', label: tr('Date'), value: (row) => csvDate(row.created_at) },
                   { id: 'sku', label: 'SKU', value: (row) => row.sku || '' },
-                  { id: 'name', label: 'Item', value: (row) => row.name || '' },
-                  { id: 'action', label: 'Action', value: (row) => SHOWROOM_ACTIONS[showroomActionOf(row)]?.label || row.movement_type },
-                  { id: 'qty', label: 'Quantity', value: (row) => formatShowroomQty(row) },
-                  { id: 'by', label: 'Recorded By', value: (row) => row.created_by || '' },
-                  { id: 'notes', label: 'Notes', value: (row) => row.notes || '' },
+                  { id: 'name', label: tr('Item'), value: (row) => row.name || '' },
+                  { id: 'action', label: tr('Action'), value: (row) => SHOWROOM_ACTIONS[showroomActionOf(row)]?.label || row.movement_type },
+                  { id: 'qty', label: tr('Quantity'), value: (row) => formatShowroomQty(row) },
+                  { id: 'by', label: tr('Recorded By'), value: (row) => row.created_by || '' },
+                  { id: 'notes', label: tr('Notes'), value: (row) => row.notes || '' },
                 ];
                 const filtered = filterRowsByPeriod(rows, ['created_at'], preset.id);
                 const suffix = preset.id === 'all' ? '' : `_${preset.id}`;
@@ -111,18 +114,19 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      <PhoneNew />
         </div>
       </div>
       <section id="showroom" className={PANEL_SECTION_CLASS}>
 
-        <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-2">
+        <div className={LIST_TOOLBAR_CLASS}>
           <div className="relative group">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="search"
               value={search}
               onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-              placeholder="Search item, SKU, action or person…"
+              placeholder={tr('Search item, SKU, action or person…')}
               className={`${FORM_INPUT_CLASS} pl-10`}
             />
           </div>
@@ -134,7 +138,7 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
           {pagination.rows.map((movement) => {
             const action = showroomActionOf(movement);
             return (
-              <li key={movement.id} className="flex items-start justify-between gap-2 px-4 py-2">
+              <li key={movement.id} className="flex items-start justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{movement.name}</p>
                   <p className="truncate text-xs text-slate-500 dark:text-slate-400">
@@ -149,51 +153,46 @@ export function ShowroomPanel({ tabs, onMove, tc, pageSize, setPageSize, refresh
           })}
           {pagination.total === 0 ? (
             <li className="px-4 py-8 text-center text-xs font-medium text-slate-400">
-              {loading ? 'Loading…' : search ? 'No matching movements' : 'Nothing has moved to the showroom yet'}
+              {loading ? <Loading rows={3} /> : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}
             </li>
           ) : null}
         </ul>
-        <div className={`hidden overflow-x-auto overflow-y-auto max-h-[60vh] md:block ${error ? '!hidden' : ''}`}>
-          <table className="w-full text-left whitespace-nowrap border-collapse">
-            <thead className="sticky top-0 z-20 bg-muted">
-              <tr className="border-b border-border/60">
-                {['Date', 'SKU', 'Item', 'Action', 'Qty', 'By', 'Notes'].map((label, index) => (
+        <div className={`hidden max-xl:overflow-x-auto md:block ${error ? '!hidden' : ''}`}>
+          <table className="list-table whitespace-nowrap">
+            <thead className={LIST_HEAD_CLASS}>
+              <tr>
+                {[tr('Date'), tr('Item'), tr('Action'), tr('Qty'), tr('By'), tr('Notes')].map((label, index) => (
                   <th
                     key={label}
-                    className={`px-4 py-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground ${index === 4 ? 'text-right' : ''}`}
+                    className={index === 3 ? 'text-right' : undefined}
                   >
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {pagination.rows.map((movement) => {
                 const action = showroomActionOf(movement);
                 return (
-                  <tr key={movement.id} className="transition-colors duration-150 hover:bg-muted/50">
-                    <td className="px-4 py-2 tabular-nums text-xs font-bold text-slate-500">{formatDateTime(movement.created_at)}</td>
-                    <td className="px-4 py-2">
-                      <span className="text-[11px] font-bold tracking-tight text-slate-700 dark:text-white/90 bg-slate-100 dark:bg-white/5 px-2 py-1 rounded-lg border border-slate-200/60 dark:border-white/5">
-                        {movement.sku}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-xs font-bold text-slate-900 dark:text-white">{movement.name}</td>
-                    <td className={`px-4 py-2 text-xs font-semibold ${action ? SHOWROOM_ACTIONS[action].tone : 'text-slate-500'}`}>
+                  <tr key={movement.id}>
+                    <td className="tabular-nums text-muted-foreground">{formatDateTime(movement.created_at)}</td>
+                    <td className="whitespace-normal font-medium text-foreground">{movement.name}<span className="block text-xs font-normal text-muted-foreground">{movement.sku}</span></td>
+                    <td className={`font-medium ${action ? SHOWROOM_ACTIONS[action].tone : 'text-muted-foreground'}`}>
                       {action ? SHOWROOM_ACTIONS[action].short : movement.movement_type}
                     </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-xs font-bold text-slate-900 dark:text-white">{formatShowroomQty(movement)}</td>
-                    <td className="px-4 py-2 text-xs font-bold text-slate-400">{movement.created_by}</td>
-                    <td className="px-4 py-2 text-xs text-slate-500 italic max-w-xs truncate">{movement.notes || '—'}</td>
+                    <td className="text-right font-semibold tabular-nums text-foreground">{formatShowroomQty(movement)}</td>
+                    <td className="text-muted-foreground">{movement.created_by}</td>
+                    <td className="max-w-xs truncate text-muted-foreground" title={movement.notes || undefined}>{movement.notes || '—'}</td>
                   </tr>
                 );
               })}
               {pagination.total === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center">
+                  <td colSpan={6} className="px-4 py-8 text-center">
                     <Store className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
                     <div className="mt-2 text-xs font-medium text-slate-400">
-                      {loading ? 'Loading…' : search ? 'No matching movements' : 'Nothing has moved to the showroom yet'}
+                      {loading ? <Loading rows={3} /> : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}
                     </div>
                   </td>
                 </tr>

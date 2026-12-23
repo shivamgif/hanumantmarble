@@ -1,12 +1,13 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { loadLanguage } from '@/lib/translations';
+import { loadLanguage, setPhraseLanguage } from '@/lib/translations';
 
 const LanguageContext = createContext();
 
 export function LanguageProvider({ children }) {
   const [language, setLanguage] = useState('en');
+  setPhraseLanguage(language);
 
   useEffect(() => {
     const savedLanguage = localStorage.getItem('language');

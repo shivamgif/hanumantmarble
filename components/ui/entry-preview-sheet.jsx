@@ -52,16 +52,17 @@ export function PreviewKeyValueGrid({ items = [], hideEmpty = true }) {
 }
 
 // The few numbers a preview is opened for, side by side above the details.
-export function PreviewStats({ items = [] }) {
+// `shape`: the columns when three don't deserve the same width.
+export function PreviewStats({ items = [], shape }) {
   const visibleItems = items.filter(Boolean);
   if (visibleItems.length === 0) return null;
   return (
-    <dl className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border ${visibleItems.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : visibleItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+    <dl className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border ${visibleItems.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : visibleItems.length === 3 ? (shape || 'grid-cols-3') : 'grid-cols-2'}`}>
       {visibleItems.map((item, i) => (
         <div key={item.label ?? i} className="min-w-0 bg-card px-4 py-2">
-          <dt className="truncate text-xs text-slate-500 dark:text-slate-400" title={typeof item.label === 'string' ? item.label : undefined}>{item.label}</dt>
+          <dt className="text-xs text-pretty text-slate-500 dark:text-slate-400" title={typeof item.label === 'string' ? item.label : undefined}>{item.label}</dt>
           <dd className={`mt-1 truncate text-base font-semibold tabular-nums ${item.tone || 'text-slate-900 dark:text-slate-50'}`}>{item.value}</dd>
-          {item.sub ? <dd className="truncate text-xs tabular-nums text-slate-500 dark:text-slate-400">{item.sub}</dd> : null}
+          {item.sub ? <dd className="text-xs text-pretty tabular-nums text-slate-500 dark:text-slate-400">{item.sub}</dd> : null}
         </div>
       ))}
     </dl>

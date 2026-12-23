@@ -16,7 +16,7 @@ const SelectTrigger = React.forwardRef(({ className, children, ...props }, ref) 
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-4 py-2 text-left text-sm text-foreground outline-none transition-[border-color,box-shadow] focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-slate-400 dark:focus:border-slate-500 [&>span]:truncate",
+      "flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-4 py-2 text-left text-sm text-foreground outline-none transition-[border-color,box-shadow] focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground dark:focus:border-slate-500 [&>span]:truncate",
       className
     )}
     {...props}
@@ -131,8 +131,9 @@ const SelectField = React.forwardRef(({ value, defaultValue, onChange, children,
       label: child.props.children,
       disabled: child.props.disabled,
     }))
-  const toRadix = (v) => (v == null || v === "" ? EMPTY_VALUE : String(v))
   const emptyOption = options.find((o) => o.value === EMPTY_VALUE)
+  // With no empty option, "" is Radix's own "nothing picked", which shows the placeholder.
+  const toRadix = (v) => (v == null || v === "" ? (emptyOption ? EMPTY_VALUE : "") : String(v))
 
   return (
     <Select

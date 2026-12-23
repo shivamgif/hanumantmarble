@@ -1,17 +1,18 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { BarChart2, BookOpen, Clock, FileText, Home, Plug, Settings, Users } from 'lucide-react';
 import { getLogoutHref, StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLayoutPref } from '@/hooks/useLayoutPref';
-import { ACCENTS, accentOf, onAccent } from '@/lib/accent.mjs';
+import { ACCENTS, accentOf, accentText, onAccent } from '@/lib/accent.mjs';
 import { useTheme } from 'next-themes';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import BrandedLoginPage from '@/components/BrandedLoginPage';
 
-import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
 import { forgetPushOnThisDevice, useStockNotifications } from '@/hooks/useStockNotifications';
 import { useStockShortcuts } from '@/hooks/useStockShortcuts';
@@ -25,24 +26,23 @@ import OfflineBar from '@/components/stock/layout/OfflineBar';
 import { Toaster } from '@/app/stock/components/stock-toast';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { PRODUCT_NAME } from '@/lib/product';
-import { PageSkeleton } from '@/components/ui/skeleton';
 
 primeStockAccess();
 
 const ALWAYS_SHOWN = new Set(['/stock', '/stock/settings']);
 
-// Before the shell can draw (sign-in, access): the same skeleton every page loads with.
-function FullScreenLoading({ label }) {
+// Before the shell can draw (sign-in, access): the flower, where the page's own will stand.
+function FullScreenLoading({ label, besideSidebar }) {
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f1a]">
-      <PageSkeleton label={label} />
+    <div className={`min-h-screen bg-slate-50 dark:bg-[#0b0f1a] ${besideSidebar}`}>
+      <PageLoading label={label} />
     </div>
   );
 }
 
 const CLASSES = {
   shell: 'relative min-h-screen bg-slate-50/80 font-sans text-slate-900 dark:bg-[#0b0f1a] dark:text-slate-100',
-  sidebar: 'fixed inset-y-0 left-0 z-30 hidden h-screen bg-white lg:flex lg:flex-col dark:bg-slate-900 transition-[width] duration-200 print:!hidden',
+  sidebar: 'glass-side fixed inset-y-2 left-2 z-30 hidden rounded-3xl lg:flex lg:flex-col transition-[width] duration-200 print:!hidden',
 };
 
 export default function StockShell({ children }) {
@@ -67,21 +67,25 @@ export default function StockShell({ children }) {
   }), [waiting, loadNotifications, user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
 
   // The company's accent. On <body>, not the shell, so Radix sheets and menus
-  // (portalled into <body>) pick it up too. globals.css reads these.
-  const accentKey = accessTenant?.accent;
+  // (portalled into <body>) pick it up too. globals.css reads these. They are also
+  // kept for the next visit, whose first loading screen comes before the company
+  // is known (ACCENT_FROM_LAST_VISIT in layout.js); until then nothing is set here.
+  const accentKey = accessTenant ? accentOf(accessTenant.accent) : null;
   useEffect(() => {
-    const accent = ACCENTS[accentOf(accentKey)];
-    const style = document.body.style;
-    style.setProperty('--accent-light', accent.light);
-    style.setProperty('--accent-dark', accent.dark);
-    style.setProperty('--accent-on-light', onAccent(accent.light));
-    style.setProperty('--accent-on-dark', onAccent(accent.dark));
-    return () => {
-      style.removeProperty('--accent-light');
-      style.removeProperty('--accent-dark');
-      style.removeProperty('--accent-on-light');
-      style.removeProperty('--accent-on-dark');
+    if (!accentKey) return undefined;
+    const accent = ACCENTS[accentKey];
+    const colours = {
+      '--accent-light': accent.light,
+      '--accent-dark': accent.dark,
+      '--accent-on-light': onAccent(accent.light),
+      '--accent-on-dark': onAccent(accent.dark),
+      '--accent-text-light': accentText(accent.light),
+      '--accent-text-dark': accentText(accent.dark, true),
     };
+    const { style } = document.body;
+    Object.entries(colours).forEach(([name, value]) => style.setProperty(name, value));
+    try { localStorage.setItem('stock-accent', JSON.stringify(colours)); } catch { /* private window: saffron next time */ }
+    return () => Object.keys(colours).forEach((name) => style.removeProperty(name));
   }, [accentKey]);
 
   const { isApplePlatform, shortcutsOpen, setShortcutsOpen } = useStockShortcuts({ dashboardSearchRef, accessRole });
@@ -122,7 +126,7 @@ export default function StockShell({ children }) {
   // Keep stock, sales and personal progress together in the default seller
   // layout. A person's saved navigation order still takes precedence.
   const seller = accessRole === 'salesperson';
-  const attendance = { href: '/stock/attendance', label: t('attendance'), icon: Clock, badge: waiting?.leave };
+  const attendance = { href: '/stock/attendance', label: t('attendance'), icon: Clock, badge: waiting?.leave, queue: '/stock/attendance?view=leave&pending=1', task: language === 'hi' ? 'लंबित छुट्टियाँ' : 'Pending leave' };
   const navigationItems = [{ href: '/stock', label: t('dashboard'), icon: Home }];
   if (!seller) navigationItems.push(attendance);
 
@@ -130,15 +134,15 @@ export default function StockShell({ children }) {
   // invoices by QR or the dispatch form's picker, so no list link for them.
   // read_only_admin can still open /stock/invoices directly.
   if (!['read_only_admin', 'stock_maintainer'].includes(accessRole)) {
-    navigationItems.push({ href: '/stock/invoices', label: t(seller ? 'sales' : 'invoices'), icon: FileText, badge: waiting?.invoices });
+    navigationItems.push({ href: '/stock/invoices', label: t(seller ? 'sales' : 'invoices'), icon: FileText, badge: waiting?.invoices, queue: '/stock/invoices?tab=review', task: language === 'hi' ? 'स्वीकृति के लिए एस्टिमेट' : 'Estimates awaiting your approval' });
   }
   // Books: approvers run them, read_only_admin reads. Salespeople never see them.
   if (['admin', 'manager', 'read_only_admin'].includes(accessRole)) {
     navigationItems.push({ href: '/stock/accounts', label: t('accounts'), icon: BookOpen });
   }
   if (accessRole === 'admin' || accessRole === 'manager') {
-    navigationItems.push({ href: '/stock/admin', label: t('adminDashboard'), icon: Users, badge: waiting ? waiting.shipments + waiting.requests : 0 });
-    navigationItems.push({ href: '/stock/tally', label: language === 'hi' ? 'टैली' : 'Tally', icon: Plug, badge: waiting?.tally });
+    navigationItems.push({ href: '/stock/admin', label: t('adminDashboard'), icon: Users, badge: waiting ? waiting.shipments + waiting.requests : 0, queue: waiting?.shipments ? '/stock/admin?focus=approvals' : '/stock/admin?focus=change-requests', task: language === 'hi' ? 'स्वीकृतियाँ और बदलाव' : 'Approvals and changes' });
+    navigationItems.push({ href: '/stock/tally', label: language === 'hi' ? 'टैली' : 'Tally', icon: Plug, badge: waiting?.tally, queue: '/stock/tally?tally=review', task: language === 'hi' ? 'टैली में निर्णय' : 'Tally decisions' });
     navigationItems.push({ href: '/stock/settings', label: language === 'hi' ? 'सेटिंग्स' : 'Settings', icon: Settings });
   }
   if (getRoleFlags(accessRole).canViewAllAnalytics || accessRole === 'salesperson') {
@@ -177,8 +181,9 @@ export default function StockShell({ children }) {
     userId: accessUser?.id,
   });
 
+  const besideSidebar = sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-[15.5rem]';
   if (isLoading) {
-    return <FullScreenLoading label="Loading…" />;
+    return <FullScreenLoading besideSidebar={besideSidebar} />;
   }
 
   if (error && !isUnauthorizedError) {
@@ -197,7 +202,7 @@ export default function StockShell({ children }) {
   }
 
   if (accessLoading && !hasResolvedAccessOnce) {
-    return <FullScreenLoading label={t('loadingAccess')} />;
+    return <FullScreenLoading label={t('loadingAccess')} besideSidebar={besideSidebar} />;
   }
 
   if (!accessApproved) {
@@ -253,7 +258,7 @@ export default function StockShell({ children }) {
 
       {/* Outside the page's own layer (z-10), or every side panel covers the messages about it. */}
       <Toaster reminder={reminder} />
-      <div className={`relative z-10 flex min-h-screen flex-col transition-[padding] duration-200 print:!pl-0 ${sidebarCollapsed ? 'lg:pl-[4.5rem]' : 'lg:pl-60'}`}>
+      <div className={`relative z-10 flex min-h-screen flex-col transition-[padding] duration-200 print:!pl-0 ${besideSidebar}`}>
         {/* Printing an invoice prints the invoice, not the app around it. */}
         <div className="contents print:hidden">
         <StockTopbar
@@ -267,6 +272,7 @@ export default function StockShell({ children }) {
           handleStockLogout={handleStockLogout}
           dashboardSearchRef={dashboardSearchRef}
           accessRole={accessRole}
+          sells={canSell(accessUser)}
           primaryModifierLabel={primaryModifierLabel}
           navigationItems={visibleNav}
           isActiveRoute={isActiveRoute}
@@ -282,7 +288,7 @@ export default function StockShell({ children }) {
           </div>
         </main>
 
-        <footer className="mx-auto w-full max-w-[1600px] px-4 pb-6 pt-2 sm:px-6 lg:px-8 print:hidden">
+        <footer className="mx-auto w-full max-w-[1600px] px-4 pb-[calc(var(--stock-dock,0px)+1.5rem)] pt-2 sm:px-6 lg:px-8 print:hidden">
           <p className="flex flex-wrap items-center gap-x-2 border-t border-border pt-4 text-xs text-muted-foreground">
             <span className="font-semibold text-foreground">{tc.brandFull}</span>
             <span aria-hidden="true">·</span>

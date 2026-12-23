@@ -3,25 +3,25 @@
 import { useState, useCallback, useMemo, useEffect, useRef, useId } from 'react';
 import { UploadCloud, Search, Check, X as XIcon } from 'lucide-react';
 import {
-  Form,
   FormControl,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
 } from '@/components/ui/form';
-import { DatePicker } from '@/components/ui/date-picker';
-import { DateTimePicker } from '@/components/ui/date-time-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useWatch } from 'react-hook-form';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getTranslation } from '@/lib/translations';
+import { getTranslation, tr } from '@/lib/translations';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { FORM_LABEL_CLASS, FORM_INPUT_CLASS, countedUnit } from '../lib/stock-utils';
+import { SelectField } from '@/components/ui/select';
+import { DateInput } from '@/components/ui/date-input';
 
 const MAX_RESULTS = 200;
 
@@ -85,7 +85,7 @@ function MobilePickerSheet({ open, onOpenChange, title, placeholder, searchValue
                 type="button"
                 onClick={() => onSearchChange('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-muted-foreground hover:bg-muted"
-                aria-label="Clear"
+                aria-label={tr('Clear')}
               >
                 <XIcon className="h-3.5 w-3.5" />
               </button>
@@ -131,7 +131,6 @@ function MobilePickerSheet({ open, onOpenChange, title, placeholder, searchValue
   );
 }
 
-/** Above a new-entry form that came back with what was typed before (useFormDraft). */
 /** A half-typed form came back. `onFresh`: the form takes photos, which a draft can't keep; drops any added since. */
 export function DraftNotice({ draft, onFresh = null }) {
   const { language } = useLanguage();
@@ -179,7 +178,7 @@ export function FormSectionTitle({ icon: Icon, title, description }) {
   );
 }
 
-export function SuggestCombobox({ value, onChange, options = [], placeholder, className, onBlur, disabled, inputRef, hideEmpty = false, ...props }) {
+export function SuggestCombobox({ value, onChange, options = [], title, placeholder, className, onBlur, disabled, inputRef, hideEmpty = false, ...props }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSearch, setMobileSearch] = useState('');
@@ -262,8 +261,8 @@ export function SuggestCombobox({ value, onChange, options = [], placeholder, cl
         <MobilePickerSheet
           open={open}
           onOpenChange={(v) => { setOpen(v); if (!v) setMobileSearch(''); }}
-          title={placeholder || 'Select'}
-          placeholder={placeholder || 'Search or type new...'}
+          title={title || placeholder || 'Select'}
+          placeholder={placeholder || title || 'Search or type new...'}
           searchValue={mobileSearch}
           onSearchChange={(v) => { setMobileSearch(v); onChange(v); }}
           rows={filtered.map((opt) => ({ key: opt, value: opt }))}
@@ -342,11 +341,11 @@ function itemLabel(item) {
 export function GodownSelect({ godowns, value, onChange, label, className = '', disabled = false }) {
   if (!godowns || godowns.length < 2) return null;
   return (
-    <label className={`grid min-w-0 gap-1.5 ${className}`}>
+    <label className={`grid min-w-0 ${className}`}>
       <span className={FORM_LABEL_CLASS}>{label}</span>
-      <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={FORM_INPUT_CLASS}>
+      <SelectField value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={FORM_INPUT_CLASS}>
         {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-      </select>
+      </SelectField>
     </label>
   );
 }
@@ -361,13 +360,13 @@ export function itemStockSummary(item) {
   if (item.unit_of_measure === 'sqft') {
     const sqft = Number(item.current_sqft ?? 0);
     const size = item.last_slab_size_label ? ` · last ${item.last_slab_size_label}` : '';
-    return `${sqft.toLocaleString('en-IN', { maximumFractionDigits: 2 })} sqft${size}${promised(item)}`;
+    return `${sqft.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${tr('sqft')}${size}${promised(item)}`;
   }
   const whole = Number(item.current_whole_qty ?? 0);
   const broken = Number(item.current_broken_qty ?? 0);
-  const unit = item.unit_of_measure === 'bag' ? countedUnit(item) : 'whole';
+  const unit = item.unit_of_measure === 'bag' ? tr(countedUnit(item)) : tr('whole');
   const parts = [`${whole} ${unit}`];
-  if (broken > 0) parts.push(`${broken} broken`);
+  if (broken > 0) parts.push(tr`${broken} broken`);
   return parts.join(' · ') + promised(item);
 }
 
@@ -496,7 +495,7 @@ export function ItemSuggestCombobox({ value, onChange, onItemSelect, items = [],
           renderLabel={(row) => (
             <span className="flex min-w-0 flex-col">
               <span className="truncate">{itemLabel(row.item)}</span>
-              <span className="text-[11px] font-medium text-muted-foreground">{itemStockSummary(row.item)}</span>
+              <span className="text-xs text-muted-foreground">{itemStockSummary(row.item)}</span>
             </span>
           )}
           isSelected={(row) => String(row.item.id) === String(value)}
@@ -546,7 +545,7 @@ export function ItemSuggestCombobox({ value, onChange, onItemSelect, items = [],
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{itemLabel(item)}</span>
-                    <span className="text-[11px] font-medium text-muted-foreground">{itemStockSummary(item)}</span>
+                    <span className="text-xs text-muted-foreground">{itemStockSummary(item)}</span>
                   </span>
                 </ComboboxRow>
               ))}
@@ -558,29 +557,23 @@ export function ItemSuggestCombobox({ value, onChange, onItemSelect, items = [],
   );
 }
 
-export function SuggestComboboxField({ control, name, label, placeholder, options, className, disabled, onChangeExtra, hideEmpty }) {
+/**
+ * The one field every form is built from: label, control, a note and the
+ * mistake, always spaced the same. `children(field)` is the control, wrapped in
+ * <FormControl>. `half`: short enough to share a line on a phone (FORM_GRID_CLASS).
+ * `warn`: a caution about what was typed; `hint`: plain help.
+ */
+export function Field({ control, name, label, hint, warn, half = false, className = '', children }) {
   return (
     <FormField
       control={control}
       name={name}
       render={({ field }) => (
-        <FormItem>
+        <FormItem className={`min-w-0 ${half ? 'half' : ''} ${className}`}>
           {label ? <FormLabel className={FORM_LABEL_CLASS}>{label}</FormLabel> : null}
-          <FormControl>
-            <SuggestCombobox
-              value={field.value ?? ''}
-              onChange={(v) => {
-                field.onChange(v);
-                onChangeExtra?.(v);
-              }}
-              onBlur={field.onBlur}
-              options={options}
-              placeholder={placeholder}
-              className={className}
-              disabled={disabled}
-              hideEmpty={hideEmpty}
-            />
-          </FormControl>
+          {children(field)}
+          {warn ? <p role="status" className="text-xs text-amber-700 dark:text-amber-400">{warn}</p> : null}
+          {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
           <FormMessage className="text-xs" />
         </FormItem>
       )}
@@ -588,40 +581,79 @@ export function SuggestComboboxField({ control, name, label, placeholder, option
   );
 }
 
-export function StockFormField({ control, name, label, placeholder, type = 'text', className, digitsOnly, invoiceChars, hint, ...props }) {
+export function SuggestComboboxField({ control, name, label, placeholder, options, className, disabled, onChangeExtra, hideEmpty, half }) {
   return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          {label ? <FormLabel className={FORM_LABEL_CLASS}>{label}</FormLabel> : null}
-          <FormControl>
-            <Input
-              {...field}
-              value={field.value ?? ''}
-              type={type}
-              placeholder={placeholder}
-              className={className || FORM_INPUT_CLASS}
-              onChange={(e) => {
-                if (digitsOnly) {
-                  const val = e.target.value.replace(/\D/g, '');
-                  field.onChange(val);
-                } else if (invoiceChars) {
-                  const val = e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '');
-                  field.onChange(val);
-                } else {
-                  field.onChange(e);
-                }
-              }}
-              {...props}
-            />
-          </FormControl>
-          {hint ? <p role="status" className="text-xs text-amber-700 dark:text-amber-400">{hint}</p> : null}
-          <FormMessage className="text-xs" />
-        </FormItem>
+    <Field control={control} name={name} label={label} half={half}>
+      {(field) => (
+        <FormControl>
+          <SuggestCombobox
+            value={field.value ?? ''}
+            onChange={(v) => {
+              field.onChange(v);
+              onChangeExtra?.(v);
+            }}
+            onBlur={field.onBlur}
+            options={options}
+            title={label}
+            placeholder={placeholder}
+            className={className}
+            disabled={disabled}
+            hideEmpty={hideEmpty}
+          />
+        </FormControl>
       )}
-    />
+    </Field>
+  );
+}
+
+export function StockFormField({ control, name, label, placeholder, type = 'text', className, digitsOnly, invoiceChars, hint, warn, half, ...props }) {
+  return (
+    <Field control={control} name={name} label={label} hint={hint} warn={warn} half={half}>
+      {(field) => (
+        <FormControl>
+          <Input
+            {...field}
+            value={field.value ?? ''}
+            type={type}
+            placeholder={placeholder}
+            className={className || FORM_INPUT_CLASS}
+            onChange={(e) => {
+              if (digitsOnly) field.onChange(e.target.value.replace(/\D/g, ''));
+              else if (invoiceChars) field.onChange(e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''));
+              else field.onChange(e);
+            }}
+            {...props}
+          />
+        </FormControl>
+      )}
+    </Field>
+  );
+}
+
+/** `children`: the <option>s. */
+export function SelectFormField({ control, name, label, placeholder, onChange, half, children }) {
+  return (
+    <Field control={control} name={name} label={label} half={half}>
+      {(field) => (
+        <FormControl>
+          <SelectField value={field.value ?? ''} onChange={onChange ? (e) => onChange(e.target.value) : field.onChange} placeholder={placeholder} className={FORM_INPUT_CLASS}>
+            {children}
+          </SelectField>
+        </FormControl>
+      )}
+    </Field>
+  );
+}
+
+export function TextareaFormField({ control, name, label, rows = 2 }) {
+  return (
+    <Field control={control} name={name} label={label}>
+      {(field) => (
+        <FormControl>
+          <Textarea {...field} value={field.value ?? ''} rows={rows} className={`${FORM_INPUT_CLASS} shadow-none`} />
+        </FormControl>
+      )}
+    </Field>
   );
 }
 
@@ -710,7 +742,6 @@ export function CustomerPhoneNameFields({ form, phoneLabel, nameLabel, autoFocus
         control={form.control}
         name="customerName"
         label={nameLabel}
-        placeholder="Customer Name..."
         options={[...options.keys()]}
         hideEmpty
         onChangeExtra={(value) => {
@@ -724,78 +755,30 @@ export function CustomerPhoneNameFields({ form, phoneLabel, nameLabel, autoFocus
   );
 }
 
-export function StockMoneyField({ control, name, label, hint, placeholder = '0.00' }) {
+export function StockMoneyField({ control, name, label, hint, half, placeholder = '0.00' }) {
   return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className={FORM_LABEL_CLASS}>{label}</FormLabel>
-          <div className="relative group/money">
-            <span className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-[13px] font-bold text-dark transition-colors group-focus-within/money:text-foreground">₹</span>
-            <FormControl>
-              <Input
-                {...field}
-                value={field.value ?? ''}
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder={placeholder}
-                className={`${FORM_INPUT_CLASS} pl-10`}
-              />
-            </FormControl>
-          </div>
-          {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
-          <FormMessage className="text-xs" />
-        </FormItem>
+    <Field control={control} name={name} label={label} hint={hint} half={half}>
+      {(field) => (
+        <div className="relative">
+          <span className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-sm text-muted-foreground" aria-hidden="true">₹</span>
+          <FormControl>
+            <Input {...field} value={field.value ?? ''} type="number" min="0" step="0.01" placeholder={placeholder} className={`${FORM_INPUT_CLASS} pl-8`} />
+          </FormControl>
+        </div>
       )}
-    />
+    </Field>
   );
 }
 
-export function StockDateField({ control, name, label, placeholder, className }) {
+/** A date in a form. An edited dispatch carries its time too: kept unless the day changes. */
+export function StockDateField({ control, name, label, half }) {
   return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className={FORM_LABEL_CLASS}>{label}</FormLabel>
-          <FormControl>
-            <DatePicker
-              value={field.value}
-              onChange={field.onChange}
-              placeholder={placeholder}
-              className={className || FORM_INPUT_CLASS}
-            />
-          </FormControl>
-          <FormMessage className="text-xs" />
-        </FormItem>
+    <Field control={control} name={name} label={label} half={half}>
+      {(field) => (
+        <FormControl>
+          <DateInput {...field} value={String(field.value || '').slice(0, 10)} />
+        </FormControl>
       )}
-    />
-  );
-}
-
-export function StockDateTimeField({ control, name, label, placeholder, className }) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className={FORM_LABEL_CLASS}>{label}</FormLabel>
-          <FormControl>
-            <DateTimePicker
-              value={field.value}
-              onChange={field.onChange}
-              datePlaceholder={placeholder}
-              className={className}
-            />
-          </FormControl>
-          <FormMessage className="text-xs" />
-        </FormItem>
-      )}
-    />
+    </Field>
   );
 }

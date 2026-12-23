@@ -2,6 +2,7 @@
 // The Customers tab: where sales come from (a Google map with one bubble per
 // PIN code), the areas written in the party's address, new vs repeat customers
 // per month, B2B share, and regular customers who have stopped buying.
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -9,6 +10,9 @@ import { getTranslation } from '@/lib/translations';
 import { bucketSlice } from '@/lib/analytics-range.mjs';
 import { AnalyticsCard, EmptyState, formatBucketLabel, formatBucketLong, formatCompactINR, formatINR } from '../../components/dashboard-ui';
 import { BAR, BAR_CURSOR, BAR_GAP, CHART_MARGIN, DataTable, GRID, KitTooltip, Legend, RankedBars, SERIES, X_AXIS, Y_AXIS, ScopeTag, colorOf, useTableView } from './chart-kit';
+import { formatDay } from '@/lib/dates.mjs';
+import { segmentClass } from '../../lib/stock-utils';
+import { Segments } from '../../components/tab-track';
 
 const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
 
@@ -18,7 +22,7 @@ const useT = () => {
 };
 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const shortDate = (d) => (d ? new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`)) : '—');
+const shortDate = (d) => formatDay(d) || '—';
 
 // One script tag for the page's life. The key is a browser key limited to the
 // Maps JavaScript API and this app's domains, with a daily cap.
@@ -193,21 +197,23 @@ export function CustomerMapWidget({ data: fresh, branches, branch, onBranch, onD
   );
   const branchList = [...new Set([...(branches || []), branch].filter(Boolean))];
 
-  if (!data) return <AnalyticsCard title={t('customerMap')}><div className="h-96 animate-pulse rounded-lg bg-muted" /></AnalyticsCard>;
+  if (!data) return <AnalyticsCard title={t('customerMap')}><Loading className="h-96" /></AnalyticsCard>;
   const { unplaced, pinCoverage } = data;
   const toggle = (
     <div className="flex items-center gap-1">
-      {['revenue', 'customers'].map((m) => (
-        <button
-          key={m}
-          type="button"
-          onClick={() => setMetric(m)}
-          aria-pressed={metric === m}
-          className={`rounded-md px-2 py-1 text-xs transition-colors focus-ring ${metric === m ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-        >
-          {t(m === 'revenue' ? 'revenue' : 'customersShort')}
-        </button>
-      ))}
+      <Segments>
+        {['revenue', 'customers'].map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setMetric(m)}
+            aria-pressed={metric === m}
+            className={segmentClass(metric === m)}
+          >
+            {t(m === 'revenue' ? 'revenue' : 'customersShort')}
+          </button>
+        ))}
+      </Segments>
       {tableButton}
     </div>
   );

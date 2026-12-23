@@ -1,10 +1,10 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Printer } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { computeInvoiceTotals, GST_STATES, isCharge, lineQty, lineUnit } from '@/lib/gst-invoice.mjs';
 import { shipmentLines } from '@/lib/delivery.mjs';
 import { formatRupees, useInvoiceText } from '../../components/invoice-form';
@@ -24,19 +24,29 @@ export default function ChallanPage() {
   const t = useInvoiceText();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const dispatchHref = `/stock?view=dispatches&entityType=outbound_shipment&entityId=${id}`;
 
   useEffect(() => {
     load(`/api/stock/outbound-shipments/${id}`)
       .then(async ({ shipment, items }) => {
-        if (!shipment.sales_invoice_id) throw new Error('Only a dispatch made from an invoice has a challan.');
+        if (!shipment.sales_invoice_id) throw new Error(t('challanNeedsInvoice'));
         return { shipment, items, ...(await load(`/api/stock/sales-invoices/${shipment.sales_invoice_id}`)) };
       })
       .then(setData)
       .catch((err) => setError(err.message));
   }, [id]);
 
-  if (error) return <div className={CLASSES.contentWrap}><p className="text-sm text-rose-500">{error}</p></div>;
-  if (!data) return <PageSkeleton />;
+  if (error) {
+    return (
+      <div className={CLASSES.contentWrap}>
+        <div role="alert" className={`${CLASSES.card} flex flex-col items-center gap-4 py-10 text-center`}>
+          <p className="max-w-md text-sm text-muted-foreground">{error}</p>
+          <Link href={dispatchHref} className={PILL_PRIMARY_BUTTON_CLASS}>{t('openDispatch')}</Link>
+        </div>
+      </div>
+    );
+  }
+  if (!data) return <PageLoading />;
 
   const { shipment, invoice } = data;
   const business = data.seller?.business || {};
@@ -51,7 +61,7 @@ export default function ChallanPage() {
     <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
       <style>{'@page { size: A4; margin: 10mm; }'}</style>
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link href={`/stock?view=dispatches&entityType=outbound_shipment&entityId=${shipment.id}`} className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('goBack')}</Link>
+        <Link href={dispatchHref} className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('goBack')}</Link>
         <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}><Printer className="h-3.5 w-3.5" /> {t('print')}</button>
       </div>
       <Paper className="text-slate-900">

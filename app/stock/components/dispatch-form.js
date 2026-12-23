@@ -1,17 +1,17 @@
 'use client';
 
+import { Flower, Loading } from '@/components/ui/flower';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Plus, Send, Truck, X, Package } from 'lucide-react';
+import { Package, Send, Truck } from 'lucide-react';
 import { unitRate } from '@/lib/price-list.mjs';
 import { isOverStock } from '@/lib/stock-piece-balance';
 import { atGodown, pickGodown } from '@/lib/location-stock.mjs';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { Textarea } from '@/components/ui/textarea';
+import { FormControl, FormField, FormMessage } from '@/components/ui/form';
 import {
   AttachmentField,
   CustomerPhoneNameFields,
-  FormSectionTitle,
+  Field,
   GodownSelect,
   ItemSuggestCombobox,
   itemStockSummary,
@@ -19,36 +19,38 @@ import {
   StockFormField,
   StockMoneyField,
   SuggestComboboxField,
-  SaveKey,
 } from './stock-form-fields';
-import {
-  FORM_FOOTER_CLASS,
-  FORM_GRID_CLASS,
-  FORM_INPUT_CLASS,
-  FORM_ITEM_HEAD_CLASS,
-  FORM_ITEM_ROW_CLASS,
-  FORM_LABEL_CLASS,
-  FORM_SECTION_CLASS,
-  SUBMIT_BUTTON_CLASS,
-} from '../lib/stock-utils';
-import { ElsewhereNote, LoadBanner, LoadBar, LoadLineRow } from './to-load';
+import { FormFooter, FormSection, ItemCard, ItemLines, NotesFold, StockForm, useRowRemoval } from './form-parts';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_PAIRS_CLASS, segmentClass, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { Segments } from './tab-track';
+import { ElsewhereNote, LoadBanner, LoadBar, LoadLineRow, qtyText } from './to-load';
+import { formatDay } from '@/lib/dates.mjs';
+import { saleLine } from '@/lib/form-lines.mjs';
+
+/** A sale line's folded summary. Dispatch and estimate lines are the same rows. */
+export function saleSummary(row, item, tc, options) {
+  const { totals, amount, done } = saleLine(row, options);
+  return { title: item?.name || row?.itemLabel, detail: qtyText(totals, { ...tc, bagsTab: item?.unit_label || tc.bagsTab }), amount, done };
+}
 
 // On an invoice a line carries its HSN where a dispatch carries returns. The
 // GST rate rides along hidden (18% unless the saved line had another): rates
 // are typed GST-inclusive, so the shop never picks it.
 function InvoiceTaxFields({ control, index, tc }) {
   return (
-    <StockFormField control={control} name={`items.${index}.hsnCode`} label={tc?.hsnCode ?? 'HSN'} inputMode="numeric" digitsOnly maxLength={8} placeholder="690721" />
+    <StockFormField control={control} name={`items.${index}.hsnCode`} label={tc?.hsnCode ?? 'HSN'} inputMode="numeric" digitsOnly maxLength={8} placeholder="690721" half />
   );
 }
 
 // `invoice`: the same row on the estimate form — no broken-stock toggle (broken
 // pieces are never billed) and no returns; HSN and GST % instead.
-export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, control, allItems, t, tc, userRole, totalItems, onRemoveItem, lastRates, invoice = false, checkStock = true, godown = null }) {
+export const DispatchItemRow = memo(function DispatchItemRow({ index, control, allItems, t, tc, userRole, onRemove, lastRates, invoice = false, checkStock = true, godown = null }) {
   const { watch, setValue, getValues } = useFormContext();
-  // Returns only mean something once the goods have left (approval issues the stock).
-  const canEditReturns = ['admin', 'manager'].includes(userRole) && Boolean(watch('approved'));
   const row = watch(`items.${index}`);
+  // Returns only mean something once the goods have left (approval issues the
+  // stock): until then the boxes are not there, unless a line already has some.
+  const canEditReturns = ['admin', 'manager'].includes(userRole) && Boolean(watch('approved'));
+  const showReturns = !invoice && (canEditReturns || ['returnWholeQty', 'returnBrokenQty', 'returnQtyBags', 'returnQtySqft'].some((key) => Number(row?.[key]) > 0));
   const itemId = watch(`items.${index}.itemId`);
   const itemCategory = watch(`items.${index}.itemCategory`);
   const sellUnit = watch(`items.${index}.sellUnit`);
@@ -72,74 +74,54 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
     if (!typed || typed === listed) setValue(name, next ? String(next) : '', { shouldDirty: true });
   };
   const last = lastRates?.[itemId];
-  const rateHint = last ? `${tc?.lastPaid ?? t('lastPaid')} ₹${last.rate.toLocaleString('en-IN')} / ${last.unit} · ${last.soldOn.split('-').reverse().join('-')}` : undefined;
+  const rateHint = last ? `${tc?.lastPaid ?? t('lastPaid')} ₹${last.rate.toLocaleString('en-IN')} / ${last.unit} · ${formatDay(last.soldOn)}` : undefined;
   const inclGst = invoice ? ` (${tc?.inclGst ?? t('inclGst')})` : '';
 
   return (
-    <div key={fieldRow.id} className={FORM_ITEM_ROW_CLASS}>
-      <div className={FORM_ITEM_HEAD_CLASS}>
-        <div className="flex items-center gap-2">
-          <span className={`h-1.5 w-1.5 rounded-full ${isBag ? 'bg-violet-400' : isStone ? 'bg-sky-400' : 'bg-foreground'}`} />
-          <span className="text-xs font-semibold text-foreground">{tc?.itemLabel ?? t('itemLabel')} {index + 1}</span>
-          {isBag && <span className="text-xs font-medium text-violet-700 dark:text-violet-400">{t('bagsTab')}</span>}
-          {isStone && <span className="text-xs font-medium text-sky-700 dark:text-sky-400">{t('stone')}</span>}
-        </div>
-        {totalItems > 1 && (
-          <button
-            type="button"
-            onClick={() => onRemoveItem(index)}
-            className="-mr-2 rounded-lg p-1.5 text-red-600 transition-colors hover:bg-muted dark:text-red-400"
-            title="Remove item"
-            aria-label="Remove item"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
-      <div className="space-y-4 p-4">
+    <ItemCard
+      title={`${t('itemLabel')} ${index + 1}`}
+      tag={isBag ? t('bagsTab') : isStone ? t('stone') : null}
+      tagClass={isBag ? 'text-violet-700 dark:text-violet-400' : 'text-sky-700 dark:text-sky-400'}
+      onRemove={onRemove}
+      removeLabel={t('removeItem')}
+    >
         {/* Item picker and the broken-stock switch share one line. */}
-        <div className={`grid items-end gap-4 ${showBrokenToggle ? 'sm:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
-          <FormField
+        <div className={`grid items-start gap-4 ${showBrokenToggle ? 'sm:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+          <Field
             control={control}
             name={`items.${index}.itemId`}
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className={FORM_LABEL_CLASS}>{t('sku')} / {t('name')}</FormLabel>
-                <FormControl>
-                  <ItemSuggestCombobox
-                    value={field.value ?? ''}
-                    fallbackLabel={itemLabel}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    onItemSelect={(item) => {
-                      setValue(`items.${index}.itemCategory`, item.unit_of_measure === 'bag' ? 'bag' : item.unit_of_measure === 'sqft' ? 'stone' : 'tile');
-                      // A broken qty kept hidden from an older whole+broken line belongs to the old product.
-                      if (!fromBroken) setValue(`items.${index}.loadedBrokenQty`, '');
-                      if (invoice && item.hsn_code) setValue(`items.${index}.hsnCode`, item.hsn_code);
-                      if (invoice) fillRate(item, sellUnit);
-                    }}
-                    items={allItems}
-                    placeholder={t('selectItem')}
-                  />
-                </FormControl>
-                {/* Was only in the list while picking; the quantity is typed after. */}
-                {picked ? (
-                  <p role="status" className={`text-xs ${checkStock && isOverStock(row, picked) ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                    {godown ? t('inStockAt').replace('{godown}', godown.name) : t('inStock')} {itemStockSummary(picked)}{checkStock && isOverStock(row, picked) ? ` · ${t('overStock')}` : ''}
-                  </p>
-                ) : null}
-                <FormMessage className="text-xs" />
-              </FormItem>
+            label={`${t('sku')} / ${t('name')}`}
+            // Was only in the list while picking; the quantity is typed after.
+            {...(picked ? { [checkStock && isOverStock(row, picked) ? 'warn' : 'hint']: `${godown ? t('inStockAt').replace('{godown}', godown.name) : t('inStock')} ${itemStockSummary(picked)}${checkStock && isOverStock(row, picked) ? ` · ${t('overStock')}` : ''}` } : {})}
+          >
+            {(field) => (
+              <FormControl>
+                <ItemSuggestCombobox
+                  value={field.value ?? ''}
+                  fallbackLabel={itemLabel}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  onItemSelect={(item) => {
+                    setValue(`items.${index}.itemCategory`, item.unit_of_measure === 'bag' ? 'bag' : item.unit_of_measure === 'sqft' ? 'stone' : 'tile');
+                    // A broken qty kept hidden from an older whole+broken line belongs to the old product.
+                    if (!fromBroken) setValue(`items.${index}.loadedBrokenQty`, '');
+                    if (invoice && item.hsn_code) setValue(`items.${index}.hsnCode`, item.hsn_code);
+                    if (invoice) fillRate(item, sellUnit);
+                  }}
+                  items={allItems}
+                  placeholder={t('selectItem')}
+                />
+              </FormControl>
             )}
-          />
+          </Field>
           {showBrokenToggle && (
             <button
               type="button"
               role="switch"
               aria-checked={Boolean(fromBroken)}
               title={fromBroken
-                ? (tc?.brokenStockSaleHintOn ?? t('brokenStockSaleHintOn'))
-                : (tc?.brokenStockSaleHintOff ?? t('brokenStockSaleHintOff'))}
+                ? t('brokenStockSaleHintOn')
+                : t('brokenStockSaleHintOff')}
               onClick={() => {
                 const next = !fromBroken;
                 setValue(`items.${index}.fromBroken`, next);
@@ -149,87 +131,67 @@ export const DispatchItemRow = memo(function DispatchItemRow({ index, fieldRow, 
                   setValue(`items.${index}.loadedBrokenQty`, '');
                 }
               }}
-              className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors max-sm:h-11 sm:mt-6 ${
                 fromBroken ? 'border-amber-500/60 text-amber-700 dark:text-amber-300' : 'border-input text-foreground hover:bg-muted'
               }`}
             >
               <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${fromBroken ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-600'}`}>
                 <span className={`inline-block h-3 w-3 rounded-full bg-white shadow-card transition-transform ${fromBroken ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
               </span>
-              {tc?.brokenStockSale ?? t('brokenStockSale')}
+              {t('brokenStockSale')}
             </button>
           )}
         </div>
-        {isStone ? (
-          <div className={`grid grid-cols-1 gap-4 sm:grid-cols-3`}>
-            <StockFormField control={control} name={`items.${index}.qtySqft`} label={tc?.qtySqft ?? t('qtySqft')} type="number" min="0" step="0.001" placeholder="0" />
-            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(tc?.ratePerSqft ?? t('ratePerSqft')) + inclGst} hint={rateHint} />
-            {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : (
-              <StockFormField control={control} name={`items.${index}.returnQtySqft`} label={tc?.retSqft ?? t('retSqft')} type="number" min="0" step="0.001" placeholder="0" disabled={!canEditReturns} />
-            )}
-          </div>
-        ) : isBag ? (
-          <div className={`grid grid-cols-1 gap-4 sm:grid-cols-3`}>
-            <StockFormField control={control} name={`items.${index}.qtyBags`} label={tc?.qtyBags ?? t('qtyBags')} type="number" min="0" placeholder="0" />
-            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(tc?.ratePerBag ?? t('ratePerBag')) + inclGst} hint={rateHint} />
-            {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : (
-              <StockFormField control={control} name={`items.${index}.returnQtyBags`} label={tc?.retBags ?? t('retBags')} type="number" min="0" placeholder="0" disabled={!canEditReturns} />
-            )}
-          </div>
-        ) : (
-          // Quantity, unit, rate and the two return/tax fields: five on one line
-          // when the drawer is wide enough, instead of three then two.
-          <div className={`grid grid-cols-1 gap-4 sm:grid-cols-3 ${invoice ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`}>
-            {!fromBroken && Number(row?.loadedBrokenQty) > 0 && (
-              // An older line saved with both whole and broken stock: show the broken part, never hide it.
-              <StockFormField
-                control={control}
-                name={`items.${index}.loadedBrokenQty`}
-                label={`${tc?.brokenQtySold ?? t('brokenQtySold')} (${sellUnit === 'piece' ? (tc?.piece ?? t('piece')) : (tc?.box ?? t('box'))})`}
-                type="number"
-                min="0"
-                placeholder="0"
-              />
-            )}
-            {fromBroken ? (
-              <StockFormField
-                control={control}
-                name={`items.${index}.loadedBrokenQty`}
-                label={`${tc?.brokenQtySold ?? t('brokenQtySold')} (${sellUnit === 'piece' ? (tc?.piece ?? t('piece')) : (tc?.box ?? t('box'))})`}
-                type="number"
-                min="0"
-                placeholder="0"
-              />
-            ) : (
-              <StockFormField control={control} name={`items.${index}.loadedWholeQty`} label={sellUnit === 'piece' ? (tc?.pieces ?? t('pieces')) : (tc?.boxes ?? t('boxes'))} type="number" min="0" placeholder="0" />
-            )}
-            <div>
-              <span className={FORM_LABEL_CLASS}>{tc?.sellUnit ?? t('sellUnit')}</span>
-              <div role="group" aria-label={tc?.sellUnit ?? t('sellUnit')} className="flex h-9 items-center gap-1 rounded-lg bg-muted p-1">
-                {['box', 'piece'].map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    aria-pressed={sellUnit === u}
-                    onClick={() => { if (invoice && stockItem) fillRate(stockItem, u); setValue(`items.${index}.sellUnit`, u); }}
-                    className={`h-7 flex-1 rounded-md px-2 text-xs transition-colors ${sellUnit === u ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`}
-                  >
-                    {u === 'box' ? (tc?.box ?? t('box')) : (tc?.piece ?? t('piece'))}
-                  </button>
-                ))}
+        <div className={`grid grid-cols-2 items-start gap-4 sm:grid-cols-3 ${invoice ? 'xl:grid-cols-4' : showReturns && !isBag && !isStone ? 'xl:grid-cols-5' : ''} ${FORM_PAIRS_CLASS}`}>
+          {isStone ? (
+            <>
+              <StockFormField control={control} name={`items.${index}.qtySqft`} label={t('qtySqft')} type="number" min="0" step="0.001" placeholder="0" half />
+              <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={t('ratePerSqft') + inclGst} hint={rateHint} half />
+              {showReturns ? <StockFormField control={control} name={`items.${index}.returnQtySqft`} label={t('retSqft')} type="number" min="0" step="0.001" placeholder="0" disabled={!canEditReturns} half /> : null}
+            </>
+          ) : isBag ? (
+            <>
+              <StockFormField control={control} name={`items.${index}.qtyBags`} label={t('qtyBags')} type="number" min="0" placeholder="0" half />
+              <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={t('ratePerBag') + inclGst} hint={rateHint} half />
+              {showReturns ? <StockFormField control={control} name={`items.${index}.returnQtyBags`} label={t('retBags')} type="number" min="0" placeholder="0" disabled={!canEditReturns} half /> : null}
+            </>
+          ) : (
+            <>
+              {/* An older line saved with both whole and broken stock: show the broken part, never hide it. */}
+              {fromBroken || Number(row?.loadedBrokenQty) > 0 ? (
+                <StockFormField control={control} name={`items.${index}.loadedBrokenQty`} label={`${t('brokenQtySold')} (${sellUnit === 'piece' ? t('piece') : t('box')})`} type="number" min="0" placeholder="0" half />
+              ) : null}
+              {fromBroken ? null : (
+                <StockFormField control={control} name={`items.${index}.loadedWholeQty`} label={sellUnit === 'piece' ? t('pieces') : t('boxes')} type="number" min="0" placeholder="0" half />
+              )}
+              <div className="half">
+                <span className={FORM_LABEL_CLASS}>{t('sellUnit')}</span>
+                <Segments aria-label={t('sellUnit')}>
+                  {['box', 'piece'].map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      aria-pressed={sellUnit === u}
+                      onClick={() => { if (invoice && stockItem) fillRate(stockItem, u); setValue(`items.${index}.sellUnit`, u); }}
+                      className={segmentClass(sellUnit === u)}
+                    >
+                      {t(u)}
+                    </button>
+                  ))}
+                </Segments>
               </div>
-            </div>
-            <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={(sellUnit === 'piece' ? (tc?.ratePerPiece ?? t('ratePerPiece')) : (tc?.ratePerBox ?? t('ratePerBox'))) + inclGst} hint={rateHint} />
-            {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : (
-              <>
-                <StockFormField control={control} name={`items.${index}.returnWholeQty`} label={tc?.retWhole ?? t('retWhole')} type="number" min="0" placeholder="0" disabled={!canEditReturns} />
-                <StockFormField control={control} name={`items.${index}.returnBrokenQty`} label={tc?.retBrok ?? t('retBrok')} type="number" min="0" placeholder="0" disabled={!canEditReturns} />
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+              <StockMoneyField control={control} name={`items.${index}.ratePerUnit`} label={t(sellUnit === 'piece' ? 'ratePerPiece' : 'ratePerBox') + inclGst} hint={rateHint} half />
+              {showReturns ? (
+                <>
+                  <StockFormField control={control} name={`items.${index}.returnWholeQty`} label={t('retWhole')} type="number" min="0" placeholder="0" disabled={!canEditReturns} half />
+                  <StockFormField control={control} name={`items.${index}.returnBrokenQty`} label={t('retBrok')} type="number" min="0" placeholder="0" disabled={!canEditReturns} half />
+                </>
+              ) : null}
+            </>
+          )}
+          {invoice ? <InvoiceTaxFields control={control} index={index} tc={tc} /> : null}
+        </div>
+    </ItemCard>
   );
 });
 
@@ -271,20 +233,23 @@ export function DispatchFormContent({
   onInvalid,
   submitting,
   notice,
-  activeItems,
   allItems,
   suggestions,
   onAddItem,
   t,
   tc,
-  language,
   userRole,
   editingId,
   load = null,
   onOpenToLoad,
   tallyBills = false, // bills come from Tally: the number and date asked for are Tally's, not the app's HM/ ones
 }) {
-  const resolvedItems = useMemo(() => allItems || activeItems || [], [allItems, activeItems]);
+  // No products yet: who, which invoice and which truck can be typed; the lines wait.
+  const waiting = !allItems;
+  const resolvedItems = useMemo(() => allItems || [], [allItems]);
+  const byId = useMemo(() => new Map(resolvedItems.map((item) => [String(item.id), item])), [resolvedItems]);
+  const { removing, removeRow } = useRowRemoval({ items: itemsFieldArray });
+  const busy = submitting || notice?.type === 'loading';
   // Blank = this person's own godown, the one the server picks too.
   const godownId = useWatch({ control: form.control, name: 'sourceLocationId' });
   const approved = useWatch({ control: form.control, name: 'approved' });
@@ -336,155 +301,123 @@ export function DispatchFormContent({
   }, [salespersonOptions]);
 
   return (
-    <Form {...form}>
-      <form className="mt-6" onSubmit={form.handleSubmit(onSubmit, onInvalid)}>
-        <fieldset disabled={submitting || notice?.type === 'loading'} className="m-0 min-w-0 space-y-6 border-0 p-0">
-        {load ? <LoadBanner load={load} tc={tc} /> : null}
-        {toLoadWaiting && onOpenToLoad ? (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
-            <span>{tc.toLoadWaitingNumber.replace('{number}', toLoadWaiting.invoice_number)}</span>
-            <button
-              type="button"
-              onClick={() => onOpenToLoad({ id: toLoadWaiting.id }, { truck: form.getValues('truckLicensePlate'), driver: form.getValues('driverName') })}
-              className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
-            >
-              {tc.toLoadOpenIt}
-            </button>
+    <StockForm
+      form={form}
+      onSubmit={onSubmit}
+      onInvalid={onInvalid}
+      busy={busy}
+      blocked={waiting || removing}
+      footer={load
+        ? <LoadBar lines={load.rows} submitting={submitting} disabled={busy || waiting} tc={tc} />
+        : <FormFooter icon={submitting || waiting ? Flower : Send} label={submitting ? tc.submitting : waiting ? tc.loadingProducts : t('submitDispatch')} disabled={busy || waiting || removing} />}
+    >
+      {load ? <LoadBanner load={load} tc={tc} /> : null}
+      {toLoadWaiting && onOpenToLoad ? (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+          <span>{tc.toLoadWaitingNumber.replace('{number}', toLoadWaiting.invoice_number)}</span>
+          <button
+            type="button"
+            onClick={() => onOpenToLoad({ id: toLoadWaiting.id }, { truck: form.getValues('truckLicensePlate'), driver: form.getValues('driverName') })}
+            className={PILL_BUTTON_CLASS}
+          >
+            {tc.toLoadOpenIt}
+          </button>
+        </div>
+      ) : null}
+      {/* Who and by whom, then the invoice and its photo. */}
+      <FormSection icon={Send} title={tc.dispatchBasics}>
+        <CustomerPhoneNameFields form={form} phoneLabel={`${tc.customerPhone} (${t('optional')})`} nameLabel={t('customer')} autoFocus={!load} />
+        {/* The name typed has to be matched to a person, so it waits for the list of them. */}
+        <fieldset disabled={sellerLocked || !suggestions?.salespersons} className="m-0 min-w-0 border-0 p-0">
+          <SuggestComboboxField
+            control={form.control}
+            name="salespersonName"
+            label={t('salesperson')}
+            options={salespersonOptions.map((option) => option.label)}
+            onChangeExtra={(value) => {
+              const exact = salespersonLabelMap.get(value) || salespersonUniqueNameMap.get(value) || null;
+              if (exact) form.setValue('salespersonName', exact.name, { shouldDirty: true, shouldValidate: true });
+              form.setValue('salespersonUserId', exact?.id || '', { shouldDirty: true, shouldValidate: true });
+            }}
+          />
+          <FormField control={form.control} name="salespersonUserId" render={() => <FormMessage className="mt-2 text-xs" />} />
+        </fieldset>
+        <StockFormField control={form.control} name="invoiceNumber" label={t(tallyBills ? 'tallyInvoiceNo' : 'invoiceNo')} invoiceChars warn={invoiceUsed} disabled={Boolean(load)} half />
+        {load ? (
+          <div className="half">
+            <span className={FORM_LABEL_CLASS}>{tc.invoiceDate}</span>
+            <p className={`${FORM_INPUT_CLASS} opacity-70`}>{formatDay(load.tally?.date) || '—'}</p>
           </div>
-        ) : null}
-        <section className={FORM_SECTION_CLASS}>
-          <FormSectionTitle icon={Send} title={tc.dispatchBasics} description={tc.dispatchBasicsDesc} />
-          {/* Who and by whom, then the invoice and its photo: two full rows of three. */}
-          <div className={FORM_GRID_CLASS}>
-            <CustomerPhoneNameFields form={form} phoneLabel={`${tc.customerPhone} (${t('optional')})`} nameLabel={t('customer')} autoFocus={!load} />
-            <fieldset disabled={sellerLocked} className="m-0 min-w-0 border-0 p-0">
-              <SuggestComboboxField
-                control={form.control}
-                name="salespersonName"
-                label={t('salesperson')}
-                placeholder="Salesperson..."
-                options={salespersonOptions.map((option) => option.label)}
-                onChangeExtra={(value) => {
-                  const exact = salespersonLabelMap.get(value) || salespersonUniqueNameMap.get(value) || null;
-                  if (exact) {
-                    form.setValue('salespersonName', exact.name, { shouldDirty: true, shouldValidate: true });
-                    form.setValue('salespersonUserId', exact.id, { shouldDirty: true, shouldValidate: true });
-                    return;
-                  }
-                  form.setValue('salespersonUserId', '', { shouldDirty: true, shouldValidate: true });
-                }}
-              />
-              <FormField
-                control={form.control}
-                name="salespersonUserId"
-                render={() => (
-                  <FormItem>
-                    <FormMessage className="text-xs" />
-                  </FormItem>
-                )}
-              />
-            </fieldset>
-            <StockFormField control={form.control} name="invoiceNumber" label={t(tallyBills ? 'tallyInvoiceNo' : 'invoiceNo')} placeholder="INV-..." invoiceChars hint={invoiceUsed} disabled={Boolean(load)} />
-            {load ? (
-              <div>
-                <span className={FORM_LABEL_CLASS}>{tc.invoiceDate}</span>
-                <p className={`${FORM_INPUT_CLASS} opacity-70`}>{load.tally?.date ? new Date(`${load.tally.date}T00:00:00`).toLocaleDateString(tc.dateLocale, { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</p>
-              </div>
-            ) : (
-              <StockDateField control={form.control} name="dispatchDate" label={tallyBills ? tc.tallyInvoiceDate : tc.invoiceDate} placeholder={tallyBills ? tc.tallyInvoiceDate : tc.invoiceDate} />
-            )}
-            <AttachmentField label={tc.salesInvoicePhoto} file={attachments.salesInvoice} onChange={(file) => setAttachment('salesInvoice', file)} hint={tc.salesInvoiceHint} tc={tc} />
-            <GodownSelect
-              godowns={suggestions?.godowns}
-              value={godown?.id ?? ''}
-              onChange={(value) => {
-                pickedByHand.current = true;
-                form.setValue('sourceLocationId', value, { shouldDirty: true });
-              }}
-              label={t('fromGodown')}
-              // Approved: the goods have left that godown; returns go back to it. A Tally invoice loads where Tally says.
-              disabled={Boolean(approved) || Boolean(load)}
-            />
-          </div>
-        </section>
-        <section className={FORM_SECTION_CLASS}>
-          <FormSectionTitle icon={Truck} title={tc.transportAndVehicle} />
-          {/* The gate pass goes with the lorry leaving the gate. */}
-          <div className={FORM_GRID_CLASS}>
-            <StockFormField control={form.control} name="truckLicensePlate" label={t('truck')} placeholder="RJ 14 XY 0000" list="sg-dispatchTruck" />
-            <StockFormField control={form.control} name="driverName" label={t('driver')} placeholder="Driver Name..." list="sg-dispatchDriver" />
-            {['dispatchTruck', 'dispatchDriver'].map((key) => (
-              <datalist key={key} id={`sg-${key}`}>
-                {(suggestions?.[key] || []).map((value) => <option key={value} value={value} />)}
-              </datalist>
-            ))}
-            <AttachmentField label={tc.gatepassPhoto} file={attachments.gatepass} onChange={(file) => setAttachment('gatepass', file)} accept="image/*" hint={tc.gatepassHint} tc={tc} />
-          </div>
-        </section>
-        <section className={FORM_SECTION_CLASS}>
-          <FormSectionTitle icon={Package} title={t('items')} />
-          <div className="mt-4 space-y-4">
-            {load ? itemsFieldArray.fields.map((fieldRow, index) => (
+        ) : (
+          <StockDateField control={form.control} name="dispatchDate" label={tallyBills ? tc.tallyInvoiceDate : tc.invoiceDate} half />
+        )}
+        <AttachmentField label={tc.salesInvoicePhoto} file={attachments.salesInvoice} onChange={(file) => setAttachment('salesInvoice', file)} hint={tc.salesInvoiceHint} tc={tc} />
+        <GodownSelect
+          godowns={suggestions?.godowns}
+          value={godown?.id ?? ''}
+          onChange={(value) => {
+            pickedByHand.current = true;
+            form.setValue('sourceLocationId', value, { shouldDirty: true });
+          }}
+          label={t('fromGodown')}
+          // Approved: the goods have left that godown; returns go back to it. A Tally invoice loads where Tally says.
+          disabled={Boolean(approved) || Boolean(load)}
+        />
+      </FormSection>
+      {/* The gate pass goes with the lorry leaving the gate. */}
+      <FormSection icon={Truck} title={tc.transportAndVehicle}>
+        <StockFormField control={form.control} name="truckLicensePlate" label={t('truck')} placeholder="RJ 14 XY 0000" list="sg-dispatchTruck" half />
+        <StockFormField control={form.control} name="driverName" label={t('driver')} list="sg-dispatchDriver" half />
+        <AttachmentField label={tc.gatepassPhoto} file={attachments.gatepass} onChange={(file) => setAttachment('gatepass', file)} accept="image/*" hint={tc.gatepassHint} tc={tc} />
+      </FormSection>
+      {['dispatchTruck', 'dispatchDriver'].map((key) => (
+        <datalist key={key} id={`sg-${key}`}>
+          {(suggestions?.[key] || []).map((value) => <option key={value} value={value} />)}
+        </datalist>
+      ))}
+      <FormSection icon={Package} title={t('items')} grid={false}>
+        {load ? (waiting ? <Loading rows={2} /> : (
+          <div className="space-y-4">
+            {itemsFieldArray.fields.map((fieldRow, index) => (
               <LoadLineRow key={fieldRow.id} index={index} info={load.lines[index] || { billed: 0, left: 0 }} allItems={resolvedItems} godown={godown} tc={tc} />
-            )) : itemsFieldArray.fields.map((fieldRow, index) => (
+            ))}
+            <ElsewhereNote lines={load.tally?.elsewhere} tc={tc} />
+          </div>
+        )) : (
+          <ItemLines
+            form={form}
+            array={itemsFieldArray}
+            removeRow={removeRow}
+            waiting={waiting}
+            onAdd={onAddItem}
+            addLabel={t('addItem')}
+            lineLabel={t('itemLabel')}
+            removeLabel={t('removeItem')}
+            summary={(row) => {
+              const item = byId.get(String(row?.itemId));
+              const line = saleSummary(row, item, tc);
+              // Returns are typed on an approved dispatch, and too much is worth seeing: those lines stay open.
+              const stock = godown ? atGodown(item, godown.id) : item;
+              return { ...line, done: line.done && !approved && !(!editingId && stock && isOverStock(row, stock)) };
+            }}
+            renderRow={(index, fieldRow, onRemove) => (
               <DispatchItemRow
-                key={fieldRow.id}
                 index={index}
-                fieldRow={fieldRow}
                 control={form.control}
                 allItems={resolvedItems}
                 t={t}
                 tc={tc}
-                language={language}
                 userRole={userRole}
                 // A saved dispatch's own goods are already out of the count.
                 checkStock={!editingId}
                 godown={godown}
-                totalItems={itemsFieldArray.fields.length}
-                onRemoveItem={(i) => itemsFieldArray.remove(i)}
+                onRemove={onRemove}
               />
-            ))}
-          </div>
-          {load ? null : <button
-            type="button"
-            onClick={onAddItem}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-[13px] font-semibold text-foreground transition hover:bg-border active:scale-[0.96] [&>svg]:text-brand-primary"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t('addItem')}
-          </button>}
-          {load ? <ElsewhereNote lines={load.tally?.elsewhere} tc={tc} /> : null}
-        </section>
-        <section className={FORM_SECTION_CLASS}>
-          <FormField
-            control={form.control}
-            name="notes"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className={FORM_LABEL_CLASS}>{t('notes')} ({t('optional')})</FormLabel>
-                <FormControl>
-                  <Textarea {...field} value={field.value ?? ''} className={FORM_INPUT_CLASS} rows={3} />
-                </FormControl>
-                <FormMessage className="text-xs" />
-              </FormItem>
             )}
           />
-        </section>
-        </fieldset>
-        {load ? (
-          <LoadBar lines={load.rows} submitting={submitting} disabled={submitting || notice?.type === 'loading'} tc={tc} />
-        ) : <div className={FORM_FOOTER_CLASS}>
-          <button
-            type="submit"
-            disabled={submitting || notice?.type === 'loading'}
-            className={`${SUBMIT_BUTTON_CLASS} sm:w-auto sm:min-w-48`}
-          >
-            <Send className="h-5 w-5" />
-            {submitting ? tc.submitting : t('submitDispatch')}
-            <SaveKey />
-          </button>
-        </div>}
-      </form>
-    </Form>
+        )}
+      </FormSection>
+      <NotesFold form={form} label={`${t('notes')} (${t('optional')})`} title={t('notes')} />
+    </StockForm>
   );
 }

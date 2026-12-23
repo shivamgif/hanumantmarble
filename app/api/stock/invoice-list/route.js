@@ -22,8 +22,10 @@ export const GET = stockRoute(async function GET(request) {
     const pageSize = Math.min(Math.max(Number(params.get('pageSize')) || 25, 1), 200);
     const page = Math.max(Number(params.get('page')) || 1, 1);
     const withTally = hasAnyStockRole(appUser, TALLY_INVOICE_ROLES);
+    const review = params.get('tab') === 'review' && ['admin', 'manager'].includes(role);
     const result = await listInvoices({
-      tab: TABS.includes(params.get('tab')) ? params.get('tab') : 'all',
+      reviewerId: review ? appUser.id : null,
+      tab: review ? 'pending' : TABS.includes(params.get('tab')) ? params.get('tab') : 'all',
       search: params.get('search')?.trim().slice(0, 100) || '',
       from: day('from'),
       to: day('to'),

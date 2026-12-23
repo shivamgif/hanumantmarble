@@ -1,4 +1,5 @@
 'use client';
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { SelectField } from '@/components/ui/select';
 
@@ -9,9 +10,12 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { istToday } from '@/lib/attendance.mjs';
 import { allocateFifo, CASH_BANK_GROUPS, PARTY_GROUPS } from '@/lib/accounts.mjs';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, SUBMIT_BUTTON_CLASS, FORM_ACTIONS_CLASS, segmentClass } from '../lib/stock-utils';
 import { SaveKey } from './stock-form-fields';
 import { formatRupees } from './invoice-form';
+import { formatDay } from '@/lib/dates.mjs';
+import { DateInput } from '@/components/ui/date-input';
+import { Segments } from './tab-track';
 
 /** stock.accounts.* in the current language, with {slots} filled from `vars`. */
 export function useAccountsText() {
@@ -87,7 +91,7 @@ export function BillAllocator({ businessId, ledgerId, kind, amount, value, onCha
   }, [businessId, ledgerId, kind]);
 
   if (!ledgerId) return null;
-  if (!bills) return <p className="text-xs text-slate-400">{t('loading')}</p>;
+  if (!bills) return <Loading className="h-12" />;
   if (!bills.length) return <p className="text-xs text-slate-500">{t('unallocated')}: {formatRupees(amount)}</p>;
 
   const allocated = value.reduce((sum, a) => sum + Number(a.amount || 0), 0);
@@ -110,7 +114,7 @@ export function BillAllocator({ businessId, ledgerId, kind, amount, value, onCha
       {bills.map((bill) => (
         <label key={bill.billRef} className="flex flex-wrap items-center gap-2 text-sm">
           <span className="min-w-[9rem] flex-1">
-            {bill.billRef} <span className="text-xs text-slate-500">{bill.billDate} · {formatRupees(bill.amount)}</span>
+            {bill.billRef} <span className="text-xs text-slate-500">{formatDay(bill.billDate)} · {formatRupees(bill.amount)}</span>
           </span>
           <input
             type="number"
@@ -199,18 +203,17 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
           <SheetDescription className="text-xs">{t('draftSaved')}</SheetDescription>
         </SheetHeader>
         <form onSubmit={save} className="mt-6 space-y-4">
-          <div className="flex flex-wrap gap-2" role="tablist">
+          <Segments aria-label={t('type')}>
             {types.map((type) => (
-              <button key={type} type="button" role="tab" aria-selected={form.type === type}
-                onClick={() => set({ type, ledgerId: null, allocations: [] })}
-                className={form.type === type ? PILL_PRIMARY_BUTTON_CLASS : PILL_BUTTON_CLASS}>
+              <button key={type} type="button" aria-pressed={form.type === type}
+                onClick={() => set({ type, ledgerId: null, allocations: [] })} className={segmentClass(form.type === type)}>
                 {t(type)}
               </button>
             ))}
-          </div>
+          </Segments>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {field(t('date'), <input id="v-date" type="date" required value={form.date} max={istToday()} onChange={(e) => set({ date: e.target.value })} className={FORM_INPUT_CLASS} />, 'v-date')}
+            {field(t('date'), <DateInput id="v-date" required value={form.date} max={istToday()} onChange={(e) => set({ date: e.target.value })} />, 'v-date')}
             {field(t('reference'), <input id="v-ref" value={form.reference} onChange={(e) => set({ reference: e.target.value })} className={FORM_INPUT_CLASS} />, 'v-ref')}
           </div>
 
@@ -265,7 +268,7 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
                       className={FORM_INPUT_CLASS} />
                   ))}
                   <button type="button" aria-label={t('discard')} disabled={form.lines.length <= 2}
-                    onClick={() => set({ lines: form.lines.filter((_, j) => j !== i) })} className="p-2 text-slate-400 hover:text-rose-600 disabled:opacity-30">
+                    onClick={() => set({ lines: form.lines.filter((_, j) => j !== i) })} className="flex h-9 w-9 items-center justify-center rounded-xl text-rose-700 transition-colors hover:bg-muted focus-ring disabled:opacity-30 dark:text-rose-400 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
@@ -280,9 +283,9 @@ export function VoucherSheet({ open, onOpenChange, business, ledgers, onSaved, t
           ) : null}
 
           {field(t('narration'), <textarea id="v-narr" rows={2} value={form.narration} onChange={(e) => set({ narration: e.target.value })} className={FORM_INPUT_CLASS} />, 'v-narr')}
-          <button type="submit" disabled={saving} className={SUBMIT_BUTTON_CLASS}>
-            <span className="inline-flex items-center gap-2"><Send className="h-4 w-4" /> {t('save')} <SaveKey /></span>
-          </button>
+          <div className={FORM_ACTIONS_CLASS}>
+            <button type="submit" disabled={saving} className={`${PILL_PRIMARY_BUTTON_CLASS} sm:min-w-48`}><Send /> {t('save')} <SaveKey /></button>
+          </div>
         </form>
       </SheetContent>
     </Sheet>

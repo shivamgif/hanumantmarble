@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import { Award, ChevronDown, LockKeyhole, RefreshCw, Users } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -207,7 +208,7 @@ export default function Competition() {
   };
 
   if (error && !loading) return <ErrorBox error={t('loadFailed')} onRetry={reload} />;
-  if (error || !data) return <p role="status" className="py-6 text-center text-sm text-muted-foreground">{t('loading')}</p>;
+  if (error || !data) return <Loading rows={6} label={t('loading')} />;
   return (
     <div className="space-y-4" aria-busy={loading}>
       <section className={card}>

@@ -26,7 +26,7 @@ const SheetOverlay = React.forwardRef(({ className, ...props }, ref) => (
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName
 
 const sheetVariants = cva(
-  "glass fixed z-50 gap-4 p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:ease-in data-[state=open]:duration-200",
+  "glass fixed z-50 gap-4 p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-150 ease-out data-[state=open]:duration-200",
   {
     variants: {
       side: {
@@ -44,6 +44,40 @@ const sheetVariants = cva(
   }
 )
 
+// The grab bar of a bottom sheet: pull it down to close, let go early and it
+// springs back. Only the bar drags, so the sheet's own scrolling is untouched.
+function SheetGrabber() {
+  const drag = React.useRef(null)
+  const onDown = (e) => {
+    const sheet = e.currentTarget.closest("[data-sheet-side]")
+    e.currentTarget.setPointerCapture(e.pointerId)
+    sheet.style.transition = "none"
+    drag.current = { sheet, y: e.clientY, at: e.timeStamp }
+  }
+  const onMove = (e) => {
+    if (drag.current) drag.current.sheet.style.transform = `translateY(${Math.max(0, e.clientY - drag.current.y)}px)`
+  }
+  const onUp = (e) => {
+    if (!drag.current) return
+    const { sheet, y, at } = drag.current
+    const down = e.clientY - y
+    drag.current = null
+    // Far enough, or a quick flick. The closing animation starts from here.
+    if (e.type === "pointerup" && (down > sheet.offsetHeight * 0.3 || (down > 24 && down / (e.timeStamp - at) > 0.5))) {
+      sheet.querySelector("[data-sheet-close]").click()
+      return
+    }
+    sheet.style.transition = "transform 200ms var(--ease-out)"
+    sheet.style.transform = ""
+  }
+  return (
+    <div aria-hidden="true" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+      className="absolute inset-x-12 top-0 z-10 flex h-7 cursor-grab touch-none justify-center pt-2">
+      <span className="h-1 w-9 rounded-full bg-foreground/20" />
+    </div>
+  )
+}
+
 // Messages lie above an open panel; answering one is not a tap outside that closes the panel.
 export const ignoreToasts = (event) => {
   if (event.target.closest?.("[data-toasts]")) event.preventDefault()
@@ -52,9 +86,11 @@ export const ignoreToasts = (event) => {
 const SheetContent = React.forwardRef(({ side = "right", className, overlayClassName, children, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay className={overlayClassName} />
-    <SheetPrimitive.Content ref={ref} onPointerDownOutside={ignoreToasts} className={cn(sheetVariants({ side }), className)} {...props}>
+    <SheetPrimitive.Content data-sheet-side={side} ref={ref} onPointerDownOutside={ignoreToasts} className={cn(sheetVariants({ side }), className)} {...props}>
+      {side === "bottom" ? <SheetGrabber /> : null}
       {children}
       <SheetPrimitive.Close
+        data-sheet-close=""
         className="absolute right-4 top-4 rounded-lg after:absolute after:-inset-3.5 after:content-[''] opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>

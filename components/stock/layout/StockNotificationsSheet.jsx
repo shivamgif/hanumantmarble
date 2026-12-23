@@ -1,8 +1,11 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import Link from 'next/link';
-import { BellRing, CheckCheck } from 'lucide-react';
+import { BellRing, CheckCheck, ChevronRight } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { formatDay, formatDayTime } from '@/lib/dates.mjs';
+import { groupNotices } from '@/lib/notice-groups.mjs';
 
 const KIND_BY_SOURCE = {
   stock_outbound_shipments: 'kindDispatch',
@@ -21,6 +24,16 @@ function relativeTime(value, language) {
   return format.format(0, 'minute');
 }
 
+const Dot = () => <span aria-hidden="true" className="absolute left-3 top-[1.15rem] h-2 w-2 rounded-full bg-primary" />;
+
+function When({ value, language }) {
+  return (
+    <time dateTime={value} title={formatDayTime(value)} className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+      {relativeTime(value, language)}
+    </time>
+  );
+}
+
 export default function StockNotificationsSheet({
   t,
   language,
@@ -36,11 +49,8 @@ export default function StockNotificationsSheet({
   pushPermission,
   enablePush,
 }) {
-  const startOfToday = new Date().setHours(0, 0, 0, 0);
-  const groups = [
-    [t('today'), notifications.filter((n) => new Date(n.created_at).getTime() >= startOfToday)],
-    [t('earlier'), notifications.filter((n) => new Date(n.created_at).getTime() < startOfToday)],
-  ].filter(([, rows]) => rows.length);
+  const today = formatDay(new Date());
+  const days = groupNotices(notifications);
 
   return (
     <Sheet open={notificationOpen} onOpenChange={setNotificationOpen}>
@@ -88,35 +98,47 @@ export default function StockNotificationsSheet({
           ) : null}
 
           {notificationLoading ? (
-            <div className="text-xs font-medium text-slate-400 text-center py-20">{t('loadingNotifications')}</div>
+            <Loading rows={4} label={t('loadingNotifications')} />
           ) : notifications.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border px-6 py-8 text-center">
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noNotifications')}</p>
-            </div>
+            <p className="py-8 text-center text-sm text-muted-foreground">{t('noNotifications')}</p>
           ) : (
-            groups.map(([label, rows]) => (
-              <section key={label} className="space-y-1">
-                <h3 className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</h3>
-                <div className="-mx-2 divide-y divide-border">
-                  {rows.map((notification) => (
-                    <Link
-                      key={notification.id}
-                      href={notification.actionHref || '/stock'}
-                      onClick={() => handleNotificationNavigate(notification)}
-                      className="relative block w-full rounded-lg px-2 py-3 pl-6 text-left transition-colors hover:bg-muted/60 focus-ring"
-                    >
-                      {!notification.is_read && <span aria-hidden="true" className="absolute left-2 top-[1.15rem] h-2 w-2 rounded-full bg-foreground" />}
-                      <div className="flex items-baseline justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="font-medium">{t(KIND_BY_SOURCE[notification.source_table] || 'kindUpdate')}</span>
-                        <time dateTime={notification.created_at} title={new Date(notification.created_at).toLocaleString()} className="shrink-0 tabular-nums">
-                          {relativeTime(notification.created_at, language)}
-                        </time>
-                      </div>
-                      <p className={`mt-0.5 text-sm leading-relaxed ${notification.is_read ? 'text-slate-600 dark:text-slate-400' : 'font-medium text-slate-900 dark:text-white'}`}>
-                        {notification.message_text}
-                      </p>
-                    </Link>
-                  ))}
+            days.map(({ day, rows }) => (
+              <section key={day} className="space-y-2">
+                <h3 className="text-xs font-medium text-muted-foreground">{day === today ? t('today') : day}</h3>
+                <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+                  {rows.map(({ task, notices }) => {
+                    const [first] = notices;
+                    const link = (notice, className, children) => (
+                      <Link key={notice.id} href={notice.actionHref || '/stock'} onClick={() => handleNotificationNavigate(notice)}
+                        className={`relative flex items-baseline justify-between gap-3 pl-7 pr-4 transition-colors hover:bg-muted/60 focus-ring ${className}`}>
+                        {notice.is_read ? null : <Dot />}
+                        {children}
+                        <When value={notice.created_at} language={language} />
+                      </Link>
+                    );
+                    if (notices.length === 1) {
+                      return link(first, 'py-3', (
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium text-foreground">{t(task || KIND_BY_SOURCE[first.source_table] || 'kindUpdate')}</span>
+                          <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{first.ref || first.message_text}</span>
+                        </span>
+                      ));
+                    }
+                    return (
+                      <details key={task} className="group">
+                        <summary className="relative flex min-h-11 cursor-pointer list-none items-center gap-2 py-3 pl-7 pr-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-ring [&::-webkit-details-marker]:hidden">
+                          {notices.some((n) => !n.is_read) ? <Dot /> : null}
+                          <span className="min-w-0 flex-1">{t(task)}</span>
+                          <span className="rounded-full bg-muted px-2 text-xs font-semibold leading-5 tabular-nums">{notices.length}</span>
+                          <When value={first.created_at} language={language} />
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+                        </summary>
+                        <div className="divide-y divide-border border-t border-border bg-muted/40">
+                          {notices.map((notice) => link(notice, 'min-h-11 items-center py-2 text-[13px]', <span className="min-w-0 [overflow-wrap:anywhere]">{notice.ref}</span>))}
+                        </div>
+                      </details>
+                    );
+                  })}
                 </div>
               </section>
             ))

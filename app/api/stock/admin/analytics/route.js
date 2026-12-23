@@ -4,9 +4,11 @@ import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import {
   availableQtyExpr,
+  dispatchTotals,
   freightRepeatFlagExpr,
   freightRepeatedAmountExpr,
   goalProgressSql,
+  godownNameExpr,
   idleStockWhere,
   lastTallySaleCte,
   marginColumns,
@@ -828,11 +830,19 @@ export const GET = stockRoute(async function GET(request) {
            o.customer_id,
            ${schemaCaps.hasOutboundSalespersonUserId ? `COALESCE(spu.name, sp.name) AS salesperson_name,` : `sp.name AS salesperson_name,`}
            c.name AS customer_name,
+           ${godownNameExpr('o.source_location_id')} AS godown_name,
+           t.*,
            EXTRACT(EPOCH FROM (NOW() - o.submitted_at)) / 3600.0 AS hours_pending
          FROM stock_outbound_shipments o
          LEFT JOIN stock_customers c ON c.id = o.customer_id
          LEFT JOIN stock_sales_people sp ON sp.id = o.salesperson_id
          ${schemaCaps.hasOutboundSalespersonUserId ? `LEFT JOIN stock_app_users spu ON spu.id = o.salesperson_user_id` : ''}
+         CROSS JOIN LATERAL (
+           SELECT ${dispatchTotals(schemaCaps)}
+           FROM stock_outbound_shipment_items soi
+           LEFT JOIN stock_items i ON i.id = soi.item_id
+           WHERE soi.outbound_shipment_id = o.id
+         ) t
          WHERE o.approval_status = 'pending' AND o.submitted_at IS NOT NULL
          ORDER BY o.submitted_at ASC
          LIMIT 5`,

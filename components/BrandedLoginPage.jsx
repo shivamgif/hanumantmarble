@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { authClient, getDefaultSocialProvider, getLogoutHref, useAuthUser } from '@/lib/auth-client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -141,12 +142,7 @@ export default function BrandedLoginPage({ returnTo = '/', isInline = false }) {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <div className="h-5 w-5 animate-spin rounded-full border border-border border-t-foreground" />
-          Loading…
-        </div>
-      </div>
+      <div className="min-h-screen bg-background"><PageLoading /></div>
     );
   }
 

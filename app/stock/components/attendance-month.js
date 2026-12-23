@@ -1,12 +1,13 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
-import { MonthPicker } from '@/components/ui/month-picker';
-import { Skeleton } from '@/components/ui/skeleton';
-import { dayOfWeek, formatMinutes, istMonth, istToday } from '@/lib/attendance.mjs';
+import { displayDate, duration } from '@/lib/attendance-register.mjs';
+import { dayOfWeek, formatMinutes, istToday } from '@/lib/attendance.mjs';
 import { CLASSES } from '../lib/stock-utils';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { STATUS_STYLE } from './attendance-timesheet';
+import { tr } from '@/lib/translations';
 
 // [status, stock.attendance.* label key]
 const LEGEND = [
@@ -24,15 +25,16 @@ const LEGEND = [
  * this screen and payroll can never disagree about a day. Money is in that
  * payload too but deliberately not shown here.
  */
-export function AttendanceMonth({ reloadKey }) {
+export function AttendanceMonth({ month, reloadKey }) {
   const t = useAttendanceText();
-  const [month, setMonth] = useState(istMonth);
+
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
+    setSummary(null);
     setLoading(true);
     setError('');
     fetch(`/api/stock/attendance/payroll?scope=self&month=${month}`, { cache: 'no-store' })
@@ -75,39 +77,37 @@ export function AttendanceMonth({ reloadKey }) {
 
   return (
     <div className={CLASSES.card}>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className={CLASSES.title}>{t('myMonth')}</h2>
-          {summary ? (
-            <p className="mt-1 text-xs font-bold text-slate-500">{t('workingDays', { n: summary.workingDays })}</p>
-          ) : null}
-        </div>
-        <MonthPicker value={month} onChange={setMonth} max={istMonth()} />
-      </div>
-
       {error ? <p className="mb-2 text-xs font-bold text-rose-500">{error}</p> : null}
 
       {loading ? (
-        <Skeleton className="h-64 rounded-lg" />
+        <Loading className="h-64" />
       ) : summary ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,26rem)_1fr]">
+        <div className="grid gap-6 md:grid-cols-[minmax(0,24rem)_1fr] md:items-center">
           <div>
             <div className="grid grid-cols-7 gap-2 text-center">
-              {t('weekdays').split(',').map((d, i) => (
-                <span key={i} className="pb-1 text-[11px] font-bold text-slate-500">{d}</span>
+              {t('weekdays')
+                .split(',')
+                .map((d, i) => (
+                  <span key={i} className="pb-1 text-[11px] font-bold text-slate-500">
+                    {d}
+                  </span>
+                ))}
+              {Array.from({ length: lead }, (_, i) => (
+                <span key={`lead-${i}`} />
               ))}
-              {Array.from({ length: lead }, (_, i) => <span key={`lead-${i}`} />)}
               {days.map((day) => (
                 <div
                   key={day.date}
-                  title={`${day.date} · ${day.status.replaceAll('_', ' ')}${day.workedMinutes ? ` · ${formatMinutes(day.workedMinutes)}` : ''}${day.isLate ? ` · late ${day.lateMinutes}m` : ''}`}
-                  className={`relative flex aspect-square items-center justify-center rounded-lg text-xs font-bold tabular-nums ${
+                  role="img"
+                  aria-label={`${displayDate(day.date)} · ${day.status.replaceAll('_', ' ')}`}
+                  title={`${displayDate(day.date)} · ${day.status.replaceAll('_', ' ')}${day.workedMinutes ? ` · ${formatMinutes(day.workedMinutes)}` : ''}${day.isLate ? ` · late ${duration(day.lateMinutes)}` : ''}`}
+                  className={`relative flex h-10 items-center justify-center rounded-lg text-xs font-bold tabular-nums ${
                     STATUS_STYLE[day.status] || ''
                   } ${day.date === today ? 'ring-1 ring-foreground' : ''}`}
                 >
                   {Number(day.date.slice(8))}
                   {day.isLate && day.workedMinutes ? (
-                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-500" aria-label="Late" />
+                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-500" aria-label={tr('Late')} />
                   ) : null}
                 </div>
               ))}
@@ -127,14 +127,21 @@ export function AttendanceMonth({ reloadKey }) {
             </div>
           </div>
 
-          <dl className="grid grid-cols-2 content-start gap-4 sm:grid-cols-3">
-            {stats.map(([label, value]) => (
-              <div key={label} className="rounded-lg border border-border/60 p-4">
-                <dt className="text-[11px] font-bold text-slate-500">{label}</dt>
-                <dd className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-white">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <div>
+            <p className="mb-5 text-sm font-medium text-muted-foreground">
+              {t('workingDays', { n: summary.workingDays })}
+            </p>
+            <dl className="grid grid-cols-3 gap-x-3 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
+              {stats.map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-[11px] font-bold text-slate-500">{label}</dt>
+                  <dd className="mt-1 text-sm sm:text-xl font-semibold tabular-nums text-slate-900 dark:text-white">
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         </div>
       ) : null}
     </div>

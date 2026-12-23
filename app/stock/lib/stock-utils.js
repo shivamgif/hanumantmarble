@@ -1,3 +1,7 @@
+import { tr } from '@/lib/translations';
+import { formatDay } from '@/lib/dates.mjs';
+import { unpackRows } from '@/lib/pack-rows.mjs';
+
 export function createArrivalItemRow() {
   return {
     itemId: '',
@@ -298,7 +302,11 @@ export function round3(value) {
   return Math.round(value * 1000) / 1000;
 }
 
-export function formatDateTime(value) {
+/** A day on screen: "5 Nov 2026" (lib/dates.mjs), '-' for none. */
+export const formatDateTime = (value) => formatDay(value) || '-';
+
+/** A day in a spreadsheet export: 05/11/2026, as the files have always had it. */
+export function csvDate(value) {
   if (!value) return '-';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '-';
@@ -374,10 +382,10 @@ export const fillText = (text, values) => String(text || '').replace(/\{(\w+)\}/
 
 export function formatShowroomQty(movement) {
   if (movement?.unit_of_measure === 'sqft') {
-    return `${Number(movement.quantity_sqft || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} sqft`;
+    return `${Number(movement.quantity_sqft || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${tr('sqft')}`;
   }
   const unit = movement?.unit_of_measure === 'bag' ? countedUnit(movement) : 'box';
-  return `${Number(movement?.quantity || 0)} ${unit}`;
+  return `${Number(movement?.quantity || 0)} ${tr(unit)}`;
 }
 
 export function getStatusVariant(status) {
@@ -438,7 +446,8 @@ export async function getJson(url, onCached) {
 }
 
 export async function fetchDashboardData(onCached) {
-  return getJson('/api/stock/dashboard', onCached);
+  const unpack = (json) => ({ ...json, activeItems: unpackRows(json.activeItems) });
+  return unpack(await getJson('/api/stock/dashboard?packed=1', onCached && ((cached) => onCached(unpack(cached)))));
 }
 
 export async function fetchArrivals({ page = 1, pageSize = 25, search = '', sortKey = 'datetime', sortDir = 'desc', days = '' } = {}, onCached) {
@@ -502,28 +511,35 @@ export function getSortedRows(rows, sortState, accessors) {
 }
 
 export const FORM_LABEL_CLASS = 'block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2';
-export const FORM_INPUT_CLASS = 'w-full rounded-lg border border-input bg-card px-4 py-[7px] text-sm text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500';
+export const FORM_INPUT_CLASS = 'stock-field w-full rounded-xl border border-input bg-card px-4 py-[7px] text-sm text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-brand-primary/15 dark:focus:border-slate-500';
 export const FORM_CARD_CLASS = 'glass-panel rounded-lg p-4 sm:p-6';
 // Dispatch/purchase drawer sections: a rule between sections instead of a card
 // round each, so the drawer is one surface rather than cards inside cards.
 export const FORM_SECTION_CLASS = 'border-t border-border pt-6 first-of-type:border-t-0 first-of-type:pt-0';
-export const FORM_GRID_CLASS = 'mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3';
+// On a phone a field takes the whole line, or half of it when marked `half` (short numbers and dates).
+export const FORM_PAIRS_CLASS = 'max-sm:[&>*]:col-span-2 max-sm:[&>.half]:col-span-1';
+export const FORM_GRID_CLASS = `mt-4 grid grid-cols-2 items-start gap-4 xl:grid-cols-3 ${FORM_PAIRS_CLASS}`;
 // Submit row closing the form, after the last section.
-export const FORM_FOOTER_CLASS = 'mt-6 flex justify-end border-t border-border pt-4';
-export const FORM_ITEM_ROW_CLASS = 'rounded-lg border border-border';
-export const FORM_ITEM_HEAD_CLASS = 'flex items-center justify-between gap-2 border-b border-border px-4 py-2';
+export const FORM_FOOTER_CLASS = 'sticky -bottom-6 z-10 mt-6 -mb-6 flex justify-end border-t border-border glass-toolbar dark:[--bar:var(--background)] pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]';
 
 // One control height across the app: inputs, selects, pills and tab strips
 // are all 36px, so a toolbar mixing them lines up.
 // Panel header action pills. On a phone, PANEL_ACTIONS_CLASS turns the
 // secondary ones into icon buttons so a header row holds them all.
-export const PILL_BASE = 'flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 py-1 sm:px-4 text-[13px] font-medium [&>svg]:h-4 [&>svg]:w-4 transition hover:-translate-y-px hover:shadow-card-hover active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50';
+export const PILL_BASE = 'stock-control flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-3 py-1 text-[13px] font-medium [&>svg]:h-4 [&>svg]:w-4 disabled:pointer-events-none disabled:opacity-50';
 export const PILL_BUTTON_CLASS = `${PILL_BASE} border border-border bg-card text-slate-700 hover:bg-muted dark:text-slate-200`;
-// Form submit buttons: one 36px row, the same height as the inputs above them.
-export const SUBMIT_BUTTON_BASE = 'flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:h-4 [&_svg]:w-4';
-export const SUBMIT_BUTTON_CLASS = `${SUBMIT_BUTTON_BASE} bg-primary text-primary-foreground hover:brightness-110`;
-export const SUBMIT_SECONDARY_CLASS = `${SUBMIT_BUTTON_BASE} border border-border bg-card text-foreground hover:bg-muted`;
+// The one action in red: it removes or refuses. Red words, never a red block.
+export const PILL_DANGER_CLASS = `${PILL_BASE} border border-border bg-card text-rose-700 hover:bg-muted dark:text-rose-400`;
+// The button that closes a long form, as wide as its bar. Every other form uses the pills:
+// on a phone a form's submit button takes what is left of its row (styles/globals.css).
+export const SUBMIT_BUTTON_BASE = `${PILL_BASE} w-full !px-4 !font-semibold`;
+// Buttons over a printable page: equal shares of one full-width row on a phone.
+export const DOC_ACTIONS_CLASS = 'flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center max-sm:[&>*]:whitespace-nowrap';
 export const PILL_PRIMARY_BUTTON_CLASS = `${PILL_BASE} bg-primary font-semibold text-primary-foreground hover:bg-primary/90`;
+export const SUBMIT_BUTTON_CLASS = `${SUBMIT_BUTTON_BASE} bg-primary text-primary-foreground hover:bg-primary/90`;
+export const SUBMIT_SECONDARY_CLASS = `${SUBMIT_BUTTON_BASE} border border-border bg-card text-foreground hover:bg-muted`;
+// The last row of a form, sheet or dialog: the way out, then the action. Equal halves on a phone, on the right from sm up.
+export const FORM_ACTIONS_CLASS = 'form-actions';
 // The key chip inside a primary button, shown only where a keyboard is likely
 // (xl screens). Pair it with aria-keyshortcuts on the button.
 export const KBD_ON_PRIMARY_CLASS = 'hidden rounded bg-white/20 px-1.5 font-sans text-[11px] font-medium leading-5 xl:inline';
@@ -534,10 +550,27 @@ export const KBD_ON_PRIMARY_CLASS = 'hidden rounded bg-white/20 px-1.5 font-sans
 // a button marked keep-label (two actions an icon can't tell apart).
 export const PANEL_ACTIONS_CLASS = 'ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:w-9 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:justify-center max-sm:[&>button:not(.bg-primary):not(.keep-label)]:gap-0 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:px-0 max-sm:[&>button:not(.bg-primary):not(.keep-label)]:text-[0px]';
 
-// A dashboard data panel (dispatches, purchases, stock, showroom). On a phone it
-// runs edge to edge, cancelling the page's p-4, so rows get one 16px gutter
-// instead of a card inset inside a page inset.
-export const PANEL_SECTION_CLASS = 'flex h-full flex-col overflow-hidden scroll-mt-6 glass-panel rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0';
+// A list's card: the same inset, corners and rows on every page, phone and
+// desktop. Tables inside take `list-table` (styles/globals.css).
+// A long list scrolls with the page, under its own glass search row, which stops
+// just below the app bar and follows its tuck on phones. The row is 53px tall
+// (a 36px control, 8px each side, a rule), which is where the column heads stop.
+export const LIST_TOOLBAR_CLASS = 'glass-toolbar sticky top-[var(--stock-header,0px)] z-10 translate-y-[var(--stock-tuck,0px)] border-b border-border px-4 py-2 transition-transform duration-200 motion-reduce:transition-none';
+export const LIST_HEAD_CLASS = 'z-[5] xl:sticky xl:top-[calc(var(--stock-header,56px)+53px)]';
+// clip, not hidden: hidden would make the card a scroll box and nothing inside could stick to the page.
+export const PANEL_SECTION_CLASS = 'flex h-full flex-col overflow-clip scroll-mt-6 glass-panel rounded-lg';
+// The day a run of rows belongs to, one step lighter than the head above it.
+export const LIST_DAY_CLASS = 'bg-muted/60 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200';
+// The one button at the end of a desktop row.
+export const ROW_BUTTON_CLASS = 'rounded-lg border border-border bg-card px-3 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-muted disabled:opacity-50 dark:text-slate-300';
+
+// A row of chips or filters: on a phone one line that scrolls to the screen's edges, else wrapped.
+export const CHIP_ROW_CLASS = 'flex items-center gap-2 scrollbar-none max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:shrink-0 sm:flex-wrap';
+
+// A small either/or choice inside a form or card, in the look of the page tabs:
+// a track holding buttons with aria-pressed. 36px, 44px under a finger.
+export const SEGMENT_TRACK_CLASS = 'stock-segments stock-switch flex max-w-full items-center';
+export const segmentClass = (isActive) => `flex-1 whitespace-nowrap px-3 text-[13px] transition-colors focus-ring disabled:opacity-40 ${isActive ? 'glass-chip font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'}`;
 
 // Page tab buttons, inside <TabTrack> (components/tab-track.js), which holds
 // the scrolling row and its edge fade. They fill the row when they fit and
@@ -547,7 +580,7 @@ export const tabButtonClass = (isActive) => `relative flex h-8 flex-auto shrink-
   : 'font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'}`;
 
 export const CLASSES = {
-  contentWrap: 'mx-auto w-full max-w-[1600px] p-4 sm:p-6 space-y-4 sm:space-y-6 animate-rise',
+  contentWrap: 'operations-page mx-auto w-full max-w-[1600px] p-4 sm:px-6 sm:py-5 space-y-4',
   topCard: 'glass-panel rounded-lg p-4 sm:p-6',
   interactiveCard: 'glass-panel rounded-lg transition-[box-shadow,border-color] duration-200 hover:border-slate-300 dark:hover:border-slate-600',
   card: 'glass-panel rounded-lg p-4 sm:p-6 group/card',
@@ -576,7 +609,7 @@ export const INVOICE_CLASSES = {
   logisticsValue: 'mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100',
   subBar: 'flex flex-wrap gap-x-6 gap-y-1 rounded-lg bg-muted px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-300',
   tableWrap: 'overflow-hidden rounded-lg border border-border max-h-[60vh] overflow-y-auto scrollbar-none',
-  tableHead: 'bg-muted text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider sticky top-0 z-20',
+  tableHead: 'bg-muted text-slate-500 dark:text-slate-400 text-xs font-medium sticky top-0 z-20',
   tableHeadCell: 'px-4 py-2',
   tableRow: 'border-b border-border last:border-b-0 hover:bg-muted/50 transition-colors duration-150',
   tableCell: 'px-4 py-4 text-sm text-slate-700 dark:text-slate-200',

@@ -1,13 +1,16 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
+import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
-import { useCallback, useEffect, useState } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
+import { StockSessionContext } from '@/lib/auth-client';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useAttendanceText } from '@/lib/attendance-i18n';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
+import { DateInput } from '@/components/ui/date-input';
 
 const LEAVE_TYPES = ['paid', 'unpaid', 'sick', 'casual'];
 
@@ -17,29 +20,34 @@ const STATUS_STYLE = {
   rejected: 'bg-muted text-rose-600',
 };
 
-export function AttendanceLeave({ canManage = false, employees = [], currentUserId = null }) {
+export function AttendanceLeave({ canManage = false, employees = [], currentUserId = null, pendingOnly, onPendingChange }) {
   const t = useAttendanceText();
   const [requests, setRequests] = useState([]);
+  const { refreshWaiting } = useContext(StockSessionContext) || {};
+  const pending = requests.filter((request) => request.status === 'pending');
+  const visible = pendingOnly ? pending : requests;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [form, setForm] = useState({ userId: '', fromDate: '', toDate: '', leaveType: 'paid', reason: '' });
 
+  const latest = useRef(0);
   const load = useCallback(() => {
+    const request = ++latest.current;
     setLoading(true);
     setError('');
-    const params = canManage ? '?scope=all' : '';
+    const params = canManage ? '?scope=all' + (pendingOnly ? '&status=pending' : '') : '';
     fetch(`/api/stock/attendance/leave${params}`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'Failed to load leave requests');
         return json;
       })
-      .then((json) => setRequests(json.leaveRequests || []))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [canManage]);
+      .then((json) => { if (request === latest.current) setRequests(json.leaveRequests || []); })
+      .catch((err) => { if (request === latest.current) setError(err.message); })
+      .finally(() => { if (request === latest.current) setLoading(false); });
+  }, [canManage, pendingOnly]);
 
   useEffect(load, [load]);
 
@@ -56,6 +64,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to submit');
       setForm({ userId: '', fromDate: '', toDate: '', leaveType: 'paid', reason: '' });
+      refreshWaiting?.();
       load();
     } catch (err) {
       toast.error(err.message);
@@ -74,6 +83,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to update');
+      refreshWaiting?.();
       load();
     } catch (err) {
       toast.error(err.message);
@@ -86,6 +96,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
       const res = await fetch(`/api/stock/attendance/leave/${req.id}`, { method: 'DELETE' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to withdraw');
+      refreshWaiting?.();
       load();
     } catch (err) {
       toast.error(err.message);
@@ -93,7 +104,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <ReasonDialog request={confirm} onClose={() => setConfirm(null)} />
       <form onSubmit={submit} className={CLASSES.card}>
         <h2 className={CLASSES.title}>{canManage ? t('recordLeave') : t('requestLeave')}</h2>
@@ -116,28 +127,16 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
           ) : null}
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="leave-from">{t('from')}</label>
-            {/* Native date input: no picker library needed, and it is the
-                better mobile experience on the phones staff actually use. */}
-            <input
-              id="leave-from"
-              type="date"
-              required
+            <DateInput id="leave-from" required
               value={form.fromDate}
-              onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))}
-              className={FORM_INPUT_CLASS}
-            />
+              onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
           </div>
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="leave-to">{t('to')}</label>
-            <input
-              id="leave-to"
-              type="date"
-              required
+            <DateInput id="leave-to" required
               min={form.fromDate || undefined}
               value={form.toDate}
-              onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))}
-              className={FORM_INPUT_CLASS}
-            />
+              onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))} />
           </div>
           <div>
             <label className={FORM_LABEL_CLASS} htmlFor="leave-type">{t('type')}</label>
@@ -171,17 +170,21 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
         {error ? <p className="mt-2 text-xs font-bold text-rose-500">{error}</p> : null}
       </form>
 
-      <div className={CLASSES.card}>
-        <h2 className={CLASSES.title}>{canManage ? t('allRequests') : t('myRequests')}</h2>
+      <div className={`${CLASSES.card} ${pendingOnly ? 'order-first' : ''}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={CLASSES.title}>{canManage ? t(pendingOnly ? 'status_pending' : 'allRequests') : t('myRequests')} {pendingOnly && !loading && `· ${pending.length}`}</h2>
+          {canManage && <button type="button" onClick={() => onPendingChange(!pendingOnly)}
+            className={PILL_BUTTON_CLASS}>
+            {pendingOnly ? t('allRequests') : t('status_pending')} {!pendingOnly && !loading && `· ${pending.length}`}
+          </button>}
+        </div>
         <div className="mt-4 space-y-2">
           {loading ? (
-            <div className="space-y-2" aria-busy="true">
-              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 rounded-lg" />)}
-            </div>
-          ) : !requests.length ? (
+            <Loading rows={3} />
+          ) : !visible.length ? (
             <p className="py-8 text-center text-xs font-bold text-slate-500">{t('noRequests')}</p>
           ) : (
-            requests.map((req) => (
+            visible.map((req) => (
               <article
                 key={req.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 p-4"
@@ -192,7 +195,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                     <span className="ml-2 text-xs font-medium text-slate-500">{t(`leave_${req.leave_type}`)}</span>
                   </p>
                   <p className="mt-1 text-[11px] font-bold tabular-nums text-slate-500">
-                    {req.from_date} → {req.to_date}
+                    {displayDate(req.from_date)}{req.from_date !== req.to_date && ' – ' + displayDate(req.to_date)}
                     {req.reason ? ` · ${req.reason}` : ''}
                   </p>
                 </div>
@@ -208,7 +211,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                     <button
                       type="button"
                       onClick={() => setConfirm({
-                        title: t('withdrawConfirm', { date: req.from_date }),
+                        title: t('withdrawConfirm', { date: displayDate(req.from_date) }),
                         inputType: 'none',
                         confirmText: t('withdraw'),
                         tone: 'rose',
@@ -224,18 +227,18 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
                       <button
                         type="button"
                         onClick={() => decide(req.id, 'approved')}
-                        className="rounded-lg bg-muted p-2 text-emerald-600 transition hover:bg-border"
+                        className={`${PILL_BUTTON_CLASS} w-9 !px-0 !text-emerald-700 dark:!text-emerald-400 [@media(pointer:coarse)]:w-11`}
                         aria-label={`Approve leave for ${req.user_name}`}
                       >
-                        <Check className="h-3.5 w-3.5" />
+                        <Check />
                       </button>
                       <button
                         type="button"
                         onClick={() => decide(req.id, 'rejected')}
-                        className="rounded-lg bg-muted p-2 text-rose-600 transition hover:bg-border"
+                        className={`${PILL_BUTTON_CLASS} w-9 !px-0 !text-rose-700 dark:!text-rose-400 [@media(pointer:coarse)]:w-11`}
                         aria-label={`Reject leave for ${req.user_name}`}
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X />
                       </button>
                     </>
                   ) : null}

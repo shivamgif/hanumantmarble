@@ -5,6 +5,7 @@ import { Clock, XCircle, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { plainError } from '@/lib/plain-error.mjs';
 import { Checkmark } from '@/components/ui/motion';
+import { tr } from '@/lib/translations';
 
 const ICONS = {
   reminder: <Clock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />,
@@ -48,7 +49,7 @@ function ToastItem({ toast, onDismiss, paused, style, measure }) {
     <li
       ref={ref}
       style={style}
-      className="pointer-events-auto absolute inset-x-0 top-0 flex items-start gap-2 rounded-lg border border-border bg-popover px-4 py-2 text-popover-foreground shadow-float origin-top transition-[transform,opacity] duration-200 ease-out animate-in fade-in-0 slide-in-from-top-2 motion-reduce:animate-none motion-reduce:transition-none sm:bottom-0 sm:top-auto sm:origin-bottom sm:slide-in-from-bottom-2"
+      className="pointer-events-auto absolute inset-x-0 bottom-0 flex items-start gap-2 rounded-lg border border-border bg-popover px-4 py-2 text-popover-foreground shadow-float origin-bottom transition-[transform,opacity] duration-200 ease-out animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none motion-reduce:transition-none"
       role={toast.type === 'error' ? 'alert' : 'status'}
     >
       <span className="flex h-5 items-center">{ICONS[toast.type] ?? ICONS.success}</span>
@@ -111,9 +112,9 @@ export function Toaster({ reminder = null }) {
   }, [open]);
 
   // Newest in front. Closed, the older ones tuck behind it as thin edges;
-  // open (hover, focus, or a tap on a phone), they fan out into a list. Phones
-  // stack from the top, clear of the save bars at the bottom of forms and
-  // sheets; wider screens from the bottom right. --dir flips the direction.
+  // open (hover, focus, or a tap on a phone), they fan out into a list. Always
+  // from the bottom, growing upwards: on phones above the bottom bar, which also
+  // clears a form's save row.  --dir is that direction.
   const shown = showReminder ? [reminder] : [...items].reverse();
   let offset = 0;
   const placed = shown.map((item, i) => {
@@ -128,8 +129,8 @@ export function Toaster({ reminder = null }) {
     <section
       ref={stackRef}
       data-toasts=""
-      aria-label="Notifications"
-      className="pointer-events-none print:hidden fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[9999] [--dir:1] sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-auto sm:w-96 sm:[--dir:-1]"
+      aria-label={tr('Notifications')}
+      className="pointer-events-none print:hidden fixed inset-x-3 bottom-[calc(var(--stock-dock,0px)+0.75rem)] z-[9999] [--dir:-1] sm:inset-x-auto sm:right-6 sm:w-96 lg:bottom-6"
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen(true); }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') setOpen(false); }}
       onFocus={() => setOpen(true)}

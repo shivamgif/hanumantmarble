@@ -1,11 +1,13 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Crosshair, MapPin, Plus, RotateCcw } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { GST_STATES, PLACEHOLDER_GSTIN } from '@/lib/gst-invoice.mjs';
+import { tr } from '@/lib/translations';
 
 /**
  * Branches — add a site, set its geofence anchor, retire it.
@@ -40,7 +42,7 @@ function useMyLocation(onFix) {
 
   function locate() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.warning('This browser cannot report a location.');
+      toast.warning(tr('This browser cannot report a location.'));
       return;
     }
     setLocating(true);
@@ -53,8 +55,8 @@ function useMyLocation(onFix) {
       (err) => {
         toast.warning(
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission denied. Allow it, or type the coordinates.'
-            : 'Could not get a location fix. Try outdoors, or type the coordinates.'
+            ? tr('Location permission denied. Allow it, or type the coordinates.')
+            : tr('Could not get a location fix. Try outdoors, or type the coordinates.')
         );
         setLocating(false);
       },
@@ -93,17 +95,17 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[12rem] flex-1">
           <label className={FORM_LABEL_CLASS} htmlFor={`name-${branch.id}`}>
-            Name
+            {tr('Name')}
             <span
               className={`ml-2 rounded-lg px-2 py-1 text-xs font-semibold ${
                 configured ? 'bg-muted text-emerald-600' : 'bg-muted text-amber-600'
               }`}
             >
-              {configured ? 'Fenced' : 'No fence'}
+              {configured ? tr('Fenced') : tr('No fence')}
             </span>
             {!branch.isActive ? (
               <span className="ml-2 rounded-lg bg-slate-500/10 px-2 py-1 text-xs font-medium text-slate-500">
-                Retired
+                {tr('Retired')}
               </span>
             ) : null}
           </label>
@@ -118,7 +120,7 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
         </div>
 
         <div>
-          <label className={FORM_LABEL_CLASS} htmlFor={`type-${branch.id}`}>Type</label>
+          <label className={FORM_LABEL_CLASS} htmlFor={`type-${branch.id}`}>{tr('Type')}</label>
           <SelectField
             id={`type-${branch.id}`}
             value={locationType}
@@ -126,25 +128,25 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
             className={FORM_INPUT_CLASS}
           >
             {BRANCH_TYPES.map((type) => (
-              <option key={type} value={type}>{TYPE_LABELS[type]}</option>
+              <option key={type} value={type}>{tr(TYPE_LABELS[type])}</option>
             ))}
             {/* A row may already carry a type this form does not offer. */}
             {!BRANCH_TYPES.includes(locationType) ? (
-              <option value={locationType}>{TYPE_LABELS[locationType] || locationType}</option>
+              <option value={locationType}>{tr(TYPE_LABELS[locationType] || locationType)}</option>
             ) : null}
           </SelectField>
         </div>
 
         {businesses ? (
           <div>
-            <label className={FORM_LABEL_CLASS} htmlFor={`business-${branch.id}`}>Business (GSTIN)</label>
+            <label className={FORM_LABEL_CLASS} htmlFor={`business-${branch.id}`}>{tr('Business (GSTIN)')}</label>
             <SelectField
               id={`business-${branch.id}`}
               value={businessId}
               onChange={(e) => setBusinessId(e.target.value)}
               className={FORM_INPUT_CLASS}
             >
-              <option value="">None — cannot invoice</option>
+              <option value="">{tr('None — cannot invoice')}</option>
               {businesses.map((biz) => (
                 <option key={biz.id} value={String(biz.id)}>{biz.legalName} · {biz.gstin}</option>
               ))}
@@ -153,7 +155,7 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
         ) : null}
 
         <div className="w-32">
-          <label className={FORM_LABEL_CLASS} htmlFor={`lat-${branch.id}`}>Latitude</label>
+          <label className={FORM_LABEL_CLASS} htmlFor={`lat-${branch.id}`}>{tr('Latitude')}</label>
           <input
             id={`lat-${branch.id}`}
             inputMode="decimal"
@@ -164,7 +166,7 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
           />
         </div>
         <div className="w-32">
-          <label className={FORM_LABEL_CLASS} htmlFor={`lng-${branch.id}`}>Longitude</label>
+          <label className={FORM_LABEL_CLASS} htmlFor={`lng-${branch.id}`}>{tr('Longitude')}</label>
           <input
             id={`lng-${branch.id}`}
             inputMode="decimal"
@@ -177,7 +179,7 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
 
         <button type="button" onClick={locate} disabled={locating} className={PILL_BUTTON_CLASS}>
           <Crosshair className="h-3.5 w-3.5" />
-          {locating ? 'Locating…' : 'Use my location'}
+          {locating ? tr('Locating…') : tr('Use my location')}
         </button>
         <button
           type="button"
@@ -194,19 +196,19 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
           className={PILL_PRIMARY_BUTTON_CLASS}
         >
           <MapPin className="h-3.5 w-3.5" />
-          Save
+          {tr('Save')}
         </button>
 
         {/* Retire, never delete: shipments, movements and past attendance all
             point at this row. */}
         {branch.isActive ? (
           <button type="button" onClick={onRetire} className={PILL_BUTTON_CLASS}>
-            Retire
+            {tr('Retire')}
           </button>
         ) : (
           <button type="button" onClick={onRestore} className={PILL_BUTTON_CLASS}>
             <RotateCcw className="h-3.5 w-3.5" />
-            Restore
+            {tr('Restore')}
           </button>
         )}
       </div>
@@ -214,8 +216,8 @@ function BranchRow({ branch, businesses, onSave, onRetire, onRestore, onLoadsInA
       {branch.isActive && ['warehouse', 'yard'].includes(branch.locationType) ? (
         <label className="mt-2 flex items-center gap-2 text-sm text-foreground">
           <input type="checkbox" checked={branch.loadsInApp} onChange={(e) => onLoadsInApp(e.target.checked)} />
-          Trucks load here in the app
-          <span className="text-xs text-muted-foreground">(Tally invoices from here appear in To load)</span>
+          {tr('Trucks load here in the app')}
+          <span className="text-xs text-muted-foreground">{tr('(Tally invoices from here appear in To load)')}</span>
         </label>
       ) : null}
     </div>
@@ -257,11 +259,11 @@ function BusinessForm({ business, canManage, onSubmit, onToggleActive, onCancel 
     >
       {business?.gstin === PLACEHOLDER_GSTIN ? (
         <p className="mb-2 text-[11px] font-bold text-amber-600">
-          Placeholder GSTIN — enter the real one before approving any invoice.
+          {tr('Placeholder GSTIN — enter the real one before approving any invoice.')}
         </p>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="sm:col-span-2">{label('legalName', 'Legal name')}<input required {...field('legalName')} /></div>
+        <div className="sm:col-span-2">{label('legalName', tr('Legal name'))}<input required {...field('legalName')} /></div>
         <div>
           {label('gstin', 'GSTIN')}
           <input
@@ -278,27 +280,27 @@ function BusinessForm({ business, canManage, onSubmit, onToggleActive, onCancel 
           />
         </div>
         <div>
-          {label('stateCode', 'State')}
+          {label('stateCode', tr('State'))}
           <SelectField required {...field('stateCode')}>
-            <option value="" disabled>Select state</option>
+            <option value="" disabled>{tr('Select state')}</option>
             {Object.entries(GST_STATES).map(([code, name]) => (
               <option key={code} value={code}>{code} · {name}</option>
             ))}
           </SelectField>
         </div>
-        <div className="sm:col-span-2">{label('address', 'Registered address')}<textarea rows={2} {...field('address')} /></div>
-        <div>{label('tradeName', 'Trade name')}<input {...field('tradeName')} placeholder="Optional" /></div>
-        <div>{label('invoicePrefix', 'Invoice prefix')}<input required maxLength={4} {...field('invoicePrefix')} placeholder="INV" /></div>
-        <div>{label('phone', 'Phone')}<input {...field('phone')} /></div>
-        <div>{label('email', 'Email')}<input type="email" {...field('email')} /></div>
-        <div>{label('bankName', 'Bank')}<input {...field('bankName')} /></div>
-        <div>{label('bankAccount', 'Account no.')}<input {...field('bankAccount')} /></div>
+        <div className="sm:col-span-2">{label('address', tr('Registered address'))}<textarea rows={2} {...field('address')} /></div>
+        <div>{label('tradeName', tr('Trade name'))}<input {...field('tradeName')} placeholder={tr('Optional')} /></div>
+        <div>{label('invoicePrefix', tr('Invoice prefix'))}<input required maxLength={4} {...field('invoicePrefix')} placeholder="INV" /></div>
+        <div>{label('phone', tr('Phone'))}<input {...field('phone')} /></div>
+        <div>{label('email', tr('Email'))}<input type="email" {...field('email')} /></div>
+        <div>{label('bankName', tr('Bank'))}<input {...field('bankName')} /></div>
+        <div>{label('bankAccount', tr('Account no.'))}<input {...field('bankAccount')} /></div>
         <div>{label('bankIfsc', 'IFSC')}<input {...field('bankIfsc')} /></div>
         {/* The e-invoice and e-way bill portals need a structured address. */}
-        <div>{label('city', 'City')}<input required {...field('city')} placeholder="City" /></div>
-        <div>{label('pincode', 'PIN code')}<input required inputMode="numeric" maxLength={6} {...field('pincode')} /></div>
-        <div>{label('upiId', 'UPI ID (payment QR)')}<input {...field('upiId')} placeholder="name@bank" /></div>
-        <div>{label('ewbThreshold', 'E-way bill above ₹')}<input inputMode="decimal" {...field('ewbThreshold')} /></div>
+        <div>{label('city', tr('City'))}<input required {...field('city')} placeholder={tr('City')} /></div>
+        <div>{label('pincode', tr('PIN code'))}<input required inputMode="numeric" maxLength={6} {...field('pincode')} /></div>
+        <div>{label('upiId', tr('UPI ID (payment QR)'))}<input {...field('upiId')} placeholder="name@bank" /></div>
+        <div>{label('ewbThreshold', tr('E-way bill above ₹'))}<input inputMode="decimal" {...field('ewbThreshold')} /></div>
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <input
             type="checkbox"
@@ -306,20 +308,20 @@ function BusinessForm({ business, canManage, onSubmit, onToggleActive, onCancel 
             disabled={!canManage}
             onChange={(e) => setForm((f) => ({ ...f, einvoiceEnabled: e.target.checked }))}
           />
-          E-invoicing (IRN) on B2B invoices — required above ₹5 crore turnover
+          {tr('E-invoicing (IRN) on B2B invoices — required above ₹5 crore turnover')}
         </label>
       </div>
       {canManage ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="submit" disabled={business && !dirty} className={PILL_PRIMARY_BUTTON_CLASS}>
             {business ? <Building2 className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            {business ? 'Save business' : 'Add business'}
+            {business ? tr('Save business') : tr('Add business')}
           </button>
-          {onCancel ? <button type="button" onClick={onCancel} className={PILL_BUTTON_CLASS}>Cancel</button> : null}
+          {onCancel ? <button type="button" onClick={onCancel} className={PILL_BUTTON_CLASS}>{tr('Cancel')}</button> : null}
           {/* Retire, never delete: issued invoices point at this row. */}
           {business ? (
             <button type="button" onClick={onToggleActive} className={PILL_BUTTON_CLASS}>
-              {business.isActive ? 'Retire' : <><RotateCcw className="h-3.5 w-3.5" /> Restore</>}
+              {business.isActive ? tr('Retire') : <><RotateCcw className="h-3.5 w-3.5" />{tr(' Restore')}</>}
             </button>
           ) : null}
         </div>
@@ -347,7 +349,7 @@ export function BranchesPanel({ onChanged }) {
     fetch('/api/stock/locations?includeInactive=true', { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'Failed to load branches');
+        if (!res.ok) throw new Error(json.error || tr('Failed to load branches'));
         return json;
       })
       .then((json) => {
@@ -371,7 +373,7 @@ export function BranchesPanel({ onChanged }) {
         ...options,
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Request failed');
+      if (!res.ok) throw new Error(json.error || tr('Request failed'));
       toast.success(successMessage);
       load();
       onChanged?.();
@@ -384,10 +386,9 @@ export function BranchesPanel({ onChanged }) {
 
   return (
     <div className={CLASSES.card}>
-      <h2 className={CLASSES.title}>Branches</h2>
+      <h2 className={CLASSES.title}>{tr('Branches')}</h2>
       <p className="mt-1 text-[11px] font-bold text-slate-500">
-        Every place people work. Coordinates are the geofence anchor and are also how a phone punch works out which
-        branch someone is at — a branch with no coordinates has no fence and cannot be detected automatically.
+        {tr('Every place people work. Coordinates are the geofence anchor and are also how a phone punch works out which branch someone is at — a branch with no coordinates has no fence and cannot be detected automatically.')}
       </p>
 
       {canManage ? (
@@ -397,14 +398,14 @@ export function BranchesPanel({ onChanged }) {
             e.preventDefault();
             send(
               { method: 'POST', body: JSON.stringify(form) },
-              `Branch "${form.name.trim()}" added`
+              tr`Branch "${form.name.trim()}" added`
             ).then((json) => {
               if (json) setForm({ name: '', locationType: 'warehouse', latitude: '', longitude: '' });
             });
           }}
         >
           <div className="min-w-[10rem] flex-1">
-            <label className={FORM_LABEL_CLASS} htmlFor="branch-name">Branch name</label>
+            <label className={FORM_LABEL_CLASS} htmlFor="branch-name">{tr('Branch name')}</label>
             <input
               id="branch-name"
               required
@@ -415,7 +416,7 @@ export function BranchesPanel({ onChanged }) {
             />
           </div>
           <div>
-            <label className={FORM_LABEL_CLASS} htmlFor="branch-type">Type</label>
+            <label className={FORM_LABEL_CLASS} htmlFor="branch-type">{tr('Type')}</label>
             <SelectField
               id="branch-type"
               value={form.locationType}
@@ -423,45 +424,44 @@ export function BranchesPanel({ onChanged }) {
               className={FORM_INPUT_CLASS}
             >
               {BRANCH_TYPES.map((type) => (
-                <option key={type} value={type}>{TYPE_LABELS[type]}</option>
+                <option key={type} value={type}>{tr(TYPE_LABELS[type])}</option>
               ))}
             </SelectField>
           </div>
           <div className="w-32">
-            <label className={FORM_LABEL_CLASS} htmlFor="branch-lat">Latitude</label>
+            <label className={FORM_LABEL_CLASS} htmlFor="branch-lat">{tr('Latitude')}</label>
             <input
               id="branch-lat"
               inputMode="decimal"
               value={form.latitude}
               onChange={(e) => setForm((f) => ({ ...f, latitude: e.target.value }))}
               className={FORM_INPUT_CLASS}
-              placeholder="Optional"
+              placeholder={tr('Optional')}
             />
           </div>
           <div className="w-32">
-            <label className={FORM_LABEL_CLASS} htmlFor="branch-lng">Longitude</label>
+            <label className={FORM_LABEL_CLASS} htmlFor="branch-lng">{tr('Longitude')}</label>
             <input
               id="branch-lng"
               inputMode="decimal"
               value={form.longitude}
               onChange={(e) => setForm((f) => ({ ...f, longitude: e.target.value }))}
               className={FORM_INPUT_CLASS}
-              placeholder="Optional"
+              placeholder={tr('Optional')}
             />
           </div>
           <button type="button" onClick={locate} disabled={locating} className={PILL_BUTTON_CLASS}>
             <Crosshair className="h-3.5 w-3.5" />
-            {locating ? 'Locating…' : 'Use my location'}
+            {locating ? tr('Locating…') : tr('Use my location')}
           </button>
           <button type="submit" className={PILL_PRIMARY_BUTTON_CLASS}>
             <Plus className="h-3.5 w-3.5" />
-            Add branch
+            {tr('Add branch')}
           </button>
 
           {form.locationType === 'showroom' ? (
             <p className="w-full text-[11px] font-bold text-amber-600">
-              Note: showroom stock counters are company-wide, so a second showroom shares one stock pool. Attendance and
-              geofencing are per branch either way.
+              {tr('Note: showroom stock counters are company-wide, so a second showroom shares one stock pool. Attendance and geofencing are per branch either way.')}
             </p>
           ) : null}
         </form>
@@ -469,9 +469,9 @@ export function BranchesPanel({ onChanged }) {
 
       {businesses ? (
         <div className="mt-4 space-y-2">
-          <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Businesses (GSTIN)</h3>
+          <h3 className="text-sm font-semibold text-foreground">{tr('Businesses (GSTIN)')}</h3>
           <p className="text-[11px] font-bold text-slate-500">
-            The legal entities that issue invoices. Each branch below trades under one of them.
+            {tr('The legal entities that issue invoices. Each branch below trades under one of them.')}
           </p>
           {businesses.map((business) => (
             <BusinessForm
@@ -481,14 +481,14 @@ export function BranchesPanel({ onChanged }) {
               onSubmit={(form) =>
                 send(
                   { method: 'PATCH', body: JSON.stringify({ businessId: business.id, ...form }) },
-                  `Saved ${form.legalName}`,
+                  tr`Saved ${form.legalName}`,
                   '/api/stock/businesses'
                 )
               }
               onToggleActive={() =>
                 send(
                   { method: 'PATCH', body: JSON.stringify({ businessId: business.id, isActive: !business.isActive }) },
-                  business.isActive ? `${business.legalName} retired` : `${business.legalName} restored`,
+                  business.isActive ? tr`${business.legalName} retired` : tr`${business.legalName} restored`,
                   '/api/stock/businesses'
                 )
               }
@@ -499,14 +499,14 @@ export function BranchesPanel({ onChanged }) {
               canManage
               onCancel={businesses.length ? () => setAddingBusiness(false) : null}
               onSubmit={async (form) => {
-                const ok = await send({ method: 'POST', body: JSON.stringify(form) }, `Business "${form.legalName}" added`, '/api/stock/businesses');
+                const ok = await send({ method: 'POST', body: JSON.stringify(form) }, tr`Business "${form.legalName}" added`, '/api/stock/businesses');
                 if (ok) setAddingBusiness(false);
                 return ok;
               }}
             />
           ) : canManage ? (
             <button type="button" onClick={() => setAddingBusiness(true)} className={PILL_BUTTON_CLASS}>
-              <Plus className="h-3.5 w-3.5" /> Add another business (another GSTIN)
+              <Plus className="h-3.5 w-3.5" />{tr(' Add another business (another GSTIN)')}
             </button>
           ) : null}
         </div>
@@ -514,9 +514,9 @@ export function BranchesPanel({ onChanged }) {
 
       <div className="mt-4 space-y-2">
         {loading ? (
-          <p className="py-8 text-center text-xs font-bold text-slate-400">Loading…</p>
+          <Loading className="h-40" />
         ) : !branches.length ? (
-          <p className="py-8 text-center text-xs font-bold text-slate-400">No branches yet.</p>
+          <p className="py-8 text-center text-xs font-bold text-slate-400">{tr('No branches yet.')}</p>
         ) : (
           branches.map((branch) => (
             <BranchRow
@@ -527,26 +527,26 @@ export function BranchesPanel({ onChanged }) {
                 send(
                   { method: 'PATCH', body: JSON.stringify({ locationId: branch.id, ...changes }) },
                   changes.name && changes.name !== branch.name
-                    ? `Renamed to "${changes.name}"`
-                    : `Saved ${branch.name}`
+                    ? tr`Renamed to "${changes.name}"`
+                    : tr`Saved ${branch.name}`
                 )
               }
               onRetire={() =>
                 send(
                   { method: 'PATCH', body: JSON.stringify({ locationId: branch.id, isActive: false }) },
-                  `${branch.name} retired. Its past records are untouched.`
+                  tr`${branch.name} retired. Its past records are untouched.`
                 )
               }
               onLoadsInApp={(on) =>
                 send(
                   { method: 'PATCH', body: JSON.stringify({ locationId: branch.id, loadsInApp: on }) },
-                  on ? `Trucks load at ${branch.name} in the app` : `${branch.name}: To load switched off; its open items are gone`
+                  on ? tr`Trucks load at ${branch.name} in the app` : tr`${branch.name}: To load switched off; its open items are gone`
                 )
               }
               onRestore={() =>
                 send(
                   { method: 'PATCH', body: JSON.stringify({ locationId: branch.id, isActive: true }) },
-                  `${branch.name} restored`
+                  tr`${branch.name} restored`
                 )
               }
             />

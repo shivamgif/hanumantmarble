@@ -9,17 +9,13 @@ import { Ban, Check, ExternalLink, X } from 'lucide-react';
 import { computeInvoiceTotals } from '@/lib/gst-invoice.mjs';
 import { CUSTOMER_DEBIT_REASONS, NOTE_REASONS, withQtyRate } from '@/lib/notes.mjs';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Badge } from '@/components/ui/badge';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { formatRupees } from './invoice-form';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, formatDateTime, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
 
-export const STATUS_TONE = {
-  pending: 'bg-muted text-amber-700 dark:text-amber-400',
-  approved: 'bg-muted text-emerald-700 dark:text-emerald-400',
-  dispatched: 'bg-muted text-sky-700 dark:text-sky-400',
-  part_sent: 'bg-muted text-violet-700 dark:text-violet-400',
-  rejected: 'bg-muted text-rose-700 dark:text-rose-400',
-  cancelled: 'bg-slate-500/10 text-slate-500',
-};
+/** How each status reads as a Badge, here and in the invoice list. */
+export const STATUS_BADGE = { pending: 'pending', approved: 'approved', dispatched: 'approved', part_sent: 'pending', rejected: 'rejected', cancelled: 'neutral' };
 
 async function readJson(response) {
   const json = await response.json().catch(() => ({}));
@@ -203,9 +199,11 @@ export function NoteSheet({ request, onClose, onSaved, t }) {
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={1000} className={FORM_INPUT_CLASS} />
             </label>
 
-            <button type="submit" disabled={submitting || !picked.length} className={PILL_PRIMARY_BUTTON_CLASS}>
-              {submitting ? t('submitting') : t('submitEstimate')}
-            </button>
+            <div className={FORM_ACTIONS_CLASS}>
+              <button type="submit" disabled={submitting || !picked.length} className={PILL_PRIMARY_BUTTON_CLASS}>
+                {submitting ? t('submitting') : t('submitEstimate')}
+              </button>
+            </div>
           </form>
         )}
       </SheetContent>
@@ -231,14 +229,38 @@ export function NotesList({ notes, accessUser, isApprover, busyId, onAct, setRea
         const rights = noteRights(note, accessUser, isApprover);
         const busy = busyId === `note-${note.id}`;
         const label = note.note_number || `${t(note.kind === 'debit' ? 'debitNote' : 'creditNote')} #${note.id}`;
+        const reject = () => setReasonDialog({
+          title: t('reject'),
+          description: `${note.party_name} · ${formatRupees(note.grand_total)}`,
+          placeholder: t('rejectNoteReason'),
+          required: true,
+          confirmText: t('reject'),
+          tone: 'rose',
+          onSubmit: (reason) => onAct(note, 'reject', { reason }),
+        });
+        const cancel = () => setReasonDialog({
+          title: t('cancel'),
+          description: `${label} · ${t('cancelNoteConfirm')}`,
+          placeholder: t('notes'),
+          confirmText: t('cancel'),
+          tone: 'rose',
+          onSubmit: () => onAct(note, 'cancel'),
+        });
         return (
-          <li key={note.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4">
+          <SwipeRow key={note.id} actions={(
+            <>
+              <SwipeAction as={Link} icon={ExternalLink} label={t('open')} name={label} href={`/stock/invoices/notes/${note.id}`} />
+              {rights.review ? <SwipeAction icon={X} label={t('reject')} name={label} tone="danger" disabled={busy} onClick={reject} /> : null}
+              {rights.cancel ? <SwipeAction icon={Ban} label={t('cancel')} name={label} tone="danger" disabled={busy} onClick={cancel} /> : null}
+            </>
+          )}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <div className="min-w-[12rem] flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{label}</span>
-                <span className={`rounded-lg px-2 py-1 text-xs font-medium ${STATUS_TONE[note.status]}`}>{t(note.status)}</span>
+                <Link href={`/stock/invoices/notes/${note.id}`} className="text-sm font-medium text-slate-900 hover:underline dark:text-slate-100">{label}</Link>
+                <Badge variant={STATUS_BADGE[note.status] || 'neutral'}>{t(note.status)}</Badge>
                 {note.status === 'approved' && note.einvoice_status === 'pending' ? (
-                  <span className="rounded-lg bg-muted px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-400">{t('irnPending')}</span>
+                  <Badge variant="rejected">{t('irnPending')}</Badge>
                 ) : null}
               </div>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
@@ -249,52 +271,25 @@ export function NotesList({ notes, accessUser, isApprover, busyId, onAct, setRea
               </p>
             </div>
             <span className="text-sm font-semibold tabular-nums">{formatRupees(note.grand_total)}</span>
-            <div className="flex flex-wrap gap-2">
-              <Link href={`/stock/invoices/notes/${note.id}`} className={PILL_BUTTON_CLASS}>
-                <ExternalLink className="h-3.5 w-3.5" /> {t('open')}
-              </Link>
+            <div className="flex flex-wrap gap-2 empty:hidden">
               {rights.review ? (
                 <>
                   <button type="button" disabled={busy} onClick={() => onAct(note, 'approve')} className={PILL_PRIMARY_BUTTON_CLASS}>
                     <Check className="h-3.5 w-3.5" /> {t('approve')}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={PILL_BUTTON_CLASS}
-                    onClick={() => setReasonDialog({
-                      title: t('reject'),
-                      description: `${note.party_name} · ${formatRupees(note.grand_total)}`,
-                      placeholder: t('rejectNoteReason'),
-                      required: true,
-                      confirmText: t('reject'),
-                      tone: 'rose',
-                      onSubmit: (reason) => onAct(note, 'reject', { reason }),
-                    })}
-                  >
+                  <button type="button" disabled={busy} onClick={reject} className={`${PILL_BUTTON_CLASS} max-md:hidden`}>
                     <X className="h-3.5 w-3.5" /> {t('reject')}
                   </button>
                 </>
               ) : null}
               {rights.cancel ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={PILL_BUTTON_CLASS}
-                  onClick={() => setReasonDialog({
-                    title: t('cancel'),
-                    description: `${label} · ${t('cancelNoteConfirm')}`,
-                    placeholder: t('notes'),
-                    confirmText: t('cancel'),
-                    tone: 'rose',
-                    onSubmit: () => onAct(note, 'cancel'),
-                  })}
-                >
+                <button type="button" disabled={busy} onClick={cancel} className={`${PILL_BUTTON_CLASS} max-md:hidden`}>
                   <Ban className="h-3.5 w-3.5" /> {t('cancel')}
                 </button>
               ) : null}
             </div>
-          </li>
+          </div>
+          </SwipeRow>
         );
       })}
     </ul>

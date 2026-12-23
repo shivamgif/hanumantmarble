@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { COMMANDS } from '@/components/stock/layout/StockTopbar';
-import { isBareKey, matchesKey, parentPath, tabIndexFor } from '@/lib/shortcuts.mjs';
+import { isBareKey, matchesKey, newCommandFor, openNew, parentPath, tabIndexFor } from '@/lib/shortcuts.mjs';
 
 // Fields Enter walks through, Tally-style. Popover triggers (date pickers) count.
 const FIELDS = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]), button[aria-haspopup]:not([disabled])';
@@ -111,16 +111,18 @@ export function useStockShortcuts({ dashboardSearchRef, accessRole }) {
         return;
       }
 
-      // N: the page's own "new" button (New dispatch, New estimate, …), which
-      // marks itself aria-keyshortcuts="N". The one on screen wins, so the key
-      // follows the tab you are on without this hook knowing the pages.
+      // N: the page's own "new" button (New voucher, Add entry), which marks
+      // itself aria-keyshortcuts="N"; else the voucher the page is about; else
+      // the top bar's New menu.
       if (bare && event.key.toLowerCase() === 'n') {
-        const button = [...document.querySelectorAll('[aria-keyshortcuts="N"]')]
-          .find((el) => !el.disabled && el.getClientRects().length);
-        if (button) {
-          event.preventDefault();
-          button.click();
-        }
+        const buttons = [...document.querySelectorAll('[aria-keyshortcuts="N"]')]
+          .filter((el) => !el.disabled && el.getClientRects().length);
+        const own = buttons.find((el) => !el.closest('.glass-bar'));
+        const id = newCommandFor(window.location.pathname, window.location.search);
+        const cmd = !own && COMMANDS.find((c) => c.id === id && c.show(getRoleFlags(accessRole), accessRole));
+        event.preventDefault();
+        if (cmd) openNew(router, cmd.href);
+        else (own || buttons[0])?.click();
         return;
       }
 
@@ -129,7 +131,7 @@ export function useStockShortcuts({ dashboardSearchRef, accessRole }) {
       if (tabIndex >= 0) {
         const track = [...document.querySelectorAll('.tab-scroll')].find((el) => el.getClientRects().length);
         // TabTrack assigns numbers to the controls and skips its decorative chip.
-        const tab = track?.querySelector(`:scope > [aria-keyshortcuts="${tabIndex + 1}"]`);
+        const tab = track?.querySelector(`[aria-keyshortcuts="${tabIndex + 1}"]`);
         if (tab && !tab.disabled) {
           event.preventDefault();
           tab.click();
@@ -149,7 +151,7 @@ export function useStockShortcuts({ dashboardSearchRef, accessRole }) {
       const cmd = COMMANDS.find((c) => matchesKey(c.shortcut, event) && (!c.show || c.show(flags, accessRole)));
       if (cmd) {
         event.preventDefault();
-        router.push(cmd.href);
+        openNew(router, cmd.href);
       }
     }
 

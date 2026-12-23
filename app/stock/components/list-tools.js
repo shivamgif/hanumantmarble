@@ -1,14 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { Download, PackageCheck } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, PackageCheck } from 'lucide-react';
 import { SelectField } from '@/components/ui/select';
 import { exportToCSV, fetchAllPages, LIST_PERIODS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { tr } from '@/lib/translations';
 
 /** How far back the dispatch or purchase list goes. */
 export function PeriodSelect({ value, onChange, t }) {
   return (
-    <SelectField aria-label={t('period')} value={value || 'all'} onChange={(event) => onChange(event.target.value === 'all' ? '' : event.target.value)} className="h-10 w-auto shrink-0 text-[13px] font-medium">
+    <SelectField aria-label={t('period')} value={value || 'all'} onChange={(event) => onChange(event.target.value === 'all' ? '' : event.target.value)} className="h-9 w-auto shrink-0 text-[13px] font-medium">
       {LIST_PERIODS.map((days) => <option key={days || 'all'} value={days || 'all'}>{t(`period_${days || 'all'}`)}</option>)}
     </SelectField>
   );
@@ -34,6 +35,32 @@ export function ExportButton({ fetchPage, rowsKey, filename, columns, onToast, t
       <Download className="h-4 w-4" />
       {t(busy ? 'exporting' : 'exportCsv')}
     </button>
+  );
+}
+
+/** What a purchase or dispatch carries, each part in its own unit. Broken tiles only when there are some. */
+export function ShipmentQty({ row, t }) {
+  const parts = [
+    [row.total_sqft_qty, tr('sqft')], [row.total_bag_qty, t('bagsUnit')], [row.total_whole_qty, t('boxes').toLowerCase()], [row.total_broken_qty, t('brokenShort')],
+  ].filter(([n]) => Number(n) > 0);
+  return (parts.length ? parts : [[0, t('boxes').toLowerCase()]]).map(([n, unit]) => (
+    <span key={unit} className="whitespace-nowrap font-medium tabular-nums text-foreground">
+      {Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs font-normal text-muted-foreground">{unit}</span>
+    </span>
+  ));
+}
+
+/** A table's column name; pressing it sorts, and the arrow shows which way. */
+export function SortHead({ id, label, align, title, sort, onSort }) {
+  const on = sort.key === id;
+  const Arrow = on && sort.direction === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <th className={align === 'right' ? 'text-right' : ''} aria-sort={on ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => onSort(id)} title={title} className={`group/th inline-flex items-center gap-1 rounded transition-colors hover:text-foreground focus-ring ${align === 'right' ? 'flex-row-reverse' : ''} ${on ? 'text-foreground' : ''}`}>
+        {label}
+        <Arrow className={`h-3 w-3 shrink-0 transition-opacity ${on ? '' : 'opacity-0 group-hover/th:opacity-40'}`} aria-hidden="true" />
+      </button>
+    </th>
   );
 }
 

@@ -1,9 +1,11 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
+import styles from '../attendance/attendance.module.css';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
-import { AlertTriangle, BookOpen, Download, Settings2 } from 'lucide-react';
+import { BookOpen, Download, Settings2 } from 'lucide-react';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
@@ -11,7 +13,9 @@ import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { formatMinutes, istMonth } from '@/lib/attendance.mjs';
 import { ErrorBox } from './error-box';
-import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV } from '../lib/stock-utils';
+import { NameList } from './name-list';
+import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
+import { tr } from '@/lib/translations';
 
 const rupees = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -65,7 +69,7 @@ const ESI_COLUMNS = [
 
 async function readJson(response) {
   const json = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(json.error || json.detail || 'Request failed');
+  if (!response.ok) throw new Error(json.error || json.detail || tr('Request failed'));
   return json;
 }
 
@@ -79,10 +83,10 @@ function StatutorySheet({ row, onClose, onSaved }) {
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   return (
     <Sheet open={Boolean(row)} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent side="right" className="w-full max-w-md overflow-y-auto bg-white dark:bg-slate-950">
+      <SheetContent side="right" className={styles.sheet}>
         <SheetHeader className="border-b border-border pb-4">
-          <SheetTitle className="text-base">{row?.name}: PF, ESI &amp; TDS</SheetTitle>
-          <SheetDescription className="text-xs">PF is 12% of wages up to ₹15,000; ESI applies while the monthly salary is ₹21,000 or less. Off by default.</SheetDescription>
+          <SheetTitle className="text-base">{tr`${row?.name}: PF, ESI & TDS`}</SheetTitle>
+          <SheetDescription className="text-xs">{tr('PF is 12% of wages up to ₹15,000; ESI applies while the monthly salary is ₹21,000 or less. Off by default.')}</SheetDescription>
         </SheetHeader>
         {form ? (
           <form className="mt-4 space-y-4" onSubmit={async (e) => {
@@ -98,15 +102,15 @@ function StatutorySheet({ row, onClose, onSaved }) {
               toast.error(err.message);
             }
           }}>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pfApplicable} onChange={(e) => set({ pfApplicable: e.target.checked })} /> PF applies</label>
-            <label className="block"><span className={FORM_LABEL_CLASS}>UAN (12 digits)</span>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pfApplicable} onChange={(e) => set({ pfApplicable: e.target.checked })} />{tr(' PF applies')}</label>
+            <label className="block"><span className={FORM_LABEL_CLASS}>{tr('UAN (12 digits)')}</span>
               <input value={form.uan} inputMode="numeric" maxLength={12} onChange={(e) => set({ uan: e.target.value })} className={FORM_INPUT_CLASS} /></label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.esiApplicable} onChange={(e) => set({ esiApplicable: e.target.checked })} /> ESI applies</label>
-            <label className="block"><span className={FORM_LABEL_CLASS}>ESI IP number (10 digits)</span>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.esiApplicable} onChange={(e) => set({ esiApplicable: e.target.checked })} />{tr(' ESI applies')}</label>
+            <label className="block"><span className={FORM_LABEL_CLASS}>{tr('ESI IP number (10 digits)')}</span>
               <input value={form.esiIpNumber} inputMode="numeric" maxLength={10} onChange={(e) => set({ esiIpNumber: e.target.value })} className={FORM_INPUT_CLASS} /></label>
-            <label className="block"><span className={FORM_LABEL_CLASS}>Salary TDS per month (section 192, ₹)</span>
+            <label className="block"><span className={FORM_LABEL_CLASS}>{tr('Salary TDS per month (section 192, ₹)')}</span>
               <input type="number" min="0" step="1" value={form.tdsMonthly} onChange={(e) => set({ tdsMonthly: e.target.value })} className={FORM_INPUT_CLASS} /></label>
-            <button type="submit" disabled={state.busy} className={PILL_PRIMARY_BUTTON_CLASS}>Save</button>
+            <div className={FORM_ACTIONS_CLASS}><button type="submit" disabled={state.busy} className={PILL_PRIMARY_BUTTON_CLASS}>{tr('Save')}</button></div>
           </form>
         ) : null}
       </SheetContent>
@@ -138,7 +142,7 @@ export function AttendancePayroll() {
       const json = await readJson(await fetch('/api/stock/attendance/payroll', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month, businessId }),
       }));
-      toast.success(json.voucher ? `Posted ${json.voucher.voucher_number} for ${json.staff} staff. Posting again replaces it.` : 'Nothing to post for this month.');
+      toast.success(json.voucher ? tr`Posted ${json.voucher.voucher_number} for ${json.staff} staff. Posting again replaces it.` : tr('Nothing to post for this month.'));
     } catch (err) {
       toast.error(err.message);
     }
@@ -151,7 +155,7 @@ export function AttendancePayroll() {
     fetch(`/api/stock/attendance/payroll?month=${month}`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'Failed to build payroll');
+        if (!res.ok) throw new Error(json.error || tr('Failed to build payroll'));
         return json;
       })
       .then((json) => {
@@ -176,9 +180,9 @@ export function AttendancePayroll() {
     <div className={CLASSES.card}>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className={CLASSES.title}>Payroll</h2>
+          <h2 className={CLASSES.title}>{tr('Payroll')}</h2>
           <p className="mt-1 text-xs font-bold text-slate-500">
-            {data ? `${data.workingDays} working days · ${rupees(data.totals?.netPay)} gross · ${rupees(data.totals?.netPayable)} to pay` : '—'}
+            {data ? tr`${data.workingDays} working days · ${rupees(data.totals?.netPay)} gross · ${rupees(data.totals?.netPayable)} to pay` : '—'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -190,17 +194,17 @@ export function AttendancePayroll() {
             className={PILL_BUTTON_CLASS}
           >
             <Download className="h-3.5 w-3.5" />
-            Export CSV
+            {tr('Export CSV')}
           </button>
           <button type="button" onClick={() => exportToCSV(`ecr-${month}.csv`, rows.filter((r) => r.pfApplicable), ECR_COLUMNS)} disabled={!rows.some((r) => r.pfApplicable)} className={PILL_BUTTON_CLASS}>
-            <Download className="h-3.5 w-3.5" /> PF ECR
+            <Download className="h-3.5 w-3.5" />{tr(' PF ECR')}
           </button>
           <button type="button" onClick={() => exportToCSV(`esi-${month}.csv`, rows.filter((r) => r.statutory?.esiCovered), ESI_COLUMNS)} disabled={!rows.some((r) => r.statutory?.esiCovered)} className={PILL_BUTTON_CLASS}>
-            <Download className="h-3.5 w-3.5" /> ESI
+            <Download className="h-3.5 w-3.5" />{tr(' ESI')}
           </button>
           {isApprover && businesses.length ? businesses.map((b) => (
-            <button key={b.id} type="button" onClick={() => postToBooks(b.id)} disabled={!rows.length} className={PILL_BUTTON_CLASS} title={`Post this month's payroll to ${b.legalName}'s books`}>
-              <BookOpen className="h-3.5 w-3.5" /> Post to books{businesses.length > 1 ? ` (${b.legalName})` : ''}
+            <button key={b.id} type="button" onClick={() => postToBooks(b.id)} disabled={!rows.length} className={PILL_BUTTON_CLASS} title={tr`Post this month's payroll to ${b.legalName}'s books`}>
+              <BookOpen className="h-3.5 w-3.5" />{tr` Post to books${businesses.length > 1 ? ` (${b.legalName})` : ''}`}
             </button>
           )) : null}
         </div>
@@ -209,70 +213,65 @@ export function AttendancePayroll() {
       {error ? <div className="mb-4"><ErrorBox error={error} onRetry={() => setRefreshKey((k) => k + 1)} /></div> : null}
 
       {data?.missingSalary?.length ? (
-        <p className="mb-4 flex items-start gap-2 rounded-lg bg-muted px-4 py-2 text-[11px] font-bold text-amber-700">
-          <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0" />
-          <span>No salary set, so these are paid ₹0: {data.missingSalary.join(', ')}</span>
-        </p>
+        <NameList className="mb-4 rounded-lg bg-muted px-4 py-1" title={tr('No salary set, so paid ₹0')} names={data.missingSalary} />
       ) : null}
 
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[900px]">
-          <thead className="sticky top-0 bg-background">
-            <tr className="border-b border-border/60">
-              {['Employee', 'Present', 'Half', 'Leave', 'Absent', 'OT', 'Per day', 'Earned', 'OT pay', 'Gross', 'PF', 'ESI', 'TDS', 'Net payable'].map((label) => (
+      <div className="-mx-4 hidden overflow-x-auto border-t border-border sm:-mx-6 md:block">
+        <table className="list-table min-w-[900px]">
+          <thead>
+            <tr>
+              {[tr('Employee'), tr('Present'), tr('Half'), tr('Leave'), tr('Absent'), 'OT', tr('Per day'), tr('Earned'), tr('OT pay'), tr('Gross'), 'PF', 'ESI', 'TDS', tr('Net payable')].map((label) => (
                 <th
                   key={label}
-                  className={`px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${
-                    label === 'Employee' ? 'text-left' : 'text-right'
-                  }`}
+                  className={label === tr('Employee') ? undefined : 'text-right'}
                 >
                   {label}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/40">
+          <tbody>
             {loading ? (
               <tr>
                 <td colSpan={14} className="px-4 py-4">
-                  <div className="space-y-2" aria-busy="true">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8 rounded-lg" />)}</div>
+                  <Loading className="h-32" />
                 </td>
               </tr>
             ) : error && !data ? null : !rows.length ? (
               <tr>
-                <td colSpan={14} className="px-4 py-8 text-center text-xs font-bold text-slate-500">
-                  No tracked employees.
+                <td colSpan={14} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  {tr('No tracked employees.')}
                 </td>
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.userId} className="transition hover:bg-slate-500/5">
-                  <td className="px-4 py-2 text-xs font-bold">
+                <tr key={row.userId}>
+                  <td className="font-medium">
                     {row.name}
                     {!row.hasLogin ? (
-                      <span className="ml-2 text-xs font-medium text-slate-500">no login</span>
+                      <span className="ml-2 text-xs font-medium text-slate-500">{tr('no login')}</span>
                     ) : null}
                     {isApprover ? (
-                      <button type="button" onClick={() => setEditing(row)} className="ml-2 inline-flex items-center gap-1 rounded-lg px-1 text-[11px] font-medium text-slate-500 hover:text-foreground" aria-label={`PF, ESI and TDS for ${row.name}`}>
-                        <Settings2 className="h-3 w-3" /> {[row.pfApplicable && 'PF', row.esiApplicable && 'ESI'].filter(Boolean).join('+') || 'Statutory'}
+                      <button type="button" onClick={() => setEditing(row)} className="ml-2 inline-flex items-center gap-1 rounded-lg px-1 text-[11px] font-medium text-slate-500 hover:text-foreground" aria-label={tr`PF, ESI and TDS for ${row.name}`}>
+                        <Settings2 className="h-3 w-3" /> {[row.pfApplicable && 'PF', row.esiApplicable && 'ESI'].filter(Boolean).join('+') || tr('Statutory')}
                       </button>
                     ) : null}
                   </td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.presentDays}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.halfDays || '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.paidLeaveDays || '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums text-rose-500">{row.absentDays || '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">
+                  <td className="text-right tabular-nums">{row.presentDays}</td>
+                  <td className="text-right tabular-nums">{row.halfDays || '—'}</td>
+                  <td className="text-right tabular-nums">{row.paidLeaveDays || '—'}</td>
+                  <td className="text-right tabular-nums text-rose-700 dark:text-rose-300">{row.absentDays || '—'}</td>
+                  <td className="text-right tabular-nums">
                     {row.overtimeMinutes ? formatMinutes(row.overtimeMinutes) : '—'}
                   </td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{rupees(row.perDay)}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{rupees(row.earnedBase)}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.overtimePay ? rupees(row.overtimePay) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{rupees(row.netPay)}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.statutory.pfEmployee ? rupees(row.statutory.pfEmployee) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.statutory.esiEmployee ? rupees(row.statutory.esiEmployee) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs tabular-nums">{row.statutory.tds ? rupees(row.statutory.tds) : '—'}</td>
-                  <td className="px-4 py-2 text-right text-xs font-bold tabular-nums">{rupees(row.statutory.netPayable)}</td>
+                  <td className="text-right tabular-nums">{rupees(row.perDay)}</td>
+                  <td className="text-right tabular-nums">{rupees(row.earnedBase)}</td>
+                  <td className="text-right tabular-nums">{row.overtimePay ? rupees(row.overtimePay) : '—'}</td>
+                  <td className="text-right tabular-nums">{rupees(row.netPay)}</td>
+                  <td className="text-right tabular-nums">{row.statutory.pfEmployee ? rupees(row.statutory.pfEmployee) : '—'}</td>
+                  <td className="text-right tabular-nums">{row.statutory.esiEmployee ? rupees(row.statutory.esiEmployee) : '—'}</td>
+                  <td className="text-right tabular-nums">{row.statutory.tds ? rupees(row.statutory.tds) : '—'}</td>
+                  <td className="text-right font-semibold tabular-nums">{rupees(row.statutory.netPayable)}</td>
                 </tr>
               ))
             )}
@@ -280,19 +279,21 @@ export function AttendancePayroll() {
         </table>
       </div>
 
-      <div className="space-y-2 md:hidden">
+      <ul className="-mx-4 divide-y divide-border border-t border-border md:hidden">
         {rows.map((row) => (
-          <article key={row.userId} className="rounded-lg border border-border/60 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold">{row.name}</span>
-              <span className="text-xs font-bold tabular-nums">{rupees(row.statutory?.netPayable ?? row.netPay)}</span>
+          <SwipeRow key={row.userId} actions={isApprover ? <SwipeAction icon={Settings2} label={tr('Statutory')} name={row.name} onClick={() => setEditing(row)} /> : null}>
+            <div className="px-4 py-3">
+              <div className="flex items-baseline justify-between gap-4 text-sm">
+                <span className="font-medium">{row.name}</span>
+                <span className="font-semibold tabular-nums">{rupees(row.statutory?.netPayable ?? row.netPay)}</span>
+              </div>
+              <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                {tr`${row.presentDays} present · ${row.absentDays} absent · ${formatMinutes(row.overtimeMinutes)} OT`}
+              </p>
             </div>
-            <p className="mt-1 text-[11px] font-bold tabular-nums text-slate-500">
-              {row.presentDays} present · {row.absentDays} absent · {formatMinutes(row.overtimeMinutes)} OT
-            </p>
-          </article>
+          </SwipeRow>
         ))}
-      </div>
+      </ul>
 
       <StatutorySheet row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setRefreshKey((k) => k + 1); }} />
     </div>

@@ -27,7 +27,7 @@ export function ScrollToTop() {
       aria-label="Scroll to top"
       tabIndex={visible ? 0 : -1}
       className={cn(
-        "fixed bottom-6 right-6 z-50",
+        "scroll-top fixed bottom-[calc(var(--stock-dock,0px)+1.5rem)] right-6 z-50",
         "w-12 h-12 rounded-full shadow-lg",
         "bg-primary text-primary-foreground",
         "flex items-center justify-center",

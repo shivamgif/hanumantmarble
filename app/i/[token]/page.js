@@ -1,11 +1,12 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Printer } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '@/app/stock/components/invoice-document';
 import { PILL_PRIMARY_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
+import { formatDay } from '@/lib/dates.mjs';
 
 /**
  * What a customer sees from a WhatsApp link: the invoice, read-only, and a
@@ -42,7 +43,7 @@ export default function SharedInvoicePage() {
       </div>
     );
   }
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
 
   return (
     <InvoiceDocument
@@ -57,7 +58,7 @@ export default function SharedInvoicePage() {
             <div className="flex min-w-0 items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element -- a data URL or the company's own public file */}
               {data.company.markLogo ? <img src={data.company.markLogo} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" /> : null}
-              <p className="truncate text-base font-semibold text-slate-900 dark:text-slate-100">{data.company.name}</p>
+              <p className="[overflow-wrap:anywhere] text-base font-semibold text-slate-900 dark:text-slate-100">{data.company.name}</p>
             </div>
             <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}>
               <Printer className="h-3.5 w-3.5" /> {t('downloadPdf')}
@@ -65,7 +66,7 @@ export default function SharedInvoicePage() {
           </div>
           <p className="text-xs text-slate-600">{t('savePdfHint')}</p>
           <p className="text-xs text-slate-500">
-            {t('linkWorksUntil', { date: new Date(data.expiresAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) })}
+            {t('linkWorksUntil', { date: formatDay(data.expiresAt) })}
           </p>
         </div>
       )}

@@ -6,7 +6,7 @@ import { CLASSES as BASE_CLASSES } from '../lib/stock-utils';
 export const CLASSES = {
   ...BASE_CLASSES,
   value: 'mt-2 text-3xl font-semibold text-slate-900 dark:text-slate-100 font-sans tracking-tight tabular-nums',
-  sectionHead: 'text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2',
+  sectionHead: 'text-xs font-medium text-slate-500 dark:text-slate-400 mb-2',
 };
 
 export function formatRelativeTime(date) {

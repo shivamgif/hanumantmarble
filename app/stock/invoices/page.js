@@ -1,6 +1,6 @@
 'use client';
 
-import { ListSkeleton } from '@/components/ui/skeleton';
+import { Loading } from '@/components/ui/flower';
 import { TabTrack } from '../components/tab-track';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -16,23 +16,25 @@ import { addEstimateLine } from '@/lib/form-draft.mjs';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getTranslation } from '@/lib/translations';
+import { getTranslation, tr } from '@/lib/translations';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
-import { invoiceTemplate } from '@/lib/whatsapp.mjs';
+import { invoiceTemplate, waPhone } from '@/lib/whatsapp.mjs';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
-import { PhoneLinks } from '../components/invoice-whatsapp';
+import { PhoneLinks, PhoneSwipeActions } from '../components/invoice-whatsapp';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
+import { Badge } from '@/components/ui/badge';
+import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { DEFAULT_PAGE_SIZE, getPageCount } from '@/lib/pagination';
 import { InvoiceFormContent, formatRupees, invoiceStatus, useInvoiceText } from '../components/invoice-form';
 import { DraftNotice } from '../components/stock-form-fields';
 import { StockToast, useToastNotice } from '../components/stock-toast';
-import { NoteSheet, NotesList, STATUS_TONE } from '../components/credit-notes';
+import { NoteSheet, NotesList, STATUS_BADGE } from '../components/credit-notes';
 import {
   CLASSES,
   createDispatchItemRow,
@@ -40,21 +42,23 @@ import {
   fetchAllPages,
   fetchDashboardData,
   getJson,
-  formatDateTime,
+  csvDate, formatDateTime,
   PILL_BUTTON_CLASS,
   PILL_PRIMARY_BUTTON_CLASS,
   FORM_INPUT_CLASS,
   FORM_LABEL_CLASS,
-  tabButtonClass, KBD_ON_PRIMARY_CLASS
+  tabButtonClass, LIST_DAY_CLASS, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS
 } from '../lib/stock-utils';
 import { ErrorBox } from '../components/error-box';
 import { markReturn, saveList, savedList } from '@/lib/list-return';
 import { TALLY_INVOICE_ROLES } from '@/lib/tally-invoice-roles.mjs';
 import { PageHeader } from '../components/page-header';
+import { formatDay } from '@/lib/dates.mjs';
+import { DateInput } from '@/components/ui/date-input';
 
 // One list: the app's invoices and Tally's together (/api/stock/invoice-list).
-const FILTERS = ['all', 'dispatched', 'pending', 'needs_irn', 'creditNotes'];
-const FILTER_ICONS = { pending: Clock, needs_irn: FileKey, dispatched: Truck, all: List, creditNotes: FileMinus };
+const FILTERS = ['all', 'pending', 'review', 'dispatched', 'needs_irn', 'creditNotes'];
+const FILTER_ICONS = { review: Clock, pending: Clock, needs_irn: FileKey, dispatched: Truck, all: List, creditNotes: FileMinus };
 const FILTER_LABELS = { pending: 'estimates' };
 
 const invoiceItemRow = () => ({ ...createDispatchItemRow(), hsnCode: '', gstRate: '18' });
@@ -180,10 +184,9 @@ async function loadInvoiceBranches() {
     .map((location) => ({ ...location, stateCode: byId.get(location.businessId).stateCode, city: byId.get(location.businessId).city }));
 }
 
-const TAG = 'rounded-lg px-2 py-1 text-xs font-medium';
 // One grid for the header and every row: a table on wide screens; on a phone,
-// customer | amount, products | quantity, status | actions.
-const GRID = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_7rem_8.5rem_minmax(0,1fr)_10rem] md:items-center';
+// customer | amount, then the products, then status and actions | quantity.
+const GRID = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_6rem_8rem_minmax(9.5rem,1fr)] md:items-center';
 const stop = (event) => event.stopPropagation();
 
 /** The number a row is known by: the invoice number, else the proforma's, else the estimate's. */
@@ -201,15 +204,15 @@ function sendApi(invoice, role) {
 /** A row's status and the other numbers it goes by. */
 function InvoiceTags({ invoice, t }) {
   if (invoice.source === 'tally') {
-    const tag = invoice.deleted ? [STATUS_TONE.cancelled, t('deletedInTally')]
-      : invoice.kind === 'credit_note' ? [STATUS_TONE.part_sent, t('creditNote')]
-        : invoice.dispatches ? [STATUS_TONE.dispatched, invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
-          : invoice.otherGodowns ? ['bg-muted text-slate-600 dark:text-slate-300', invoice.otherGodowns.join(' · ')]
-            : [STATUS_TONE.approved, t('notDispatched')];
+    const tag = invoice.deleted ? ['neutral', t('deletedInTally')]
+      : invoice.kind === 'credit_note' ? ['pending', t('creditNote')]
+        : invoice.dispatches ? ['approved', invoice.dispatches > 1 ? t('dispatchCount', { count: invoice.dispatches }) : t('dispatched')]
+          : invoice.otherGodowns ? ['neutral', invoice.otherGodowns.join(' · ')]
+            : ['pending', t('notDispatched')];
     return (
       <>
-        <span className={`${TAG} ${tag[0]}`}>{tag[1]}</span>
-        {invoice.held ? <span className={`${TAG} ${STATUS_TONE.pending}`}>{t('heldInTally')}</span> : null}
+        <Badge variant={tag[0]}>{tag[1]}</Badge>
+        {invoice.held ? <Badge variant="pending">{t('heldInTally')}</Badge> : null}
         {invoice.deliveredTo ? <span className="text-xs text-slate-500">{t('deliveredTo', { name: invoice.deliveredTo })}</span> : null}
         {invoice.app_ref ? <span className="text-xs text-slate-500">{t('appRef')} {invoice.app_ref}</span> : null}
       </>
@@ -218,15 +221,15 @@ function InvoiceTags({ invoice, t }) {
   const status = invoiceStatus(invoice);
   return (
     <>
-      <span className={`${TAG} ${STATUS_TONE[status]}`}>{t(status)}</span>
+      <Badge variant={STATUS_BADGE[status] || 'neutral'}>{t(status)}</Badge>
       {invoice.proforma_number && !invoice.invoice_number ? (
-        <span className={`${TAG} bg-muted text-sky-700 dark:text-sky-400`}>
-          {t('proforma')}{invoice.proforma_rev ? ` · ${t('rev')} ${invoice.proforma_rev}` : ''} · {t('validUntil')} {invoice.proforma_valid_until_text?.split('-').reverse().join('-')}
+        <span className="text-xs text-muted-foreground">
+          {t('proforma')}{invoice.proforma_rev ? ` · ${t('rev')} ${invoice.proforma_rev}` : ''} · {t('validUntil')} {formatDay(invoice.proforma_valid_until_text)}
         </span>
       ) : null}
       {invoice.proforma_number && invoice.invoice_number ? <span className="text-xs text-slate-500">{invoice.proforma_number}</span> : null}
       {invoice.status === 'approved' && invoice.einvoice_status === 'pending' ? (
-        <span className={`${TAG} bg-muted text-rose-700 dark:text-rose-400`}>{t('irnPending')}</span>
+        <Badge variant="rejected">{t('irnPending')}</Badge>
       ) : null}
       {invoice.dispatch_invoice_number && invoice.dispatch_invoice_number !== invoice.invoice_number ? (
         <span className="text-xs text-slate-500">Tally {invoice.dispatch_invoice_number}</span>
@@ -265,7 +268,7 @@ export default function InvoicesPage() {
   const td = useCallback((key) => getTranslation(`stock.dashboard.${key}`, language), [language]);
   const { user } = useAuthUser();
   const { accessRole, accessUser } = useStockAccess(user);
-  const { refreshWaiting } = useContext(StockSessionContext) || {};
+  const { refreshWaiting, waiting } = useContext(StockSessionContext) || {};
   const isApprover = getRoleFlags(accessRole).canApprove;
   const canRaise = canSell(accessUser) || isApprover;
   // Mirrors the server: sellers withdraw their own pending estimate; another
@@ -287,10 +290,11 @@ export default function InvoicesPage() {
   const canApproveInvoice = (invoice) => isApprover && invoice.status === 'pending'
     && ![invoice.created_by_user_id, invoice.salesperson_user_id].map(Number).includes(Number(accessUser?.id));
 
-  // ?tab=pending from an approvals badge; ?back=1 from an invoice: the list as it was left.
+  // ?tab=review from an approvals badge; ?back=1 from an invoice: the list as it was left.
   const searchParams = useSearchParams();
   const [back] = useState(() => savedList('/stock/invoices', searchParams));
-  const [filter, setFilter] = useState(() => [searchParams.get('tab'), back.filter].find((key) => FILTERS.includes(key)) || 'all');
+  const [filter, setFilter] = useState(() => [searchParams.get('tab'), back.filter]
+    .find((key) => FILTERS.includes(key) && (key !== 'review' || isApprover)) || 'all');
   // Admins, managers and read-only admins see Tally's invoices in the list too.
   const seesTally = TALLY_INVOICE_ROLES.includes(accessRole);
   // accessRole reads 'stock_maintainer' until access loads, hence the accessUser check.
@@ -309,6 +313,15 @@ export default function InvoicesPage() {
     return () => clearTimeout(timer);
   }, [search, query]);
   const [filters, setFilters] = useState({ ...NO_FILTERS, ...back.filters });
+  const requestedTab = searchParams.get('tab');
+  useEffect(() => {
+    if (!FILTERS.includes(requestedTab) || notesOnly || (requestedTab === 'review' && !isApprover)) return;
+    setFilter(requestedTab);
+    setPage(1);
+    setFilters(NO_FILTERS);
+    setSearch('');
+    setQuery('');
+  }, [requestedTab, notesOnly, isApprover]);
   const keepList = () => saveList('/stock/invoices', { filter, page, pageSize, query, filters });
   const setFilterValue = (key) => (event) => { setFilters((current) => ({ ...current, [key]: event.target.value })); setPage(1); };
   const filterCount = Object.values(filters).filter(Boolean).length;
@@ -409,18 +422,29 @@ export default function InvoicesPage() {
     return () => { cancelled = true; };
   }, [filter, seesTally, query, refreshKey]);
 
-  // The form needs every item, the suggestions and the branches: the whole
-  // dashboard payload. Fetched once, in the background as soon as someone who
-  // can raise an estimate opens this page, so "New estimate" opens at once.
+  // What the form needs, fetched once in the background as soon as someone who
+  // can raise an estimate opens this page. The branches come at once and are
+  // enough to open it; the products are a big list, and fill in when they land.
+  // From the Stock page they are already here.
   const setupRequest = useRef(null);
   const loadFormSetup = useCallback(() => {
-    setupRequest.current ||= Promise.all([fetchDashboardData(), loadInvoiceBranches()])
-      .then(([dashboard, branches]) => ({ items: dashboard.activeItems || [], suggestions: dashboard.suggestions || {}, branches }))
-      .catch((err) => { setupRequest.current = null; throw err; });
+    if (setupRequest.current) return setupRequest.current;
+    const put = (part) => setFormSetup((now) => ({ items: null, itemsError: null, suggestions: {}, branches: null, ...now, ...part }));
+    const goods = (dashboard) => ({ items: dashboard.activeItems || [], suggestions: dashboard.suggestions || {}, itemsError: null });
+    const branches = loadInvoiceBranches();
+    const products = fetchDashboardData((cached) => put(goods(cached))).then(goods);
+    // A failed one is asked for again by the next opening, or the form's own "Try again".
+    branches.then((list) => put({ branches: list }), () => { setupRequest.current = null; });
+    products.then(put, (err) => { setupRequest.current = null; put({ itemsError: err.message }); });
+    setupRequest.current = { branches, products };
     return setupRequest.current;
   }, []);
+  const retryItems = useCallback(() => {
+    setFormSetup((now) => ({ ...now, itemsError: null }));
+    loadFormSetup();
+  }, [loadFormSetup]);
   useEffect(() => {
-    if (canRaise) loadFormSetup().then(setFormSetup).catch(() => {});
+    if (canRaise) loadFormSetup();
   }, [canRaise, loadFormSetup]);
 
   /** Opens the estimate form: blank for a new one, prefilled to review `invoice`, or to `copy` it into a new one. */
@@ -433,20 +457,19 @@ export default function InvoicesPage() {
     setEditing(copy ? null : invoice);
     setSheetOpen(true);
     try {
-      const setup = formSetup || await loadFormSetup();
+      const setup = loadFormSetup();
+      const branches = await setup.branches;
       if (request !== opening.current) return;
-      setFormSetup(setup);
       if (invoice) {
         form.reset(copy ? copyToForm(invoice) : estimateToForm(invoice));
       } else {
-        const { branches, suggestions } = setup;
         // One business behind every branch (the usual case): its state and city are the default place of supply.
         const business = new Set(branches.map((branch) => branch.businessId)).size === 1 ? branches[0] : null;
-        const seller = (suggestions.salespersons || []).find((person) => Number(person.id) === Number(accessUser?.id));
+        const seller = canSell(accessUser) ? accessUser : null;
         // The seller's home branch (Attendance → Employees); without one, the
         // only showroom (sales are made where the customer saw the goods),
         // else the only branch.
-        const home = branches.find((branch) => Number(branch.id) === Number(seller?.defaultLocationId));
+        const home = branches.find((branch) => Number(branch.id) === Number(seller?.default_location_id));
         const showrooms = branches.filter((branch) => branch.locationType === 'showroom');
         const blank = blankInvoice({
           branch: home || (showrooms.length === 1 ? showrooms[0] : null) || (branches.length === 1 ? branches[0] : null),
@@ -457,7 +480,7 @@ export default function InvoicesPage() {
         // From a customer's page: theirs from the start, so no older draft belongs here.
         const { customer } = customerId ? await fetch(`/api/stock/customers/${customerId}`).then(readJson) : {};
         // From a stock row's ＋: that product on the first line, priced from the list like a picked one.
-        const line = itemId ? productLine(setup.items.find((item) => Number(item.id) === itemId)) : null;
+        const line = itemId ? productLine((await setup.products).items.find((item) => Number(item.id) === itemId)) : null;
         if (line) blank.items = [line];
         if (request !== opening.current) return;
         const saved = !customer && line && draft.read();
@@ -465,7 +488,7 @@ export default function InvoicesPage() {
         form.reset(customer ? { ...blank, customerId: String(customer.id), customerName: customer.name, customerPhoneNumber: customer.phone || '' } : blank);
         setBlankReady(!customer);
       }
-      if (!setup.branches.length) setNotice({ type: 'warning', message: t('branchHint') });
+      if (!branches.length) setNotice({ type: 'warning', message: t('branchHint') });
     } catch (err) {
       if (request === opening.current) {
         setNotice({ type: 'error', message: err.message });
@@ -474,7 +497,7 @@ export default function InvoicesPage() {
     } finally {
       if (request === opening.current) setPreparing(false);
     }
-  }, [form, formSetup, loadFormSetup, t, accessUser?.id, draft.read]);
+  }, [form, loadFormSetup, t, accessUser, draft.read]);
   const openNewEstimate = useCallback((customerId, itemId) => openEstimateForm(null, { customerId: Number(customerId) || null, itemId: Number(itemId) || null }), [openEstimateForm]);
 
   // ?new=estimate, from the topbar's "New estimate" command. Waits for the
@@ -615,7 +638,7 @@ export default function InvoicesPage() {
         { label: 'Invoice No', value: (row) => row.invoice_number || row.proforma_number || `Estimate #${row.id}` },
         { label: 'Tally No', value: (row) => (row.source === 'tally' ? row.invoice_number : row.dispatch_invoice_number || '') },
         { label: 'Status', value: (row) => (row.source === 'tally' ? `Tally ${row.kind === 'credit_note' ? 'credit note' : 'invoice'}` : invoiceStatus(row)) },
-        { label: 'Date', value: (row) => row.invoice_date_text || formatDateTime(row.created_at) },
+        { label: 'Date', value: (row) => row.invoice_date_text || csvDate(row.created_at) },
         { label: 'Customer', value: (row) => row.bill_to_name },
         { label: 'Phone', value: (row) => row.bill_to_phone || '' },
         { label: 'GSTIN', value: (row) => row.bill_to_gstin || '' },
@@ -707,7 +730,7 @@ export default function InvoicesPage() {
 
   // Salespeople see estimates and invoices only: no IRN queue, no credit notes.
   // Stock maintainers land here only for supplier debit notes.
-  const visibleFilters = notesOnly ? ['creditNotes'] : FILTERS.filter((key) => (key !== 'needs_irn' || isApprover)
+  const visibleFilters = notesOnly ? ['creditNotes'] : FILTERS.filter((key) => (!['needs_irn', 'review'].includes(key) || isApprover)
     && (key !== 'creditNotes' || accessRole !== 'salesperson'));
 
   return (
@@ -716,11 +739,6 @@ export default function InvoicesPage() {
         icon={FileText}
         title={t('title')}
         subtitle={t('subtitle')}
-        actions={canRaise ? (
-          <button type="button" onClick={() => openNewEstimate()} className={PILL_PRIMARY_BUTTON_CLASS} aria-keyshortcuts="N">
-            <Plus /> {t('newEstimate')} <kbd aria-hidden="true" className={KBD_ON_PRIMARY_CLASS}>N</kbd>
-          </button>
-        ) : null}
       />
 
       <TabTrack role="tablist">
@@ -730,11 +748,16 @@ export default function InvoicesPage() {
             type="button"
             role="tab"
             aria-selected={filter === key}
-            onClick={() => { setFilter(key); setPage(1); }}
+            onClick={() => {
+              setFilter(key);
+              setPage(1);
+              if (requestedTab) window.history.replaceState(null, '', '/stock/invoices');
+            }}
             className={tabButtonClass(filter === key, visibleFilters.length)}
           >
             <Icon className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate">{t(FILTER_LABELS[key] || key)}</span>
+            <span className="min-w-0 truncate">{key === 'review' ? (language === 'hi' ? 'मेरी स्वीकृति' : 'To approve') : t(FILTER_LABELS[key] || key)}
+              {key === 'review' && waiting?.invoices > 0 ? ` · ${waiting.invoices}` : ''}</span>
           </button>
         ); })}
       </TabTrack>
@@ -772,9 +795,9 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
-      <section className="glass-panel overflow-hidden rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" onClickCapture={keepList}>
+      <section className="glass-panel overflow-clip rounded-lg" onClickCapture={keepList}>
         {(
-          <div className="flex items-center gap-2 border-b border-border px-4 py-2">
+          <div className={`${LIST_TOOLBAR_CLASS} flex items-center gap-2`}>
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -796,12 +819,12 @@ export default function InvoicesPage() {
                       {filterCount ? <span className="tabular-nums">{filterCount}</span> : null}
                     </button>
                   </PopoverTrigger>
-                  <PopoverContent align="end" className="grid gap-4">
+                  <PopoverContent solid align="end" className="grid gap-4">
                     <label className="block"><span className={FORM_LABEL_CLASS}>{t('fromDate')}</span>
-                      <input type="date" value={filters.from} max={filters.to || undefined} onChange={setFilterValue('from')} className={FORM_INPUT_CLASS} />
+                      <DateInput value={filters.from} max={filters.to || undefined} onChange={setFilterValue('from')} />
                     </label>
                     <label className="block"><span className={FORM_LABEL_CLASS}>{t('toDate')}</span>
-                      <input type="date" value={filters.to} min={filters.from || undefined} onChange={setFilterValue('to')} className={FORM_INPUT_CLASS} />
+                      <DateInput value={filters.to} min={filters.from || undefined} onChange={setFilterValue('to')} />
                     </label>
                     {accessRole !== 'salesperson' && formSetup?.suggestions.salespersons?.length ? (
                       <div><span className={FORM_LABEL_CLASS}>{t('salesperson')}</span>
@@ -811,7 +834,7 @@ export default function InvoicesPage() {
                         </SelectField>
                       </div>
                     ) : null}
-                    {formSetup?.branches.length > 1 ? (
+                    {formSetup?.branches?.length > 1 ? (
                       <div><span className={FORM_LABEL_CLASS}>{t('branch')}</span>
                         <SelectField aria-label={t('branch')} value={filters.locationId} onChange={setFilterValue('locationId')} className={FORM_INPUT_CLASS}>
                           <option value="">{t('all')}</option>
@@ -832,7 +855,7 @@ export default function InvoicesPage() {
           </div>
         )}
         {loading ? (
-          <div className="p-4"><ListSkeleton rows={5} /></div>
+          <div className="p-4"><Loading rows={5} /></div>
         ) : error ? (
           <div className="p-4"><ErrorBox error={error} onRetry={() => setRefreshKey((k) => k + 1)} /></div>
         ) : filter === 'creditNotes' && !seesTally ? (
@@ -898,20 +921,19 @@ export default function InvoicesPage() {
               ) : null}
             </div>
           ) : null}
-          {invoices.length ? <div className={`${GRID} hidden border-b border-border bg-muted px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 md:grid`}>
+          {invoices.length ? <div className={`${GRID} ${LIST_HEAD_CLASS} hidden border-b border-border bg-muted px-4 py-2 text-xs font-medium text-muted-foreground md:grid`}>
             <span>{td('customer')}</span>
             <span>{td('products')}</span>
             <span className="text-right">{td('quantities')}</span>
             <span className="text-right">{t('amount')}</span>
             <span>{td('status')}</span>
-            <span />
           </div> : null}
           <ul>
             {groupRowsByDay(invoices, (row) => row.invoice_date_text || row.created_at, {
               today: td('today'), yesterday: td('yesterday'), locale: language === 'hi' ? 'hi-IN' : 'en-IN',
             }).map((group) => (
               <Fragment key={group.key}>
-                <li className="border-b border-border bg-muted/60 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{group.label}</li>
+                <li className={`border-b border-border ${LIST_DAY_CLASS}`}>{group.label}</li>
                 {group.rows.map((invoice) => {
                   const tally = invoice.source === 'tally';
                   const href = tally ? `/stock/invoices/tally/${invoice.id}` : `/stock/invoices/${invoice.id}`;
@@ -924,14 +946,25 @@ export default function InvoicesPage() {
                     markReturn('/stock/invoices');
                     router.push(href);
                   };
+                  const canCall = Boolean(waPhone(invoice.phone));
+                  const editable = !tally && canEdit(invoice);
                   return (
-                    <li
+                    <SwipeRow
                       key={`${invoice.source}-${invoice.id}`}
+                      className="border-b border-border last:border-b-0"
+                      actions={canCall || editable ? (
+                        <>
+                          {canCall ? <PhoneSwipeActions phone={invoice.phone} api={sendApi(invoice, accessRole)} label={number} /> : null}
+                          {editable ? <SwipeAction icon={Pencil} label={isApprover ? t('review') : t('edit')} name={number} disabled={busy} onClick={() => openEstimateForm(invoice)} /> : null}
+                        </>
+                      ) : null}
+                    >
+                    <div
                       role="link"
                       tabIndex={0}
                       onClick={open}
                       onKeyDown={(event) => { if (event.key === 'Enter') open(event); }}
-                      className={`group/row ${GRID} cursor-pointer border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-border/60 focus-visible:bg-muted focus-visible:outline-none`}
+                      className={`group/row ${GRID} cursor-pointer px-4 py-3 transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-none`}
                     >
                       <div className="order-1 min-w-0 md:order-none">
                         <div className="flex min-w-0 items-center gap-2">
@@ -946,7 +979,7 @@ export default function InvoicesPage() {
                               />
                             </span>
                           ) : null}
-                          <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                          <p className="[overflow-wrap:anywhere] text-sm font-medium text-slate-900 dark:text-slate-100">
                             {invoice.customer_id
                               ? <Link href={`/stock/customers/${invoice.customer_id}`} onClick={stop} className="hover:underline">{invoice.bill_to_name}</Link>
                               : invoice.bill_to_name}
@@ -963,31 +996,29 @@ export default function InvoicesPage() {
                           <span className="font-medium text-brand-primary underline-offset-2 group-hover/row:underline">{number}</span>
                           {tally ? null : <><span aria-hidden="true">·</span><span className="tabular-nums">{formatTime(invoice.created_at, language === 'hi' ? 'hi-IN' : 'en-IN')}</span></>}
                         </p>
-                        <p className="truncate text-xs text-slate-500">
+                        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                           {[invoice.location_name, invoice.salesperson_name, invoice.referred_by_name ? `${t('ref')}: ${invoice.referred_by_name}` : ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
-                      <p className="order-3 min-w-0 truncate text-sm text-slate-700 dark:text-slate-300 md:order-none" title={invoice.products || undefined}>
+                      <p className="order-3 col-span-2 line-clamp-2 min-w-0 md:col-span-1 text-xs text-muted-foreground [overflow-wrap:anywhere] md:order-none md:text-sm md:text-foreground" title={invoice.products || undefined}>
                         {invoice.products || (tally && !invoice.lines_loaded ? <span className="text-xs text-slate-500">{t('itemsComing')}</span> : '—')}
                       </p>
-                      <div className="order-4 text-right text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100 md:order-none">
+                      <div className="order-5 flex flex-wrap items-center justify-end gap-x-3 self-center text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100 md:order-none md:block md:text-right">
                         {invoice.quantities?.length ? invoice.quantities.map(({ unit, qty }) => (
-                          <div key={unit}>{qty.toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-[11px] font-normal text-slate-500">{unit}</span></div>
+                          <div key={unit}>{qty.toLocaleString('en-IN', { maximumFractionDigits: 2 })} <span className="text-xs font-normal text-slate-500">{tr(unit)}</span></div>
                         )) : <span className="text-slate-400">—</span>}
                       </div>
                       <div className="order-2 text-right md:order-none">
                         <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatRupees(invoice.grand_total)}</p>
                         {Number(invoice.taxable_total) ? (
-                          <p className="text-[11px] tabular-nums text-slate-500">{formatRupees(invoice.taxable_total)} {t('exclGst')}</p>
+                          <p className="text-xs tabular-nums text-slate-500">{formatRupees(invoice.taxable_total)} {t('exclGst')}</p>
                         ) : null}
                       </div>
-                      <div className="order-5 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
+                      <div className="order-4 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
                         <InvoiceTags invoice={invoice} t={t} />
-                      </div>
-                      <div className="order-6 flex items-center justify-end gap-2 md:order-none" onClick={stop} onKeyDown={stop}>
                         {tally ? null : (
-                          <>
-                            {/* One primary action on the row; the rest live in the ⋯ menu. */}
+                          <div className="ml-auto flex flex-wrap items-center justify-end gap-2" onClick={stop} onKeyDown={stop}>
+                            {/* One primary action on the row, in one word so ⋯ fits beside it; the rest live in the ⋯ menu. */}
                             {canApproveInvoice(invoice) ? (
                               <button
                                 type="button"
@@ -1001,11 +1032,11 @@ export default function InvoicesPage() {
                                 })}
                                 className={PILL_PRIMARY_BUTTON_CLASS}
                               >
-                                <Check className="h-3.5 w-3.5" /> {t('approve')}
+                                <Check className="h-3.5 w-3.5" /> {tr('Approve')}
                               </button>
-                            ) : canEdit(invoice) ? (
-                              <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={PILL_BUTTON_CLASS}>
-                                <Pencil className="h-3.5 w-3.5" /> {isApprover ? t('review') : t('edit')}
+                            ) : editable ? (
+                              <button type="button" disabled={busy} onClick={() => openEstimateForm(invoice)} className={`${PILL_BUTTON_CLASS} max-md:hidden`}>
+                                <Pencil className="h-3.5 w-3.5" /> {t('edit')}
                               </button>
                             ) : null}
                             <RowMenu
@@ -1070,10 +1101,11 @@ export default function InvoicesPage() {
                                 },
                               ]}
                             />
-                          </>
+                          </div>
                         )}
                       </div>
-                    </li>
+                    </div>
+                    </SwipeRow>
                   );
                 })}
               </Fragment>
@@ -1111,7 +1143,7 @@ export default function InvoicesPage() {
             <SheetDescription className="text-xs">{editing ? t('reviewEstimateDesc') : t('newEstimateDesc')}</SheetDescription>
           </SheetHeader>
           {!preparing && !draftChoice && <DraftNotice draft={draft} />}
-          {preparing ? <ListSkeleton rows={6} /> : draftChoice ? (
+          {preparing ? <Loading rows={6} /> : draftChoice ? (
             <section className="mt-5 space-y-3" aria-labelledby="estimate-draft-title">
               <h3 id="estimate-draft-title" className="font-semibold">
                 {language === 'hi' ? 'अधूरा एस्टिमेट' : 'Unsaved estimate'}{draftChoice.customer ? ` · ${draftChoice.customer}` : ''}
@@ -1132,7 +1164,7 @@ export default function InvoicesPage() {
                 </button>
               </div>
             </section>
-          ) : formSetup ? (
+          ) : formSetup?.branches ? (
             <InvoiceFormContent
               form={form}
               itemsFieldArray={itemsFieldArray}
@@ -1142,6 +1174,8 @@ export default function InvoicesPage() {
               submitting={submitting}
               notice={notice}
               allItems={formSetup.items}
+              itemsError={formSetup.itemsError}
+              onRetryItems={retryItems}
               suggestions={formSetup.suggestions}
               branches={formSetup.branches}
               canPickSeller={accessRole !== 'salesperson'}
@@ -1153,7 +1187,7 @@ export default function InvoicesPage() {
           ) : notice ? (
             <p className="mt-6 text-sm text-rose-500">{notice.message}</p>
           ) : (
-            <div className="mt-6"><ListSkeleton rows={6} /></div>
+            <div className="mt-6"><Loading rows={6} /></div>
           )}
         </SheetContent>
       </Sheet>

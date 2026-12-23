@@ -1,12 +1,12 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { istMonth, istToday } from '@/lib/attendance.mjs';
-import { Skeleton } from '@/components/ui/skeleton';
 import { AnalyticsCard, EmptyState, formatCompactINR } from '../../components/dashboard-ui';
 
 async function getJson(url) {
@@ -55,7 +55,7 @@ export function AttendanceSummaryWidget() {
       </AnalyticsCard>
     );
   }
-  if (!data) return <Skeleton className="h-72 rounded-lg" />;
+  if (!data) return <Loading className="h-72" />;
 
   const today = istToday();
   const rows = data.payroll.rows || [];

@@ -1,14 +1,15 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
+import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Building2, Camera, Coffee, Fingerprint, LogIn, LogOut, MapPinOff, Play } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { formatMinutes } from '@/lib/attendance.mjs';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { clockTime } from './attendance-timesheet';
 import { haptic } from '@/lib/haptics';
-import { CLASSES, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { CLASSES, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { Checkmark } from '@/components/ui/motion';
 
 // Why a fix could not be read. These drive what the employee is TOLD to do,
@@ -316,7 +317,7 @@ export function AttendanceClock({ onPunched }) {
       applyState({ ...json, onBreak: Boolean(json.entry?.break_started_at) });
       haptic('success');
       const stale = json.staleClosed;
-      const staleNote = stale ? t('staleClosed', { date: stale.work_date, time: clockTime(stale.clock_out_at) }) : '';
+      const staleNote = stale ? t('staleClosed', { date: displayDate(stale.work_date), time: clockTime(stale.clock_out_at) }) : '';
       if (stale && action !== 'in') {
         // Only the old shift was closed; nothing was punched today.
         setFlash(`${staleNote} ${t('notInToday')}`);
@@ -348,10 +349,7 @@ export function AttendanceClock({ onPunched }) {
       <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-center sm:text-left">
           {loading ? (
-            <div className="flex flex-col items-center gap-2 sm:items-start" aria-busy="true">
-              <Skeleton className="h-3.5 w-28 rounded-lg" />
-              <Skeleton className="h-10 w-36 rounded-lg" />
-            </div>
+            <Loading className="h-16" />
           ) : unknown ? (
             <p className="text-sm font-semibold text-slate-900 dark:text-white">{t('statusUnavailable')}</p>
           ) : (
@@ -359,7 +357,7 @@ export function AttendanceClock({ onPunched }) {
               <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
                 {isIn ? (onBreak ? t('onBreak') : t('clockedIn')) : t('notClockedIn')}
               </p>
-              <p className="mt-1 text-4xl font-bold tabular-nums text-slate-900 dark:text-white">
+              <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">
                 {formatMinutes(liveMinutes)}
               </p>
             </>
@@ -369,7 +367,7 @@ export function AttendanceClock({ onPunched }) {
               one. Otherwise show their home branch. Show nothing at all rather
               than inventing a default. */}
           {branch ? (
-            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+            <p className="mt-1 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 sm:justify-start">
               <Building2 className="h-3.5 w-3.5" />
               {branch.name}
               <span className="text-xs font-medium text-slate-500">
@@ -384,13 +382,13 @@ export function AttendanceClock({ onPunched }) {
             </p>
           ) : null}
           {!phonePunch && !loading && !unknown ? (
-            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+            <p className="mt-1 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 sm:justify-start">
               <Fingerprint className="h-3.5 w-3.5" />
               {t('useDevice')}
             </p>
           ) : null}
           {phonePunch && requireSelfie && !busy && !loading ? (
-            <p className="mt-1 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-500 sm:justify-start">
+            <p className="mt-1 flex items-center justify-center gap-2 text-xs font-medium text-slate-500 sm:justify-start">
               <Camera className="h-3.5 w-3.5" />
               {isIn ? t('photoOut') : t('photoIn')}
             </p>
@@ -398,7 +396,7 @@ export function AttendanceClock({ onPunched }) {
           {state.staleOpen ? (
             <p className="mt-1 flex items-start justify-center gap-2 text-[11px] font-bold text-amber-600 sm:justify-start">
               <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-              {t('staleOpen', { date: state.entry.work_date })}
+              {t('staleOpen', { date: displayDate(state.entry.work_date) })}
             </p>
           ) : null}
           {!state.staleOpen && state.entry?.is_outside_geofence ? (
@@ -411,13 +409,13 @@ export function AttendanceClock({ onPunched }) {
 
         {/* Full-width on a phone: this is the one tap staff make every day, often
             one-handed at the showroom door. */}
-        <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:gap-2">
+        <div className="flex w-full flex-wrap items-center justify-center gap-2 empty:hidden sm:w-auto">
           {unknown ? (
             <button type="button" onClick={() => setRetry((n) => n + 1)} className={PILL_BUTTON_CLASS}>{t('tryAgain')}</button>
           ) : loading ? (
-            // Not known yet whether they are in or out: a grey button, not a
+            // Not known yet whether they are in or out: the button's place, not a
             // green Clock in that turns into Clock out a moment later.
-            <Skeleton className="h-[52px] w-full rounded-lg sm:w-40" />
+            <div className="h-[52px] w-full sm:w-40" />
           ) : isIn ? (
             <>
               <button
@@ -433,7 +431,7 @@ export function AttendanceClock({ onPunched }) {
                 type="button"
                 onClick={() => startPunch('out')}
                 disabled={Boolean(busy) || needsBranch}
-                className="flex flex-1 shrink-0 items-center justify-center gap-2 rounded-lg bg-rose-600 px-6 py-4 text-sm font-semibold sm:flex-none sm:py-4 sm:text-sm text-white transition hover:bg-rose-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex flex-1 shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-700 px-6 py-4 text-sm font-semibold sm:flex-none text-white transition hover:bg-rose-800 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <LogOut className="h-4 w-4" />
                 {busy === 'out' ? t('saving') : t('clockOut')}
@@ -444,7 +442,7 @@ export function AttendanceClock({ onPunched }) {
               type="button"
               onClick={() => startPunch('in')}
               disabled={Boolean(busy) || loading || needsBranch}
-              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-8 py-4 text-sm font-semibold sm:w-auto sm:py-4 sm:text-sm text-white transition hover:bg-emerald-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-8 py-4 text-sm font-semibold sm:w-auto text-white transition hover:bg-emerald-800 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <LogIn className="h-4 w-4" />
               {busy === 'in' ? t('saving') : t('clockIn')}
@@ -473,7 +471,7 @@ export function AttendanceClock({ onPunched }) {
               type="button"
               onClick={() => startPunch(isIn ? 'out' : 'in')}
               disabled={Boolean(busy) || needsBranch}
-              className="mt-2 rounded-lg bg-amber-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-amber-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+              className={`${PILL_PRIMARY_BUTTON_CLASS} mt-3`}
             >
               {busy ? t('checking') : t('tryAgain')}
             </button>

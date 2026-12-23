@@ -1,25 +1,34 @@
 'use client';
 
+import { Flower, Loading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Paperclip, Truck, Ban } from 'lucide-react';
+import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, ExternalLink, FileMinus, Pencil, Paperclip, Truck, Ban } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
-import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS } from '../lib/stock-utils';
+import { formatDateTime, getStatusVariant, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS, PILL_DANGER_CLASS, SUBMIT_BUTTON_CLASS } from '../lib/stock-utils';
 import { ShowroomSection } from './showroom-section';
 import { EwayBillPanel } from './ewaybill-panel';
 import { showroomSplit } from '@/lib/stock-showroom';
 import { invoiceHref, whatsappApi } from '@/lib/tally-invoice-roles.mjs';
 import { PhoneLinks } from './invoice-whatsapp';
 import { TallyCheckLine } from './to-load';
+import { tr } from '@/lib/translations';
 
 const num = (v, digits = 2) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: digits });
 const money = (v, digits = 0) => `₹${num(v, digits)}`;
 // Secondary bits of a line ("HSN 6907", "12.5 sqm"), dropping the empty ones.
 const joinBits = (...bits) => bits.filter(Boolean).join(' · ');
 
-function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReject, onRequestChanges, onMarkDelivered }) {
+const awaitsDecision = (record) => ['pending', 'reviewed', 'changes_requested'].includes(String(record?.approval_status || '').toLowerCase());
+
+// What else can be done with the record: one row of equal tiles under its name,
+// icon over label, as in Contacts.
+const TILE_ROW_CLASS = 'grid grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-2';
+const TILE_CLASS = 'flex min-h-14 cursor-pointer flex-col items-center gap-1 rounded-xl border border-border bg-card px-1 py-2 text-center text-xs font-medium leading-tight text-foreground transition-colors hover:bg-muted active:bg-muted focus-ring disabled:pointer-events-none disabled:opacity-50 [&>svg]:h-5 [&>svg]:w-5 [&>svg]:shrink-0 [&>svg]:text-brand-primary';
+
+function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReject, onMarkDelivered }) {
   const canAct = ['admin', 'manager'].includes(userRole);
   if (!canAct || !record) return null;
 
@@ -29,34 +38,25 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
   const actionType = kind === 'arrival' ? 'inbound-shipments' : 'outbound-shipments';
 
   const buttons = [];
-  const baseBtn = 'inline-flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50';
-  const primary = `${baseBtn} bg-primary font-semibold text-primary-foreground hover:bg-primary/90`;
-  const outline = `${baseBtn} border border-border bg-card text-slate-700 hover:bg-muted dark:text-slate-200`;
-  const danger = `${baseBtn} border border-border bg-card text-rose-700 hover:bg-muted dark:text-rose-400 `;
+  const primary = PILL_PRIMARY_BUTTON_CLASS;
+  const danger = PILL_DANGER_CLASS;
 
   const isLoading = (action) => actionLoading === `${actionType}-${shipmentId}-${action}`;
   const anyLoading = Boolean(actionLoading);
-  const icon = (action, Icon) => (isLoading(action) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />);
+  const icon = (action, Icon) => (isLoading(action) ? <Flower /> : <Icon className="h-4 w-4" />);
 
-  if (approvalStatus === 'pending' || approvalStatus === 'reviewed' || approvalStatus === 'changes_requested') {
-    if (onRequestChanges) {
-      buttons.push(
-        <button key="changes" type="button" disabled={anyLoading} onClick={() => onRequestChanges(kind, record)} className={outline}>
-          {icon('request_changes', MessageSquare)} Request Changes
-        </button>
-      );
-    }
+  if (awaitsDecision(record)) {
     if (onReject) {
       buttons.push(
         <button key="reject" type="button" disabled={anyLoading} onClick={() => onReject(kind, record)} className={danger}>
-          {icon('reject', X)} Reject
+          {icon('reject', X)} {tr('Reject')}
         </button>
       );
     }
     if (onApprove) {
       buttons.push(
         <button key="approve" type="button" disabled={anyLoading} onClick={() => onApprove(kind, record)} className={primary}>
-          {icon('approve', Check)} Approve
+          {icon('approve', Check)} {tr('Approve')}
         </button>
       );
     }
@@ -66,7 +66,7 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
     if (kind === 'dispatch' && !deliveredDate && onMarkDelivered) {
       buttons.push(
         <button key="delivered" type="button" disabled={anyLoading} onClick={() => onMarkDelivered(kind, record)} className={primary}>
-          {icon('mark_delivered', PackageCheck)} Mark Delivered
+          {icon('mark_delivered', PackageCheck)} {tr('Mark Delivered')}
         </button>
       );
     }
@@ -74,11 +74,11 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
 
   if (buttons.length === 0) return null;
 
-  return <div className="flex flex-wrap items-center justify-end gap-2">{buttons}</div>;
+  return <div className={FORM_ACTIONS_CLASS}>{buttons}</div>;
 }
 
 function DocumentCard({ document, tc, reference }) {
-  const name = joinBits(document.document_type, document.document_number) || (tc.document ?? 'Document');
+  const name = joinBits(document.document_type, document.document_number) || (tc.document ?? tr('Document'));
   const described = joinBits(name, reference); // "Sales invoice · OUT-12", not the camera's file name
   const isImage = document.mime_type?.startsWith('image/');
   return (
@@ -91,8 +91,8 @@ function DocumentCard({ document, tc, reference }) {
           {document.file_name ? <p className="truncate text-xs text-slate-500">{document.file_name}</p> : null}
         </div>
         {document.file_url ? (
-          <a href={document.file_url} target="_blank" rel="noreferrer" aria-label={`Open ${described}`} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-primary hover:underline">
-            Open <ExternalLink className="h-3 w-3" />
+          <a href={document.file_url} target="_blank" rel="noreferrer" aria-label={tr`Open ${described}`} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-primary hover:underline">
+            {tr('Open ')}<ExternalLink className="h-3 w-3" />
           </a>
         ) : null}
       </div>
@@ -108,10 +108,10 @@ function DocumentCard({ document, tc, reference }) {
 }
 
 // One line per item: name and specs on the left, quantity and money on the right.
-function ItemRow({ item, isInbound, canViewPricing, tc }) {
+export function ItemRow({ item, isInbound, canViewPricing, tc }) {
   const uom = item.unit_of_measure;
   const spec = uom === 'bag'
-    ? (item.weight_per_unit_kg ? `${item.weight_per_unit_kg} kg/bag` : item.type_name)
+    ? (item.weight_per_unit_kg ? tr`${item.weight_per_unit_kg} kg/bag` : item.type_name)
     : uom === 'sqft'
       ? (item.slab_size_label || item.type_name)
       : item.size_label;
@@ -123,33 +123,33 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   const returns = [];
   if (isInbound) {
     if (uom === 'sqft') {
-      qty = `${num(item.received_qty_sqft, 3)} sqft`;
-      if (canViewPricing && item.cost_per_sqft != null) money1 = `${money(item.cost_per_sqft, 2)}/sqft · ${money(item.total_cost, 2)}`;
+      qty = tr`${num(item.received_qty_sqft, 3)} sqft`;
+      if (canViewPricing && item.cost_per_sqft != null) money1 = tr`${money(item.cost_per_sqft, 2)}/sqft · ${money(item.total_cost, 2)}`;
     } else if (uom === 'bag') {
-      qty = `${item.received_whole_qty ?? 0} bags`;
+      qty = tr`${item.received_whole_qty ?? 0} bags`;
     } else {
-      qty = `${item.received_whole_qty ?? item.loaded_whole_qty ?? 0} ${tc.boxes ?? 'boxes'}`;
-      qtySub = item.qty_sqm != null ? `${Number(item.qty_sqm).toFixed(3)} sqm` : null;
+      qty = `${item.received_whole_qty ?? item.loaded_whole_qty ?? 0} ${tc.boxes ?? tr('boxes')}`;
+      qtySub = item.qty_sqm != null ? tr`${Number(item.qty_sqm).toFixed(3)} sqm` : null;
     }
   } else if (uom === 'sqft') {
-    qty = `${num(item.qty_sqft, 3)} sqft`;
-    if (canViewPricing && item.rate_per_unit != null) money1 = `${money(item.rate_per_unit, 2)}/sqft · ${money(Number(item.qty_sqft ?? 0) * Number(item.rate_per_unit), 2)}`;
+    qty = tr`${num(item.qty_sqft, 3)} sqft`;
+    if (canViewPricing && item.rate_per_unit != null) money1 = tr`${money(item.rate_per_unit, 2)}/sqft · ${money(Number(item.qty_sqft ?? 0) * Number(item.rate_per_unit), 2)}`;
     if (Number(item.returned_qty_sqft || 0) > 0) returns.push(`${num(item.returned_qty_sqft, 3)} sqft`);
   } else if (uom === 'bag') {
-    qty = `${item.loaded_whole_qty ?? 0} bags`;
+    qty = tr`${item.loaded_whole_qty ?? 0} bags`;
     if (Number(item.returned_whole_qty || 0) > 0) returns.push(`${item.returned_whole_qty} bags`);
   } else {
     qty = `${item.loaded_whole_qty ?? 0} ${boxesLabel}`;
-    if (Number(item.loaded_broken_qty || 0) > 0) qtySub = `+ ${item.loaded_broken_qty} broken`;
-    if (canViewPricing && item.rate_per_unit != null) money1 = `${money(item.rate_per_unit, 2)} each · ${money(Number(item.loaded_whole_qty ?? 0) * Number(item.rate_per_unit), 2)}`;
+    if (Number(item.loaded_broken_qty || 0) > 0) qtySub = tr`+ ${item.loaded_broken_qty} broken`;
+    if (canViewPricing && item.rate_per_unit != null) money1 = tr`${money(item.rate_per_unit, 2)} each · ${money(Number(item.loaded_whole_qty ?? 0) * Number(item.rate_per_unit), 2)}`;
     if (Number(item.returned_whole_qty || 0) > 0) returns.push(`${item.returned_whole_qty} whole`);
     if (Number(item.returned_broken_qty || 0) > 0) returns.push(`${item.returned_broken_qty} broken`);
   }
 
   const detail = joinBits(
     spec,
-    item.hsn_code ? `HSN ${item.hsn_code}` : null,
-    isInbound && uom !== 'sqft' && uom !== 'bag' && Number(item.broken_qty_sqm || 0) > 0 ? `${Number(item.broken_qty_sqm).toFixed(3)} sqm broken` : null,
+    item.hsn_code ? tr`HSN ${item.hsn_code}` : null,
+    isInbound && uom !== 'sqft' && uom !== 'bag' && Number(item.broken_qty_sqm || 0) > 0 ? tr`${Number(item.broken_qty_sqm).toFixed(3)} sqm broken` : null,
   );
 
   return (
@@ -160,9 +160,9 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
           {item.finish ? <span className="font-normal text-slate-500"> · {item.finish}</span> : null}
         </p>
         {detail ? <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p> : null}
-        {returns.length ? <p className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-400">{tc.returned ?? 'Returned'} {returns.join(', ')}</p> : null}
+        {returns.length ? <p className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-400">{tc.returned ?? tr('Returned')} {returns.join(', ')}</p> : null}
         {isInbound && Number(item.discount_amount || 0) > 0 ? (
-          <p className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">− {money(item.discount_amount, 2)} discount</p>
+          <p className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">{tr`− ${money(item.discount_amount, 2)} discount`}</p>
         ) : null}
       </div>
       <div className="shrink-0 text-right">
@@ -174,7 +174,7 @@ function ItemRow({ item, isInbound, canViewPricing, tc }) {
   );
 }
 
-export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft, onQuote }) {
+export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPagination, setPreviewItemsPage, tc, userRole, pageSize, setPageSize, onApprove, onReject, onRequestChanges, onMarkDelivered, actionLoading, onShowroomChanged, onEditItem, onAddPhoto, onLoad, onCloseDraft, onQuote, onEdit }) {
   const isInboundPreview = previewState.kind === 'arrival';
   const isStock = previewState.kind === 'stock';
   const r = previewState.record || {};
@@ -202,6 +202,13 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
     [previewState.items]
   );
 
+  const bagTotal = useMemo(
+    () => (previewState.items || [])
+      .filter((item) => item.unit_of_measure === 'bag')
+      .reduce((sum, item) => sum + Number(item.received_whole_qty ?? item.loaded_whole_qty ?? 0), 0),
+    [previewState.items]
+  );
+
   // Header: who it's with, then the paperwork identity and state on one line.
   const shipmentDate = isInboundPreview ? r.arrival_date : (r.invoice_date || r.dispatch_date || r.created_at);
   const sheetTitle = isStock
@@ -214,9 +221,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs text-foreground" title={r.shipment_number || undefined}>{r.invoice_number || r.shipment_number || previewState.title}</span>
         {shipmentDate ? <><span aria-hidden="true">·</span><span>{formatDateTime(shipmentDate)}</span></> : null}
-        {isToLoad ? <Badge variant="pending">{tc.toLoadChip}</Badge> : r.status ? <Badge variant={getStatusVariant(r.status)}>{r.status}</Badge> : null}
+        {isToLoad ? <Badge variant="pending">{tc.toLoadChip}</Badge> : r.status ? <Badge variant={getStatusVariant(r.status)}>{tr(r.status)}</Badge> : null}
         {!isToLoad && (previewState.tally || (isInboundPreview && r.created_by === 'tally-issue')) ? <Badge variant="neutral">{tc.fromTally}</Badge> : null}
-        {r.approval_status && r.approval_status !== r.status && r.approval_status !== 'draft' ? <Badge variant={getStatusVariant(r.approval_status)}>{String(r.approval_status).replace(/_/g, ' ')}</Badge> : null}
+        {r.approval_status && r.approval_status !== r.status && r.approval_status !== 'draft' ? <Badge variant={getStatusVariant(r.approval_status)}>{tr(String(r.approval_status).replace(/_/g, ' '))}</Badge> : null}
       </span>
     );
 
@@ -231,7 +238,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
             <PreviewStats
               items={[
                 {
-                  label: isBagItem ? r.unit_label || tc.qtyBags : isStoneItem ? (tc.sqftLeft ?? 'Sqft left') : tc.wholeQty,
+                  label: isBagItem ? r.unit_label || tc.qtyBags : isStoneItem ? (tc.sqftLeft ?? tr('Sqft left')) : tc.wholeQty,
                   value: isStoneItem ? num(r.current_sqft, 3) : num(r.current_whole_qty, 0),
                   sub: !isBagItem && !isStoneItem && Number(r.current_piece_remainder) > 0 ? `+ ${r.current_piece_remainder} ${tc.loosePieces}` : null,
                 },
@@ -241,9 +248,9 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
                   tone: Number(r.current_broken_qty || 0) > 0 ? 'text-amber-700 dark:text-amber-400' : undefined,
                 } : null,
                 {
-                  label: tc.atShowroom ?? 'At showroom',
+                  label: tc.atShowroom ?? tr('At showroom'),
                   value: num(showroom.total),
-                  sub: showroom.installed > 0 ? `${num(showroom.cassette)} cassette · ${num(showroom.installed)} installed` : null,
+                  sub: showroom.installed > 0 ? tr`${num(showroom.cassette)} cassette · ${num(showroom.installed)} installed` : null,
                 },
                 { label: tc.reorderLevel, value: num(r.reorder_level, 0) },
               ]}
@@ -275,7 +282,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
                 {
                   label: isBagItem ? tc.weightPerBag : tc.size,
                   value: isBagItem
-                    ? (r.weight_per_unit_kg ? `${r.weight_per_unit_kg} kg/bag` : r.type_name)
+                    ? (r.weight_per_unit_kg ? tr`${r.weight_per_unit_kg} kg/bag` : r.type_name)
                     : isStoneItem ? (r.last_slab_size_label || r.type_name) : r.size_label,
                 },
                 { label: tc.brand, value: r.brand_name },
@@ -285,64 +292,67 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
           ),
         },
         {
-          title: tc.showroom ?? 'Showroom',
+          title: tc.showroom ?? tr('Showroom'),
           children: <ShowroomSection item={r} userRole={userRole} onChanged={onShowroomChanged} />,
         },
       ];
     }
 
-    // A mixed shipment (tiles plus stone) shows both: leading with sqft alone
-    // used to hide every box on the truck.
-    const wholeTotal = Number(r.total_whole_qty || 0);
-    const qtyStat = wholeTotal > 0 || stoneSqftTotal === 0
-      ? {
-        label: tc.totalWhole,
-        value: num(wholeTotal, 0),
-        sub: joinBits(
-          Number(r.total_broken_qty || 0) > 0 ? `+ ${num(r.total_broken_qty, 0)} broken` : null,
-          stoneSqftTotal > 0 ? `+ ${num(stoneSqftTotal, 3)} sqft` : null,
-        ) || null,
-      }
-      : { label: tc.qtySqft ?? 'Total sqft', value: num(stoneSqftTotal, 3) };
+    // Each part in its own unit, the first one leading: boxes alone used to
+    // report 0 for a truck of bags or stone.
+    const [lead, ...others] = [
+      [r.total_whole_qty, tc.boxes.toLowerCase()],
+      [bagTotal || r.total_bag_qty, tc.bagsUnit],
+      [stoneSqftTotal || r.total_sqft_qty, tr('sqft')],
+    ].filter(([n]) => Number(n) > 0);
+    const [leadQty, leadUnit] = lead || [0, tc.boxes.toLowerCase()];
+    const qtyStat = {
+      label: tr('Quantity'),
+      value: <>{num(leadQty, 3)} <span className="text-xs font-normal text-muted-foreground">{leadUnit}</span></>,
+      sub: joinBits(
+        ...others.map(([n, unit]) => `+ ${num(n, 3)} ${unit}`),
+        Number(r.total_broken_qty || 0) > 0 ? tr`+ ${num(r.total_broken_qty, 0)} broken` : null,
+      ) || null,
+    };
 
     const stats = isInboundPreview
       ? [
         qtyStat,
-        r.grand_total != null ? { label: tc.grandTotal ?? 'Total', value: money(r.grand_total) } : null,
-        { label: tc.itemsTitle, value: totalItems },
+        r.grand_total != null ? { label: tc.grandTotal ?? tr('Total'), value: money(r.grand_total) } : null,
+        { label: tc.itemsTitle, value: previewState.loading ? '…' : totalItems },
       ]
       : [
         qtyStat,
         canViewPricing && Number(r.total_selling_price_excl || 0) > 0
-          ? { label: tc.totalSellingExcl ?? 'Total (excl. GST)', value: money(r.total_selling_price_excl), sub: `${money(Number(r.total_selling_price_excl) * 1.18)} incl. GST` }
+          ? { label: tc.totalSellingExcl ?? tr('Total (excl. GST)'), value: money(r.total_selling_price_excl), sub: tr`${money(Number(r.total_selling_price_excl) * 1.18)} incl. GST` }
           : null,
-        { label: tc.itemsTitle, value: totalItems },
+        { label: tc.itemsTitle, value: previewState.loading ? '…' : totalItems },
       ];
 
     const details = isInboundPreview
       ? [
         { label: tc.invoiceNoLabel, value: r.invoice_number },
         { label: tc.date, value: r.invoice_date ? formatDateTime(r.invoice_date) : null },
-        { label: tc.route ?? 'Route', value: r.origin_city || r.destination_warehouse_name ? `${r.origin_city || '—'} → ${r.destination_warehouse_name || '—'}` : null },
+        { label: tc.route ?? tr('Route'), value: r.origin_city || r.destination_warehouse_name ? `${r.origin_city || '—'} → ${r.destination_warehouse_name || '—'}` : null },
         ...(transportNotRecorded
-          ? [{ label: tc.transporter, value: 'Not recorded' }]
+          ? [{ label: tc.transporter, value: tr('Not recorded') }]
           : [
             { label: tc.vehicleNo, value: r.truck_license_plate || r.truck_number },
             { label: tc.transporter, value: r.transporter_name },
             { label: tc.driver, value: r.driver_name },
           ]),
         { label: 'GSTIN', value: r.supplier_gst_number },
-        { label: 'E-way bill', value: r.eway_bill_number },
+        { label: tr('E-way bill'), value: r.eway_bill_number },
         { label: 'IRN', value: r.irn_number },
-        lineDiscountTotal > 0 ? { label: tc.lineDiscount || 'Line discounts', value: money(lineDiscountTotal, 2) } : null,
-        Number(r.discount_amount || 0) > 0 ? { label: tc.shipmentDiscount || 'Shipment discount', value: money(r.discount_amount, 2) } : null,
-        { label: tc.address ?? 'Address', value: r.supplier_address, wide: true },
+        lineDiscountTotal > 0 ? { label: tc.lineDiscount || tr('Line discounts'), value: money(lineDiscountTotal, 2) } : null,
+        Number(r.discount_amount || 0) > 0 ? { label: tc.shipmentDiscount || tr('Shipment discount'), value: money(r.discount_amount, 2) } : null,
+        { label: tc.address ?? tr('Address'), value: r.supplier_address, wide: true },
         { label: tc.notes, value: r.notes, wide: true },
       ]
       : [
         {
           // Tapping the number sends this dispatch's invoice on WhatsApp; the icon calls.
-          label: tc.phone ?? 'Phone',
+          label: tc.phone ?? tr('Phone'),
           value: r.customer_phone_number ? <PhoneLinks phone={r.customer_phone_number} api={whatsappApi(r, userRole)} label={r.tally_number || r.invoice_number || ''} /> : null,
         },
         {
@@ -359,17 +369,17 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         { label: tc.salesperson, value: r.salesperson_name },
         { label: tc.vehicleNo, value: r.truck_license_plate || r.truck_number },
         { label: tc.driver, value: r.driver_name },
-        { label: 'Gatepass', value: r.gatepass_number },
+        { label: tr('Gatepass'), value: r.gatepass_number },
         Number(r.total_return_whole_qty || 0) > 0 ? { label: tc.returnWhole, value: num(r.total_return_whole_qty, 0) } : null,
         Number(r.total_return_broken_qty || 0) > 0 ? { label: tc.returnBroken, value: num(r.total_return_broken_qty, 0) } : null,
-        { label: tc.address ?? 'Address', value: r.customer_address, wide: true },
+        { label: tc.address ?? tr('Address'), value: r.customer_address, wide: true },
         { label: tc.notes, value: r.notes, wide: true },
       ];
 
     const itemRows = isCompactItems ? previewState.items : previewItemPagination.rows;
 
     return [
-      { children: <PreviewStats items={stats} /> },
+      { children: <PreviewStats items={stats} shape="grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.6fr)] sm:grid-cols-3" /> },
       { title: tc.details, children: <PreviewKeyValueGrid items={details} /> },
       totalItems
         ? {
@@ -413,7 +423,44 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
         }
         : null,
     ];
-  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
+  }, [isStock, r, tc, userRole, onShowroomChanged, onEditItem, stoneSqftTotal, bagTotal, isInboundPreview, totalItems, canViewPricing, transportNotRecorded, lineDiscountTotal, isCompactItems, previewState.items, previewState.documents, previewState.loading, previewItemPagination, pageSize, setPreviewItemsPage, setPageSize]);
+
+  const isDispatch = previewState.kind === 'dispatch';
+  const isManager = ['admin', 'manager'].includes(userRole);
+  const isApproved = r.approval_status === 'approved';
+  const tiles = isStock || !r.id || previewState.error ? [] : [
+    onEdit && isManager && !isToLoad && r.created_by !== 'tally-issue' ? (
+      <button key="edit" type="button" onClick={() => onEdit(previewState.kind, r)} className={TILE_CLASS}><Pencil /> {tc.edit}</button>
+    ) : null,
+    onAddPhoto && (userRole === 'salesperson' ? isDispatch : userRole !== 'read_only_admin') ? (
+      <label key="photo" className={`${TILE_CLASS} focus-within:ring-2 focus-within:ring-brand-primary/30`}>
+        <Paperclip /> {tc.addPhoto}
+        <input
+          type="file"
+          accept="image/*,.pdf"
+          className="sr-only"
+          onChange={(event) => { const [file] = event.target.files; event.target.value = ''; if (file) onAddPhoto(previewState.kind, r, file); }}
+        />
+      </label>
+    ) : null,
+    onRequestChanges && isManager && awaitsDecision(r) ? (
+      <button key="changes" type="button" disabled={Boolean(actionLoading)} onClick={() => onRequestChanges(previewState.kind, r)} className={TILE_CLASS}>
+        {actionLoading === `${isDispatch ? 'outbound' : 'inbound'}-shipments-${r.id}-request_changes` ? <Flower /> : <MessageSquare />} {tr('Request Changes')}
+      </button>
+    ) : null,
+    isDispatch && r.sales_invoice_id ? (
+      <Link key="challan" href={`/stock/challan/${r.id}`} className={TILE_CLASS}><Printer /> {tc.challan}</Link>
+    ) : null,
+    // A return moves stock back but not money: the credit note does that.
+    isDispatch && r.sales_invoice_id && isApproved && isManager
+      && (previewState.items || []).some((item) => Number(item.returned_whole_qty) > 0 || Number(item.returned_qty_sqft) > 0) ? (
+      <Link key="credit" href={`/stock/invoices?creditNote=${r.sales_invoice_id}&shipment=${r.id}`} className={TILE_CLASS}><FileMinus /> {tc.raiseCreditNote ?? tr('Raise credit note')}</Link>
+    ) : null,
+    // Goods going back to the supplier, or a claim on their bill.
+    !isDispatch && isApproved && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
+      <Link key="debit" href={`/stock/invoices?purchaseNote=${r.id}`} className={TILE_CLASS}><FileMinus /> {tc.raiseDebitNote ?? tr('Raise debit note')}</Link>
+    ) : null,
+  ].filter(Boolean);
 
   const handleOpenChange = useCallback((open) => { if (!open) closePreview(); }, [closePreview]);
 
@@ -424,86 +471,47 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
       title={customerHref ? <Link href={customerHref} className="hover:underline">{sheetTitle}</Link> : sheetTitle}
       description={sheetDescription}
       summary={
-        previewState.loading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />{tc.loadingPreview}</div>
-        ) : previewState.error ? (
-          <div className="rounded-lg border border-border bg-muted px-4 py-2 text-sm text-rose-700   dark:text-rose-300">{previewState.error}</div>
-        ) : null
+        <div className="space-y-4 empty:hidden">
+          {/* Shown at once, usable once the record is in. */}
+          {tiles.length ? <div className={TILE_ROW_CLASS} inert={previewState.loading}>{tiles}</div> : null}
+          {isDispatch && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
+          {previewState.loading ? (
+            <Loading rows={4} label={tc.loadingPreview} />
+          ) : previewState.error ? (
+            <div className="rounded-lg border border-border bg-muted px-4 py-2 text-sm text-rose-700   dark:text-rose-300">{previewState.error}</div>
+          ) : null}
+        </div>
       }
-      sections={sections}
+      sections={isDispatch && r.sales_invoice_id && !previewState.loading && !previewState.error
+        ? [...sections, { children: <EwayBillPanel key={r.id} shipment={r} userRole={userRole} /> }]
+        : sections}
       footer={
         isStock && r.id && onQuote ? (
           <button type="button" onClick={() => onQuote(r)}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-ring">
+            className={SUBMIT_BUTTON_CLASS}>
             <Plus className="h-4 w-4" aria-hidden="true" /> {tc.addToEstimate}
           </button>
         ) : !isStock && !previewState.loading && !previewState.error ? (
-          <div className="space-y-4">
-          {previewState.kind === 'dispatch' && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
-          {previewState.kind === 'dispatch' && isToLoad ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {onCloseDraft && ['admin', 'manager'].includes(userRole) ? (
-                <button type="button" onClick={() => onCloseDraft(r)} className={PILL_BUTTON_CLASS}><Ban className="h-3.5 w-3.5" /> {tc.toLoadClose}</button>
+          previewState.kind === 'dispatch' && isToLoad ? (
+            <div className={`${FORM_ACTIONS_CLASS} empty:hidden`}>
+              {onCloseDraft && isManager ? (
+                <button type="button" onClick={() => onCloseDraft(r)} className={PILL_BUTTON_CLASS}><Ban /> {tc.toLoadClose}</button>
               ) : null}
               {onLoad && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-                <button type="button" onClick={() => onLoad(r)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-                  <Truck className="h-4 w-4" /> {tc.toLoadLoad}
-                </button>
+                <button type="button" onClick={() => onLoad(r)} className={PILL_PRIMARY_BUTTON_CLASS}><Truck /> {tc.toLoadLoad}</button>
               ) : null}
             </div>
-          ) : null}
-          {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id ? (
-            <>
-              <EwayBillPanel key={previewState.record.id} shipment={previewState.record} userRole={userRole} />
-              <div className="flex"><Link href={`/stock/challan/${previewState.record.id}`} className={PILL_BUTTON_CLASS}><Printer className="h-3.5 w-3.5" /> {tc.challan}</Link></div>
-            </>
-          ) : null}
-          {/* A return moves stock back but not money: the credit note does that. */}
-          {previewState.kind === 'dispatch' && previewState.record?.sales_invoice_id
-            && previewState.record.approval_status === 'approved'
-            && ['admin', 'manager'].includes(userRole)
-            && (previewState.items || []).some((item) => Number(item.returned_whole_qty) > 0 || Number(item.returned_qty_sqft) > 0) ? (
-            <Link
-              href={`/stock/invoices?creditNote=${previewState.record.sales_invoice_id}&shipment=${previewState.record.id}`}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 hover:bg-muted dark:text-slate-200"
-            >
-              <FileMinus className="h-4 w-4" /> {tc.raiseCreditNote ?? 'Raise credit note'}
-            </Link>
-          ) : null}
-          {/* Goods going back to the supplier, or a claim on their bill. */}
-          {previewState.kind === 'arrival' && previewState.record?.approval_status === 'approved'
-            && ['admin', 'manager', 'stock_maintainer'].includes(userRole) ? (
-            <Link
-              href={`/stock/invoices?purchaseNote=${previewState.record.id}`}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-slate-700 hover:bg-muted dark:text-slate-200"
-            >
-              <FileMinus className="h-4 w-4" /> {tc.raiseDebitNote ?? 'Raise debit note'}
-            </Link>
-          ) : null}
-          {onAddPhoto && (userRole === 'salesperson' ? previewState.kind === 'dispatch' : userRole !== 'read_only_admin') ? (
-            <div className="flex">
-              <label className={`${PILL_BUTTON_CLASS} cursor-pointer focus-within:ring-2 focus-within:ring-brand-primary/30`}>
-                <Paperclip className="h-3.5 w-3.5" /> {tc.addPhoto}
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  className="sr-only"
-                  onChange={(event) => { const [file] = event.target.files; event.target.value = ''; if (file) onAddPhoto(previewState.kind, previewState.record, file); }}
-                />
-              </label>
-            </div>
-          ) : null}
-          <ActionFooter
-            record={previewState.record}
-            kind={previewState.kind}
-            userRole={userRole}
-            actionLoading={actionLoading}
-            onApprove={onApprove}
-            onReject={onReject}
-            onRequestChanges={onRequestChanges}
-            onMarkDelivered={onMarkDelivered}
-          />
-          </div>
+          ) : (
+            <ActionFooter
+              record={previewState.record}
+              kind={previewState.kind}
+              userRole={userRole}
+              actionLoading={actionLoading}
+              onApprove={onApprove}
+              onReject={onReject}
+              onMarkDelivered={onMarkDelivered}
+            />
+          )
         ) : null
       }
     />

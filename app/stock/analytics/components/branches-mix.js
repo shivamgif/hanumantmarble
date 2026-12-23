@@ -9,6 +9,9 @@ import { getTranslation } from '@/lib/translations';
 import { bucketSlice } from '@/lib/analytics-range.mjs';
 import { AnalyticsCard, EmptyState, formatBucketLabel, formatBucketLong, formatCompactINR, formatINR } from '../../components/dashboard-ui';
 import { BAR, BAR_CURSOR, BAR_GAP, CHART_MARGIN, DataTable, GRID, KitTooltip, Legend, RankedBars, SERIES, X_AXIS, colorOf, Y_AXIS, useTableView } from './chart-kit';
+import { SelectField } from '@/components/ui/select';
+import { CHIP_ROW_CLASS, segmentClass } from '../../lib/stock-utils';
+import { Segments } from '../../components/tab-track';
 
 const useT = () => {
   const { language } = useLanguage();
@@ -28,21 +31,22 @@ export function FilterBar({ options, value, onChange }) {
   ];
   const active = fields.some((f) => value[f.key]);
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className={CHIP_ROW_CLASS}>
       {fields.map((f) => (
         <label key={f.key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className="sr-only">{f.label}</span>
-          <select
+          <SelectField
             value={value[f.key] || ''}
             onChange={(e) => onChange({ ...value, [f.key]: e.target.value })}
-            className={`h-8 max-w-[12rem] rounded-lg border bg-card px-2 text-xs focus-ring ${value[f.key] ? 'border-primary text-foreground' : 'border-border text-muted-foreground'}`}
+            aria-label={f.label}
+            className={`w-auto max-w-[12rem] px-3 text-[13px] ${value[f.key] ? 'border-primary' : 'text-muted-foreground'}`}
           >
             <option value="">{`${f.label}: ${t('all')}`}</option>
             {/* A value from the URL that is not in this range still shows as chosen. */}
             {[...new Set([...(f.list || []), value[f.key]].filter(Boolean))].map((v) => (
               <option key={v} value={v}>{v}</option>
             ))}
-          </select>
+          </SelectField>
         </label>
       ))}
       {active ? (
@@ -51,7 +55,7 @@ export function FilterBar({ options, value, onChange }) {
           {t('clearFilters')}
         </button>
       ) : null}
-      {active ? <span className="text-[11px] text-muted-foreground">{t('filterScope')}</span> : null}
+      {active ? <span className="text-xs text-muted-foreground">{t('filterScope')}</span> : null}
     </div>
   );
 }
@@ -312,17 +316,19 @@ export function ProductMixWidget({ mix, divisions, onDrill }) {
   const total = (mix?.tree || []).reduce((s, r) => s + num(r.revenue), 0);
   const toggle = (
     <div className="flex items-center gap-1">
-      {['brands', 'sizes'].map((v) => (
-        <button
-          key={v}
-          type="button"
-          onClick={() => setView(v)}
-          aria-pressed={view === v}
-          className={`rounded-md px-2 py-1 text-xs transition-colors focus-ring ${view === v ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-        >
-          {t(v === 'brands' ? 'byBrand' : 'bySize')}
-        </button>
-      ))}
+      <Segments>
+        {['brands', 'sizes'].map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setView(v)}
+            aria-pressed={view === v}
+            className={segmentClass(view === v)}
+          >
+            {t(v === 'brands' ? 'byBrand' : 'bySize')}
+          </button>
+        ))}
+      </Segments>
       {view === 'brands' ? tableButton : null}
     </div>
   );

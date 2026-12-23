@@ -1,5 +1,8 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
+import Link from 'next/link';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { TabTrack } from '../components/tab-track';
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, BookOpen, HandCoins, Notebook, Plus, Receipt, Settings2 } from 'lucide-react';
@@ -21,6 +24,7 @@ import { DayBookPanel, GstReturnsPanel, LedgersPanel, OutstandingPanel, ReportsP
  */
 export default function AccountsPage() {
   const t = useAccountsText();
+  const hi = useLanguage().language === 'hi';
   const { user } = useAuthUser();
   const { accessRole, accessUser } = useStockAccess(user);
   const isApprover = getRoleFlags(accessRole).canApprove;
@@ -79,6 +83,7 @@ export default function AccountsPage() {
         subtitle={t('subtitle')}
         actions={(
           <>
+            {businesses?.length === 1 && <span className="text-sm font-medium [overflow-wrap:anywhere]">{businesses[0].legalName}</span>}
             {businesses?.length > 1 ? (
               <SelectField aria-label={t('business')} value={businessId ?? ''} onChange={(e) => setBusinessId(Number(e.target.value))} className="w-auto min-w-[12rem]">
                 {businesses.map((b) => <option key={b.id} value={b.id}>{b.legalName}</option>)}
@@ -95,7 +100,7 @@ export default function AccountsPage() {
 
       {error ? <ErrorBox error={error} onRetry={businesses ? refresh : undefined} /> : null}
 
-      {tabs.length > 1 ? (
+      {view && tabs.length > 1 ? (
         <TabTrack role="tablist">
           {tabs.map((key) => { const Icon = tabIcons[key]; return (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tabButtonClass(tab === key, tabs.length)}>
@@ -117,7 +122,16 @@ export default function AccountsPage() {
           <VoucherSheet open={sheetOpen && Boolean(ledgers)} onOpenChange={setSheetOpen} business={view} ledgers={ledgers || []}
             onSaved={(message) => { setToast({ type: 'success', message }); refresh(); }} t={t} />
         </>
-      ) : !error ? <p className="text-sm text-slate-400">{t('loading')}</p> : null}
+      ) : !error && businesses?.length === 0 ? (
+        <section className={CLASSES.card}>
+          <h2 className={CLASSES.title}>{hi ? 'कोई सक्रिय व्यवसाय नहीं है' : 'No active business'}</h2>
+          {isApprover ? (
+            <Link className="mt-2 inline-block text-sm underline" href="/stock/settings?tab=gst">
+              {hi ? 'जीएसटी और शाखाएँ खोलें' : 'Open GST and branches'}
+            </Link>
+          ) : <p className="mt-2 text-sm">{hi ? 'अपने प्रबंधक से संपर्क करें।' : 'Ask a manager to activate a business.'}</p>}
+        </section>
+      ) : !error ? <Loading rows={6} /> : null}
 
       <StockToast toast={toast} />
     </div>
