@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { ignoreToasts } from '@/components/ui/sheet';
 import { toast } from '@/app/stock/components/stock-toast';
 
 const USES = [['dispatch_lines', 'dispatch lines'], ['purchase_lines', 'purchase lines'], ['movements', 'stock movements'], ['tally_links', 'Tally links']];
@@ -66,7 +67,7 @@ export function ProductMergeDialog({ pair, onClose, onDone }) {
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[9998] bg-black/50 animate-fade-in" />
-        <Dialog.Content className="fixed inset-x-0 top-[8vh] z-[9999] mx-auto max-h-[84vh] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in">
+        <Dialog.Content onPointerDownOutside={ignoreToasts} className="fixed inset-x-0 top-[8vh] z-[9999] mx-auto max-h-[84vh] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in">
           <Dialog.Title className="text-base font-bold tracking-tight">Merge duplicate products</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">
             Pick the product to keep. The other one&apos;s stock at every godown, its dispatches, purchases, stock history and Tally links move to it, and it is made inactive. Another admin or manager approves before anything moves.
