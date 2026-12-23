@@ -12,6 +12,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Boxes, PackageCheck, ChevronRight, Send, Store } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation, tr } from '@/lib/translations';
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { DEFAULT_PAGE_SIZE, paginateRows } from '@/lib/pagination';
 import { usePageSize } from '@/hooks/usePageSize';
 import { useFormDraft } from '@/hooks/useFormDraft';
@@ -1628,6 +1629,7 @@ export default function StockDashboard() {
       </header>
 
       <NeedsYou
+        expected={['admin', 'manager'].includes(accessRole)}
         hi={language === 'hi'}
         filtered={activeTableView === 'items' && emptyOnly && !stockMode}
         waiting={waiting}
@@ -1643,7 +1645,7 @@ export default function StockDashboard() {
         t={t}
       />
 
-      {activeTableView === 'items' && !data ? <div className="glass-panel rounded-lg p-4"><ListSkeleton rows={8} /></div> : null}
+      {activeTableView === 'items' && !data ? <><div className="flex justify-end lg:hidden"><PhoneNew /></div><div className="glass-panel rounded-lg p-4"><ListSkeleton rows={8} /></div></> : null}
       {activeTableView === 'items' && data ? (
         <div className="space-y-6">
           <StockItemsTable

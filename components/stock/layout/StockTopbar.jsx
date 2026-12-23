@@ -3,7 +3,8 @@
 import { CompanyMark } from '@/components/ui/brand-mark';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { startTransition, useEffect, useOptimistic, useRef, useState, useCallback } from 'react';
+import { startTransition, useContext, useEffect, useOptimistic, useRef, useState, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Bell, Languages, MoonStar, SunMedium, LogOut, Search,
   PackageCheck, Truck, Boxes, FileText, Users, BarChart2,
@@ -11,7 +12,9 @@ import {
   Check, CheckCheck, Loader2, Plug, Plus, MoreHorizontal, BookOpen, Settings,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { getRoleFlags } from '@/lib/stock-roles.mjs';
+import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
+import { StockSessionContext } from '@/lib/auth-client';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { NavBadge } from '@/components/stock/layout/StockSidebar';
 import { TENANT_COOKIE } from '@/lib/tenant-cookie';
 import { switchTheme } from '@/components/ui/motion';
@@ -155,7 +158,7 @@ async function searchRecords(q, { signal, withInvoices }) {
 
 // ─── SearchBox ────────────────────────────────────────────────────────────────
 // `idSuffix` keeps ids unique when the phone header renders a second box.
-function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifierLabel, idSuffix = '', autoFocus = false, onPick }) {
+function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifierLabel, idSuffix = '', onPick }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -255,7 +258,6 @@ function SearchBox({ dashboardSearchRef, placeholder, accessRole, primaryModifie
       <input
         ref={dashboardSearchRef}
         id={`topbar-search${idSuffix}`}
-        autoFocus={autoFocus}
         type="text"
         role="combobox"
         aria-expanded={open}
@@ -380,7 +382,7 @@ function SearchDropdown({ query, results, searching, incomplete, onSelect, activ
           </li>
         )}
       </ul>
-      <div className="border-t border-border px-4 py-2">
+      <div className="key-hints border-t border-border px-4 py-2">
         <p className="text-[11px] text-slate-400 dark:text-slate-500">
           <kbd className="rounded-lg border border-slate-200 bg-slate-100 px-1 text-[10px] font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">↑↓</kbd>
           {' '}navigate &nbsp;
@@ -421,7 +423,7 @@ function NewMenu({ actions, hi, compact = false }) {
       aria-label={compact ? label : undefined}
       aria-keyshortcuts="N"
       data-glass-host=""
-      className={`stock-control flex shrink-0 items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground hover:bg-primary/90 focus-ring ${compact ? 'hit-area relative h-9 !min-h-9 w-9' : 'h-9 px-4 text-sm'}`}
+      className={`stock-control flex shrink-0 items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground hover:bg-primary/90 focus-ring ${compact ? 'relative h-11 w-11 lg:hidden' : 'h-9 px-4 text-sm'}`}
     >
       <GlassLayer material="tinted" optics={BUTTON_OPTICS} />
       <Plus className="h-4 w-4" strokeWidth={2.25} />
@@ -443,6 +445,24 @@ function NewMenu({ actions, hi, compact = false }) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+// The F-key vouchers, from COMMANDS so the buttons, the keys and the role
+// gating can't drift apart (an estimate is open to more roles than a dispatch).
+function quickActionsFor(accessRole, sells, hi, isApple) {
+  const flags = getRoleFlags(accessRole);
+  return QUICK_ACTION_IDS
+    .map((id) => COMMANDS.find((c) => c.id === id))
+    .filter((c) => !c.show || c.show(flags, accessRole) || (c.id === 'new-estimate' && sells))
+    .map((c) => ({ id: c.id, icon: c.icon, label: hi ? QUICK_ACTIONS_HI[c.id] : QUICK_ACTIONS_EN[c.id], href: c.href, keys: keyLabels(c.shortcut, isApple) }));
+}
+
+/** Phones and tablets: the New menu as a round +, last in a page's toolbar or beside its title. */
+export function PhoneNew() {
+  const { language } = useLanguage();
+  const { accessRole, accessUser } = useContext(StockSessionContext)?.access || {};
+  const hi = language === 'hi';
+  return accessRole ? <NewMenu actions={quickActionsFor(accessRole, canSell(accessUser), hi, false)} hi={hi} compact /> : null;
 }
 
 // Phone tab bar: this many links, then "More" for the rest (the person's own
@@ -551,7 +571,12 @@ export default function StockTopbar({
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const mobileSearchRef = useRef(null);
-  // How tall this bar is now (its phone search row opens and closes), for what sticks just under it.
+  const searchButtonRef = useRef(null);
+  // The field is always there, hidden, so it can open and close from the icon.
+  // Focus in the tap itself, or an iPhone keeps its keyboard down.
+  const openSearch = () => { flushSync(() => setSearchOpen(true)); mobileSearchRef.current?.focus(); };
+  const closeSearch = () => { flushSync(() => setSearchOpen(false)); searchButtonRef.current?.focus({ preventScroll: true }); };
+  // How tall this bar is, for what sticks just under it.
   const headerRef = useRef(null);
   // Phones: scrolling down tucks the company row (56px) away, scrolling up brings it back.
   // A transform, not a height change, so the page under it never jumps.
@@ -601,13 +626,7 @@ export default function StockTopbar({
     });
   };
   const overflowBadge = overflow.reduce((sum, item) => sum + (item.badge || 0), 0);
-  // The F-key vouchers, from COMMANDS so the buttons, the keys and the role
-  // gating can't drift apart (an estimate is open to more roles than a dispatch).
-  const flags = getRoleFlags(accessRole);
-  const quickActions = QUICK_ACTION_IDS
-    .map((id) => COMMANDS.find((c) => c.id === id))
-    .filter((c) => !c.show || c.show(flags, accessRole) || (c.id === 'new-estimate' && sells))
-    .map((c) => ({ id: c.id, icon: c.icon, label: hi ? QUICK_ACTIONS_HI[c.id] : QUICK_ACTIONS_EN[c.id], href: c.href, keys: keyLabels(c.shortcut, mod !== 'Ctrl') }));
+  const quickActions = quickActionsFor(accessRole, sells, hi, mod !== 'Ctrl');
 
   return (
     <>
@@ -627,27 +646,28 @@ export default function StockTopbar({
 
         {/* Mobile / md bar */}
         <div className="lg:hidden">
-          <div className="flex h-14 items-center justify-between gap-2 px-4">
+          <div className="relative h-14">
+          <div inert={searchOpen} className={`flex h-14 items-center justify-between gap-2 px-4 transition-opacity duration-150 ${searchOpen ? 'opacity-0' : ''}`}>
             <Link href="/stock" className="flex items-center gap-2 min-w-0" aria-label={t('dashboardAria')}>
-              <CompanyMark name={tenant?.name} logo={tenant?.logo} logoDark={tenant?.logoDark} size={26} />
+              <CompanyMark name={tenant?.name} logo={tenant?.logo} logoDark={tenant?.logoDark} size={30} />
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-semibold tracking-tight leading-tight text-slate-900 dark:text-slate-50">{tenant?.name}</p>
+                <p className="truncate text-lg font-semibold tracking-tight leading-tight text-slate-900 dark:text-slate-50">{tenant?.name}</p>
               </div>
             </Link>
 
             {/* Search and notifications up here; language, theme and log out live under More. */}
             <div className="flex shrink-0 items-center gap-1">
             <button
+              ref={searchButtonRef}
               type="button"
-              onClick={() => setSearchOpen((v) => !v)}
-              aria-label={searchOpen ? tr('Close search') : tr('Search')}
+              onClick={openSearch}
+              aria-label={tr('Search')}
               aria-expanded={searchOpen}
               aria-controls="topbar-search-mobile-row"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors active:bg-muted hover:bg-muted dark:text-slate-400 focus-ring"
             >
-              {searchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              <Search className="h-5 w-5" />
             </button>
-            <NewMenu actions={quickActions} hi={hi} compact />
             <button
               type="button"
               onClick={() => setNotificationOpen(true)}
@@ -655,7 +675,7 @@ export default function StockTopbar({
               title={tr('Notifications')}
               className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors active:bg-muted hover:bg-muted dark:text-slate-400 focus-ring"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-5 w-5" />
               {unreadCount > 0 && (
                 <span className="absolute right-1 top-1 inline-flex min-w-[16px] h-4 items-center justify-center rounded-lg bg-foreground px-1 text-[10px] font-semibold leading-none text-background ring-1 ring-background">
                   {unreadCount > 99 ? '99+' : unreadCount}
@@ -665,19 +685,24 @@ export default function StockTopbar({
             </div>
           </div>
 
-          {searchOpen ? (
-            <div id="topbar-search-mobile-row" className="px-4 pb-2">
-              <SearchBox
-                dashboardSearchRef={mobileSearchRef}
-                placeholder={t('searchHint')}
-                accessRole={accessRole}
-                primaryModifierLabel={primaryModifierLabel}
-                idSuffix="-mobile"
-                autoFocus
-                onPick={() => setSearchOpen(false)}
-              />
-            </div>
-          ) : null}
+          {/* Opens out of the search icon and closes back into it (.topbar-search in globals.css). */}
+          <div id="topbar-search-mobile-row" data-open={searchOpen} inert={!searchOpen}
+            onKeyDown={(event) => { if (event.key === 'Escape') closeSearch(); }}
+            className="topbar-search absolute inset-x-4 inset-y-0 flex items-center gap-1">
+            <SearchBox
+              dashboardSearchRef={mobileSearchRef}
+              placeholder={t('searchHint')}
+              accessRole={accessRole}
+              primaryModifierLabel={primaryModifierLabel}
+              idSuffix="-mobile"
+              onPick={() => setSearchOpen(false)}
+            />
+            <button type="button" onClick={closeSearch} aria-label={tr('Close search')}
+              className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 active:bg-muted dark:text-slate-400 focus-ring">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          </div>
 
           <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
             <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">

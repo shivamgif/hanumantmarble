@@ -3,8 +3,9 @@ import Link from 'next/link';
 const CHIP = 'flex shrink-0 items-center gap-1.5 rounded-xl px-2 py-1 text-left text-[13px] text-muted-foreground transition-colors hover:bg-muted focus-ring aria-pressed:bg-muted aria-pressed:text-foreground';
 
 /** Approvers only: what is waiting, each a press away. Nothing waiting, nothing shown. */
-export function NeedsYou({ hi, filtered, waiting, outOfStock, onOutOfStock, toLoad, onToLoad, t }) {
-  if (!waiting) return null;
+export function NeedsYou({ expected, hi, filtered, waiting, outOfStock, onOutOfStock, toLoad, onToLoad, t }) {
+  // Holds the row's place while the counts load, so the buttons under it don't move.
+  if (!waiting) return expected ? <div aria-hidden="true" className="h-[52px] rounded-2xl bg-card/80 sm:h-10" /> : null;
   const links = [
     [waiting.invoices, (hi ? 'एस्टिमेट' : 'Estimates'), '/stock/invoices?tab=review'],
     [waiting.shipments, (hi ? 'स्टॉक मंज़ूरी' : 'Stock approvals'), '/stock/admin'],

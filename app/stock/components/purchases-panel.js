@@ -18,6 +18,7 @@ import { attachPhotos } from '@/lib/stock-document-client';
 import { groupRowsByDay, formatTime } from '../lib/group-by-day.mjs';
 import { createStoneArrivalItemRow, createInitialStoneArrivalDraft, createBagArrivalItemRow, createInitialBagArrivalDraft, csvDate, formatDateTime, getGeneratedByRoleLabel, getStatusVariant, CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, toNumber, trimText, fetchShipmentDetails, invalidateShipmentCache, fetchArrivals, PANEL_ACTIONS_CLASS, PANEL_SECTION_CLASS, segmentClass, LIST_HEAD_CLASS, LIST_TOOLBAR_CLASS } from '../lib/stock-utils';
 import { Segments } from './tab-track';
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { EmptyList, ExportButton, PeriodSelect, ShipmentQty } from './list-tools';
 import { ErrorBox } from './error-box';
 import { tr } from '@/lib/translations';
@@ -450,6 +451,7 @@ export function PurchasesPanel({
         onReceive={onReceiveOrder}
         t={t}
       />
+      <PhoneNew />
         </div>
         <Sheet open={arrivalSheetOpen} onOpenChange={(open) => { setArrivalSheetOpen(open); if (!open) { if (setEditingBagArrivalId) setEditingBagArrivalId(null); bagArrivalForm.reset(createInitialBagArrivalDraft()); stoneArrivalForm.reset(createInitialStoneArrivalDraft()); setPurchaseType('tile'); setBagNotice(null); setStoneNotice(null); } }}>
 

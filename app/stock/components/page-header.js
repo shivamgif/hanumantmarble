@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 
 /**
  * The one page header in the stock app: optional breadcrumb, title, subtitle and actions.
@@ -8,7 +9,7 @@ import { ChevronRight } from 'lucide-react';
 export function PageHeader({ crumbs, title, subtitle, actions }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0 flex-auto space-y-1">
+      <div className="min-w-0 flex-auto space-y-1 max-lg:basis-full">
         {crumbs?.length ? (
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
             {crumbs.map(({ label, href }, index) => (
@@ -23,8 +24,9 @@ export function PageHeader({ crumbs, title, subtitle, actions }) {
             ))}
           </nav>
         ) : null}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2">
           <h1 className="text-[26px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h1>
+          <PhoneNew />
         </div>
         {subtitle ? <p className="max-w-3xl text-sm text-muted-foreground">{subtitle}</p> : null}
       </div>

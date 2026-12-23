@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { ArrowRightLeft, ClipboardCheck, ClipboardList, Download, Boxes, ChevronUp, ChevronDown, IndianRupee, Package, Plus, Search } from 'lucide-react';
 import { ItemEditBar, ItemInputs } from './item-edit';
 import { CountSheets } from './count-sheets';
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import PaginationControls from '@/components/ui/pagination-controls';
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination';
@@ -66,7 +67,8 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
 
   return (
     <div className="stock-tab-panel" key="stock-panel-items">
-      <div className={`inventory-actions mb-2 ${CHIP_ROW_CLASS}`}>
+      <div className="mb-2 flex items-center gap-2">
+      <div className={`inventory-actions min-w-0 flex-1 max-sm:!mr-0 max-sm:!pr-0 ${CHIP_ROW_CLASS}`}>
         {['admin', 'manager'].includes(userRole) ? (
           <button type="button" aria-pressed={mode === 'rates'} onClick={() => switchMode('rates')} className={PILL_BUTTON_CLASS}><IndianRupee className="h-4 w-4" /> {t('editRates')}</button>
         ) : null}
@@ -110,6 +112,8 @@ export function StockItemsTable({ resetEmpty, allItems = [], kpis, insights = nu
           <Download className="h-4 w-4" />
           {t('exportCsv')}
         </button>
+      </div>
+      <PhoneNew />
       </div>
       {mode === 'sheets' ? (
         <div className="glass-panel rounded-lg max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0">

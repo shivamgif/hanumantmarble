@@ -8,8 +8,17 @@ import dynamic from 'next/dynamic';
 // Loaded after the page is up. Until then, and without WebGL2 or with reduced
 // motion, the controls keep their CSS look (styles/globals.css).
 
+// The kit keeps its glass up for 0.9 s after it has landed, for a light to fade; on
+// tabs people tap all day that reads as lag. Same motion, sooner done.
+const engine = () => import('./engine').then(({ SPRINGS, GLOW_BRIEF, LIGHT }) => {
+  Object.assign(SPRINGS.slide, { omega: 20, zeta: 0.88 });
+  Object.assign(SPRINGS.press, { omega: 36, zeta: 0.85 });
+  Object.assign(GLOW_BRIEF, { hold: 0.02, fadeSpeed: 40 });
+  LIGHT.fade = 0.18;
+});
+
 /** The lens that slides between options with role="tab" or role="radio". */
-export const GlassLens = dynamic(() => import('./glass-lens').then((m) => m.GlassLens), { ssr: false });
+export const GlassLens = dynamic(() => Promise.all([import('./glass-lens'), engine()]).then(([m]) => m.GlassLens), { ssr: false });
 /** Standing glass: the first child of a [data-glass-host]. */
 export const GlassLayer = dynamic(() => import('./glass-layer').then((m) => m.GlassLayer), { ssr: false });
 

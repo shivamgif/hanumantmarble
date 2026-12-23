@@ -1,5 +1,6 @@
 'use client';
 
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarOff, Clock, Settings, Users, Wallet } from 'lucide-react';
@@ -96,6 +97,7 @@ function AttendancePageInner() {
     <div className={styles.page}>
       <header className={styles.header}>
         <h1>{t('title')}</h1>
+        <PhoneNew />
         <TabTrack aria-label={t('title')} role="group">
           {tabs.map(({ id, label, icon: Icon }) => (
             <button

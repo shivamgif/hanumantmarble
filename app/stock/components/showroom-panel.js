@@ -1,5 +1,6 @@
 'use client';
 
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Search, Store } from 'lucide-react';
 import { ErrorBox } from './error-box';
@@ -112,6 +113,7 @@ export function ShowroomPanel({ onMove, tc, pageSize, setPageSize, refreshKey })
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      <PhoneNew />
         </div>
       </div>
       <section id="showroom" className={PANEL_SECTION_CLASS}>

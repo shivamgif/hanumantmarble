@@ -12,6 +12,7 @@ import { SelectField } from '@/components/ui/select';
 import { DispatchFormContent } from './dispatch-form';
 import { ToLoadList } from './to-load';
 import { TabTrack } from './tab-track';
+import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { useInvoiceText } from './invoice-form';
 import { DraftNotice } from './stock-form-fields';
 import { groupRowsByDay } from '../lib/group-by-day.mjs';
@@ -177,6 +178,7 @@ export function DispatchesPanel({
         <BarChart3 className="h-4 w-4" />
         {t('salesByProduct')}
       </button>
+      <PhoneNew />
         </div>
         <Sheet open={dispatchSheetOpen} onOpenChange={setDispatchSheetOpen}>
           <SheetContent side="right" className="w-full max-w-none overflow-y-auto bg-white dark:bg-slate-950 md:w-[80vw] lg:w-[70vw] xl:w-[62vw] 2xl:w-[55vw] md:max-w-[1100px]">
