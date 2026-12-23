@@ -78,10 +78,15 @@ function SheetGrabber() {
   )
 }
 
+// Messages lie above an open panel; answering one is not a tap outside that closes the panel.
+export const ignoreToasts = (event) => {
+  if (event.target.closest?.("[data-toasts]")) event.preventDefault()
+}
+
 const SheetContent = React.forwardRef(({ side = "right", className, overlayClassName, children, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay className={overlayClassName} />
-    <SheetPrimitive.Content data-sheet-side={side} ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+    <SheetPrimitive.Content data-sheet-side={side} ref={ref} onPointerDownOutside={ignoreToasts} className={cn(sheetVariants({ side }), className)} {...props}>
       {side === "bottom" ? <SheetGrabber /> : null}
       {children}
       <SheetPrimitive.Close

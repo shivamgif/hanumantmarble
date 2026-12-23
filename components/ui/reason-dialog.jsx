@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { FORM_ACTIONS_CLASS, FORM_INPUT_CLASS, PILL_BASE, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
 import { DateInput } from '@/components/ui/date-input';
+import { ignoreToasts } from '@/components/ui/sheet';
 import { tr } from '@/lib/translations';
 
 /**
@@ -48,6 +49,7 @@ export function ReasonDialog({ request, onClose }) {
           // and wiped the centring, pushing the dialog off a phone screen.
           // Near the top, so a phone keyboard never covers it.
           className="fixed inset-x-0 top-[12vh] z-[9999] mx-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in"
+          onPointerDownOutside={ignoreToasts}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             e.currentTarget.querySelector('textarea, input, button[type="button"]')?.focus();
