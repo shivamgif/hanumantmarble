@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, approverUserIds, notifyUsers, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, approverUserIds, notifyUsers, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { DATE_RE, serializeLeave } from '@/lib/attendance-db';
 
@@ -7,11 +7,7 @@ const LEAVE_TYPES = ['paid', 'unpaid', 'sick', 'casual'];
 
 /** Own requests always; everyone's only with canViewAllAttendance. */
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   const flags = getRoleFlags(appUser.role);
@@ -64,10 +60,6 @@ export const GET = stockRoute(async function GET(request) {
  */
 export const POST = stockRoute(async function POST(request) {
   const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   try {

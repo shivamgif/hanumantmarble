@@ -1,6 +1,7 @@
 import { tr } from '@/lib/translations';
 import { formatDay } from '@/lib/dates.mjs';
 import { unpackRows } from '@/lib/pack-rows.mjs';
+import { DASHBOARD_URL, takePrimedDashboard } from '@/hooks/useStockAccess';
 
 export function createArrivalItemRow() {
   return {
@@ -436,7 +437,9 @@ const lastJson = new Map();
 
 export async function getJson(url, onCached) {
   if (onCached && lastJson.has(url)) onCached(lastJson.get(url));
-  const response = await fetch(url);
+  // The stock page's first load may already be on its way (primeDashboard); a refusal is asked again.
+  const early = url === DASHBOARD_URL ? await takePrimedDashboard() : null;
+  const response = early?.ok ? early : await fetch(url);
   const json = await response.json();
   if (!response.ok) throw new Error(json.error || json.message || 'Fetch failed');
   lastJson.delete(url);
@@ -447,7 +450,7 @@ export async function getJson(url, onCached) {
 
 export async function fetchDashboardData(onCached) {
   const unpack = (json) => ({ ...json, activeItems: unpackRows(json.activeItems) });
-  return unpack(await getJson('/api/stock/dashboard?packed=1', onCached && ((cached) => onCached(unpack(cached)))));
+  return unpack(await getJson(DASHBOARD_URL, onCached && ((cached) => onCached(unpack(cached)))));
 }
 
 export async function fetchArrivals({ page = 1, pageSize = 25, search = '', sortKey = 'datetime', sortDir = 'desc', days = '' } = {}, onCached) {

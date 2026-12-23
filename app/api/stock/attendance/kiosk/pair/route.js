@@ -1,6 +1,5 @@
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { IST_NOW, KIOSK_COOKIE, KIOSK_COOKIE_MAX_AGE, parseKioskToken, withKioskTenant } from '@/lib/attendance-db';
 
@@ -11,10 +10,6 @@ import { IST_NOW, KIOSK_COOKIE, KIOSK_COOKIE_MAX_AGE, parseKioskToken, withKiosk
  * token is 256 CSPRNG bits and is shown exactly once.
  */
 export async function POST(request) {
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
-
   try {
     const body = await request.json().catch(() => ({}));
     const raw = String(body?.token || '');

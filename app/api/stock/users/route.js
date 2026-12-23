@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, hasAnyStockRole, normalizeStockRole, recordTimelineEvent, STOCK_ROLES, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, hasAnyStockRole, normalizeStockRole, recordTimelineEvent, STOCK_ROLES, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { validateStockPassword } from '@/lib/password-policy';
@@ -174,15 +174,7 @@ async function resolveDivisionIdFromPayload(body) {
 }
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ users: [], message: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, ['manager'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -214,14 +206,6 @@ export const GET = stockRoute(async function GET(request) {
 
 export const POST = stockRoute(async function POST(request) {
   const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
 
   if (!hasAnyStockRole(appUser, ['manager'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -438,15 +422,7 @@ export const POST = stockRoute(async function POST(request) {
 });
 
 export const PATCH = stockRoute(async function PATCH(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, ['manager'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -570,15 +546,7 @@ export const PATCH = stockRoute(async function PATCH(request) {
 });
 
 export const DELETE = stockRoute(async function DELETE(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, ['manager'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

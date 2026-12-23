@@ -1,6 +1,5 @@
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { normalizeCardUid, openEntryMinutes } from '@/lib/attendance.mjs';
 import {
@@ -64,10 +63,6 @@ function recordFailure(key) {
 
 /** Who can punch at this kiosk. Names and ids only — nothing else. */
 export const GET = kioskRoute(async function GET(request) {
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
-
   const device = await resolveDevice(request);
   if (!device) {
     return NextResponse.json({ error: 'This device is not paired' }, { status: 403 });
@@ -110,10 +105,6 @@ export const GET = kioskRoute(async function GET(request) {
 });
 
 export const POST = kioskRoute(async function POST(request) {
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
-
   const device = await resolveDevice(request);
   if (!device) {
     return NextResponse.json({ error: 'This device is not paired' }, { status: 403 });

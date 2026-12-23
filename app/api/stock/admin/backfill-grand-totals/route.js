@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
+import { getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
 import { recomputeInboundShipmentTotals } from '@/lib/stock-inbound-recompute';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
@@ -7,10 +7,9 @@ import { syncPurchaseVoucher, withBooks } from '@/lib/accounts-db';
 
 export const POST = stockRoute(async function POST(request) {
   try {
-    await ensureDatabaseAvailable();
-    const { session, appUser } = await getStockContext(request);
+    const { appUser } = await getStockContext(request);
     const role = normalizeStockRole(appUser?.role);
-    if (!session || (role !== 'admin' && role !== 'manager')) {
+    if (role !== 'admin' && role !== 'manager') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

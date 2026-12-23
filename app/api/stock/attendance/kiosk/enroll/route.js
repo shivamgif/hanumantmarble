@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags } from '@/lib/stock-workflow';
+import { getRoleFlags } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { normalizeCardUid } from '@/lib/attendance.mjs';
 import { IST_NOW, kioskRoute, logTimeline, resolveDevice } from '@/lib/attendance-db';
@@ -38,9 +38,6 @@ async function pendingEnrollment(deviceId) {
 }
 
 async function guard(request) {
-  if (!(await ensureDatabaseAvailable())) {
-    return { response: NextResponse.json({ error: 'Database not configured' }, { status: 503 }) };
-  }
   const device = await resolveDevice(request);
   if (!device) return { response: NextResponse.json({ error: 'This device is not paired' }, { status: 403 }) };
   const body = await request.json().catch(() => ({}));

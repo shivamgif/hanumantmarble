@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
+import { getStockContext, hasAnyStockRole, stockRoute } from '@/lib/stock-workflow';
 import { getAuthDatabase } from '@/lib/auth-db';
 import { validateStockPassword } from '@/lib/password-policy';
 import { sql } from '@/lib/db';
@@ -21,15 +21,7 @@ async function hashPasswordForBetterAuth(password) {
 }
 
 export const POST = stockRoute(async function POST(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, ['manager'])) {
     return NextResponse.json({ error: 'Forbidden: only managers can reset passwords' }, { status: 403 });

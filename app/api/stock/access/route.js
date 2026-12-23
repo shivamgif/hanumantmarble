@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getStockContext, isApprovedStaff, normalizeStockRole, requestTenant, stockRoute } from '@/lib/stock-workflow';
+import { getStockContext, isApprovedStaff, normalizeStockRole, requestTenant, stockRoute } from '@/lib/stock-workflow';
 import { companyProfile } from '@/lib/company';
 
 /**
@@ -15,10 +15,6 @@ export const GET = stockRoute(async function GET(request) {
 
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
   }
 
   const { tenant, tenants } = requestTenant(request);

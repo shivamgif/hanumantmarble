@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { logTimeline, wallClock } from '@/lib/attendance-db';
 
@@ -9,10 +9,6 @@ import { logTimeline, wallClock } from '@/lib/attendance-db';
 // is manager-only.
 async function guard(request) {
   const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  if (!(await ensureDatabaseAvailable())) {
-    return { error: NextResponse.json({ error: 'Database not configured' }, { status: 503 }) };
-  }
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   }

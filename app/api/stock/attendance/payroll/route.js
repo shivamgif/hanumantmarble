@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { istMonth, istToday, summarizeMonth, workingDaysInMonth } from '@/lib/attendance.mjs';
 import { MONTH_RE, loadSettings } from '@/lib/attendance-db';
@@ -118,11 +118,7 @@ async function buildPayroll(month, selfUserId = null) {
 }
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   const flags = getRoleFlags(appUser.role);

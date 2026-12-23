@@ -1,16 +1,12 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { IST_NOW, logTimeline, serializeLeave } from '@/lib/attendance-db';
 
 /** Approve or reject. Approved paid leave earns a day in payroll, so it is
  *  manager-only and the decision is stamped with who made it. */
 export const PATCH = stockRoute(async function PATCH(request, { params }) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
@@ -61,11 +57,7 @@ export const PATCH = stockRoute(async function PATCH(request, { params }) {
  * status); once decided it stays on record and only a manager can change it.
  */
 export const DELETE = stockRoute(async function DELETE(request, { params }) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   const id = Number((await params)?.id);

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { normalizeSettings } from '@/lib/attendance.mjs';
 import { IST_NOW, loadSettings } from '@/lib/attendance-db';
@@ -7,12 +7,7 @@ import { IST_NOW, loadSettings } from '@/lib/attendance-db';
 // Every employee reads these — the clock-in screen needs the shift times to say
 // "you are 10 minutes late". Only a manager writes them.
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
-
+  const { appUser } = await getStockContext(request);
   try {
     const [settings, holidays] = await Promise.all([
       loadSettings(),
@@ -35,11 +30,7 @@ export const GET = stockRoute(async function GET(request) {
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const PUT = stockRoute(async function PUT(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }

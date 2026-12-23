@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { packRows } from '@/lib/pack-rows.mjs';
-import { canSell, ensureDatabaseAvailable, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
+import { canSell, getStockContext, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { loadFormSuggestions } from '@/lib/stock-suggestions';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
@@ -9,18 +9,7 @@ import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { itemLookupCtes, salesLinesCte, sellFirstItem, sellFirstSql } from '@/lib/stock-analytics-sql.mjs';
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json(
-      { error: 'Database not configured', message: 'Enable Neon PostgreSQL integration first.' },
-      { status: 503 }
-    );
-  }
+  const { appUser } = await getStockContext(request);
 
   const isSalesperson = appUser?.role === 'salesperson';
   // A salesperson with no divisions assigned gets an empty array — return nothing, not everything.

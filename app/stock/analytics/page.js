@@ -21,18 +21,9 @@ import { useLayoutPref } from '@/hooks/useLayoutPref';
 import { PageHeader } from '../components/page-header';
 import { ErrorBox } from '../components/error-box';
 import {
-  SalesRevenueChart,
-  TopDivisionsChart,
-  MonthlyCostVolumeChart,
-  MonthlyProfitChart,
-  SalespersonTrendChart,
-  TopSellersWidget,
-} from './components/charts';
-import {
   StockHealthScorecard,
   HeroCallouts,
   Leaderboard,
-  SalespersonSpotlight,
   ReorderNowWidget,
   DeadStockWidget,
   PendingQueueWidget,
@@ -46,9 +37,38 @@ import {
 import { AttendanceSummaryWidget } from './components/attendance-widget';
 import { RangePicker } from './components/range-picker';
 import { DrillSheet } from './components/drill-sheet';
-import { BranchComparisonChart, BrandReturnsWidget, FilterBar, PickupShareChart, ProductMixWidget, SalesCalendar } from './components/branches-mix';
-import { B2bShareWidget, CustomerAreasWidget, CustomerMapWidget, NewRepeatChart, QuietCustomersWidget } from './components/customers';
+import { FilterBar } from './components/filter-bar';
 import { parseAnalyticsRange, rangeQuery } from '@/lib/analytics-range.mjs';
+
+// Recharts is about a third of this page's code, so everything that draws with it
+// loads apart from the page: started on opening (warmCharts), beside the data.
+const CHART_FILES = [
+  () => import('./components/charts'),
+  () => import('./components/branches-mix'),
+  () => import('./components/customers'),
+  () => import('./components/widget-charts'),
+];
+const warmCharts = () => { for (const load of CHART_FILES) load().catch(() => {}); };
+const [charts, mix, customers, widgetCharts] = CHART_FILES;
+const lazyWidget = (load, name) => dynamic(() => load().then((m) => m[name]), { loading: () => <Loading rows={5} /> });
+
+const SalesRevenueChart = lazyWidget(charts, 'SalesRevenueChart');
+const TopDivisionsChart = lazyWidget(charts, 'TopDivisionsChart');
+const MonthlyCostVolumeChart = lazyWidget(charts, 'MonthlyCostVolumeChart');
+const MonthlyProfitChart = lazyWidget(charts, 'MonthlyProfitChart');
+const SalespersonTrendChart = lazyWidget(charts, 'SalespersonTrendChart');
+const TopSellersWidget = lazyWidget(charts, 'TopSellersWidget');
+const BranchComparisonChart = lazyWidget(mix, 'BranchComparisonChart');
+const SalesCalendar = lazyWidget(mix, 'SalesCalendar');
+const PickupShareChart = lazyWidget(mix, 'PickupShareChart');
+const ProductMixWidget = lazyWidget(mix, 'ProductMixWidget');
+const BrandReturnsWidget = lazyWidget(mix, 'BrandReturnsWidget');
+const CustomerMapWidget = lazyWidget(customers, 'CustomerMapWidget');
+const CustomerAreasWidget = lazyWidget(customers, 'CustomerAreasWidget');
+const NewRepeatChart = lazyWidget(customers, 'NewRepeatChart');
+const B2bShareWidget = lazyWidget(customers, 'B2bShareWidget');
+const QuietCustomersWidget = lazyWidget(customers, 'QuietCustomersWidget');
+const SalespersonSpotlight = lazyWidget(widgetCharts, 'SalespersonSpotlight');
 
 const Competition = dynamic(() => import('./components/competition'), { loading: () => <Loading rows={6} /> });
 
@@ -126,6 +146,7 @@ function AnalyticsDashboardInner() {
   const [retry, setRetry] = useState(0);
   const latestQuery = useRef(query);
   useEffect(() => { latestQuery.current = query; }, [query]);
+  useEffect(warmCharts, []);
   const [error, setError] = useState(null);
   // A failed approve/reject, or a failed refetch with data already on screen.
   // Shown as a banner: it must not replace a dashboard that is still valid.

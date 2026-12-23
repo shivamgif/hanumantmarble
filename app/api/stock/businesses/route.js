@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { GST_STATES, INVOICE_PREFIX_PATTERN, isValidGstin, serializeBusiness } from '@/lib/gst-invoice.mjs';
@@ -20,11 +20,7 @@ const COLUMNS = `id, legal_name, trade_name, gstin, state_code, address, phone, 
   city, pincode, upi_id, einvoice_enabled, ewb_threshold`;
 
 async function guard(request, { requireManage = true } = {}) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  if (!(await ensureDatabaseAvailable())) {
-    return { error: NextResponse.json({ error: 'Database not configured' }, { status: 503 }) };
-  }
+  const { appUser } = await getStockContext(request);
   if (!(await getStockSchemaCapabilities()).hasSalesInvoices) {
     return { error: NextResponse.json({ error: 'Invoicing is not set up yet. Run the sales invoices migration.' }, { status: 503 }) };
   }

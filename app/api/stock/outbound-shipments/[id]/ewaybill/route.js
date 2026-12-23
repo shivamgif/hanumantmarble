@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getStockContext, hasAnyStockRole, recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
+import { getStockContext, hasAnyStockRole, recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { buildEwbJson, EWB_NUMBER_PATTERN, needsEwayBill } from '@/lib/ewaybill.mjs';
@@ -14,9 +14,7 @@ import { leftToSend } from '@/lib/delivery.mjs';
  */
 
 async function load(request, context) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  if (!(await ensureDatabaseAvailable())) return { error: NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 }) };
+  const { appUser } = await getStockContext(request);
   if (!(await getStockSchemaCapabilities()).hasSalesInvoices) {
     return { error: NextResponse.json({ error: 'Invoicing is not set up yet.' }, { status: 503 }) };
   }

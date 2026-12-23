@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabaseAvailable, getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
+import { getRoleFlags, getStockContext, stockRoute } from '@/lib/stock-workflow';
 import { sql } from '@/lib/db';
 import { IST_NOW, USED_APP_RECENTLY } from '@/lib/attendance-db';
 import { normalizeCardUid } from '@/lib/attendance.mjs';
@@ -13,11 +13,7 @@ import { normalizeCardUid } from '@/lib/attendance.mjs';
  * canSeeRevenue flag in /api/stock/product-sales.
  */
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!appUser) return NextResponse.json({ error: 'No employee record for this account' }, { status: 403 });
 
   const flags = getRoleFlags(appUser.role);
@@ -73,11 +69,7 @@ export const GET = stockRoute(async function GET(request) {
  * link a card by UID, unlink the device, or start an enrollment at a device.
  */
 export const PATCH = stockRoute(async function PATCH(request) {
-  const { session, appUser } = await getStockContext(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
   if (!getRoleFlags(appUser?.role).canManageAttendance) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }

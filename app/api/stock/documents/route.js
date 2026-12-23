@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
   DOCUMENT_VIEW_ROLES,
-  ensureDatabaseAvailable,
   generateReference,
   getStockContext,
   hasAnyStockRole,
@@ -40,15 +39,7 @@ const allowedEntityTypes = new Set([
 const imageOnlyDocumentTypes = new Set(['transporter_bill', 'gatepass', 'delivery_receipt', 'customer_acknowledgement']);
 
 export const GET = stockRoute(async function GET(request) {
-  const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ documents: [], message: 'Database not configured yet.' }, { status: 503 });
-  }
+  const { appUser } = await getStockContext(request);
 
   if (!hasAnyStockRole(appUser, DOCUMENT_VIEW_ROLES)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -105,14 +96,6 @@ export const GET = stockRoute(async function GET(request) {
 
 export const POST = stockRoute(async function POST(request) {
   const { session, appUser } = await getStockContext(request);
-
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  if (!(await ensureDatabaseAvailable())) {
-    return NextResponse.json({ error: 'Database not configured yet.' }, { status: 503 });
-  }
 
   if (!hasAnyStockRole(appUser, ['admin', 'manager', 'stock_maintainer', 'salesperson'])) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
