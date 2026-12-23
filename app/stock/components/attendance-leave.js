@@ -1,10 +1,10 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
 import { StockSessionContext } from '@/lib/auth-client';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Check, X } from 'lucide-react';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS, PILL_BUTTON_CLASS } from '../lib/stock-utils';
@@ -180,9 +180,7 @@ export function AttendanceLeave({ canManage = false, employees = [], currentUser
         </div>
         <div className="mt-4 space-y-2">
           {loading ? (
-            <div className="space-y-2" aria-busy="true">
-              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 rounded-lg" />)}
-            </div>
+            <Loading rows={3} />
           ) : !visible.length ? (
             <p className="py-8 text-center text-xs font-bold text-slate-500">{t('noRequests')}</p>
           ) : (

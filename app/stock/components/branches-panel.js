@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Crosshair, MapPin, Plus, RotateCcw } from 'lucide-react';
@@ -513,7 +514,7 @@ export function BranchesPanel({ onChanged }) {
 
       <div className="mt-4 space-y-2">
         {loading ? (
-          <div className="skeleton h-40 rounded-lg" />
+          <Loading className="h-40" />
         ) : !branches.length ? (
           <p className="py-8 text-center text-xs font-bold text-slate-400">{tr('No branches yet.')}</p>
         ) : (

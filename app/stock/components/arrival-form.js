@@ -1,5 +1,6 @@
 'use client';
 
+import { Flower } from '@/components/ui/flower';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useFormState, useWatch } from 'react-hook-form';
 import { FileText, Package, ReceiptText, Truck } from 'lucide-react';
@@ -473,7 +474,7 @@ export function PurchaseForm({ kind, form, itemsFieldArray, attachments, setAtta
       onInvalid={onInvalid}
       busy={busy}
       blocked={waiting || removing}
-      footer={<FormFooter icon={ReceiptText} label={submitting ? tc.submitting : waiting ? tc.loadingProducts : tc.submitPurchase} disabled={busy || waiting || removing} />}
+      footer={<FormFooter icon={submitting || waiting ? Flower : ReceiptText} label={submitting ? tc.submitting : waiting ? tc.loadingProducts : tc.submitPurchase} disabled={busy || waiting || removing} />}
     >
       <FormSection icon={FileText} title={tc.purchaseBasics}>
         <SuggestComboboxField control={form.control} name="supplierName" label={tc.supplier} options={suggestions?.supplierName} />

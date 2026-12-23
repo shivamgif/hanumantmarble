@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -20,7 +21,6 @@ import { Calendar } from '@/components/ui/calendar';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Skeleton } from '@/components/ui/skeleton';
 import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import {
   AttendanceTimesheet,
@@ -422,12 +422,7 @@ export function AttendanceOverview({ employees, initialPeriod, reloadKey, onEdit
             </button>
           </p>
         ) : !data || !employees ? (
-          <div className="space-y-4 p-5" aria-busy="true">
-            <Skeleton className="h-16" />
-            {Array.from({ length: 7 }, (_, i) => (
-              <Skeleton key={i} className="h-9" />
-            ))}
-          </div>
+          <Loading rows={8} />
         ) : (
           <>
             {!daily && <p className="px-4 pt-3 text-xs font-medium text-muted-foreground sm:px-6">{t('periodUnits')}</p>}

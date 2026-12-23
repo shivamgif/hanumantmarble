@@ -1,4 +1,5 @@
 'use client';
+import { Loading, PageLoading } from '@/components/ui/flower';
 import dynamic from 'next/dynamic';
 import { toast } from '@/app/stock/components/stock-toast';
 import { TabTrack } from '../components/tab-track';
@@ -13,7 +14,6 @@ import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Boxes, Download, LayoutGrid, MapPin, TrendingUp, UserCheck, Users } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { CLASSES, paceAdjustedTarget } from '../components/dashboard-ui';
 import { getJson, PILL_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { LayoutMenu, WidgetGrid } from './components/widget-grid';
@@ -50,7 +50,7 @@ import { BranchComparisonChart, BrandReturnsWidget, FilterBar, PickupShareChart,
 import { B2bShareWidget, CustomerAreasWidget, CustomerMapWidget, NewRepeatChart, QuietCustomersWidget } from './components/customers';
 import { parseAnalyticsRange, rangeQuery } from '@/lib/analytics-range.mjs';
 
-const Competition = dynamic(() => import('./components/competition'));
+const Competition = dynamic(() => import('./components/competition'), { loading: () => <Loading rows={6} /> });
 
 const SALES_FILTERS = ['branch', 'division', 'salesperson'];
 
@@ -364,10 +364,10 @@ function AnalyticsDashboardInner() {
     }).length;
   }, [salespersonGoalsAll]);
 
-  // The full skeleton is for the first load only. Switching the range keeps the
+  // The loading screen is for the first load only. Switching the range keeps the
   // current figures up (dimmed, below) until the new ones arrive.
   const hasData = Boolean(adminAnalytics || salespersonAnalytics);
-  if (loading && !hasData) return <PageSkeleton />;
+  if (loading && !hasData) return <PageLoading />;
   if (error && !hasData) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
 
   const outOfDate = loadedQuery !== query;

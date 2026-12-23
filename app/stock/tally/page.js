@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { Suspense } from 'react';
 import { Plug } from 'lucide-react';
 import { useAuthUser } from '@/lib/auth-client';
@@ -27,7 +28,7 @@ export default function TallyPage() {
   return (
     <div className={CLASSES.contentWrap}>
       <PageHeader icon={Plug} title={hi ? 'टैली' : 'Tally'} />
-      <Suspense fallback={<div className="skeleton h-28 rounded-2xl" />}><TallyPanel /></Suspense>
+      <Suspense fallback={<Loading className="h-28" />}><TallyPanel /></Suspense>
     </div>
   );
 }

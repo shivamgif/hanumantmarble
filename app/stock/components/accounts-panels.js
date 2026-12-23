@@ -1,4 +1,5 @@
 'use client';
+import { Loading } from '@/components/ui/flower';
 import { SelectField } from '@/components/ui/select';
 
 import Link from 'next/link';
@@ -47,7 +48,7 @@ const STATUS_BADGE = { draft: 'pending', posted: 'approved', cancelled: 'neutral
 const monthStart = () => `${istToday().slice(0, 8)}01`;
 
 function Empty({ state, t, children }) {
-  if (state.loading) return <div className="space-y-2 py-2" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-10 skeleton rounded-lg" />)}</div>;
+  if (state.loading) return <Loading rows={3} />;
   if (state.error) return <ErrorBox error={state.error} />;
   return children || <p className="py-8 text-center text-sm text-muted-foreground">{t('nothingHere')}</p>;
 }

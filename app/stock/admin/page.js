@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading, PageLoading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { ApprovalDetails, ApprovalQueue } from './approval-queue';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
@@ -23,7 +24,6 @@ import { validateStockPassword } from '@/lib/password-policy';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { Badge } from '@/components/ui/badge';
 import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
-import { ListSkeleton, PageSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -800,25 +800,12 @@ export default function AdminDashboard() {
   const pendingApprovals = Number(data?.pendingArrivals?.length || 0) + Number(data?.pendingDispatches?.length || 0);
   const pendingChangeRequests = (changeRequests || []).filter((request) => String(request?.status || '').toLowerCase() === 'pending').length;
 
-  if (loading) {
-    return (
-      <div className={CLASSES.contentWrap} aria-busy="true">
-        <div className="flex flex-col gap-2">
-          <div className="h-4 w-32 skeleton rounded-lg" />
-          <div className="h-8 w-64 max-w-full skeleton rounded-lg" />
-        </div>
-        <div className="grid grid-cols-1 gap-4">
-          <div className="skeleton rounded-lg h-96" />
-          <div className="skeleton rounded-lg h-96" />
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <PageLoading />;
   if (!data && error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
 
   // Said, not left looking like "none found".
-  const reviewWait = reviewData ? null : reviewFailed ? <ErrorBox error="fetch failed" onRetry={() => loadReview()} /> : <ListSkeleton rows={5} />;
+  const reviewWait = reviewData ? null : reviewFailed ? <ErrorBox error="fetch failed" onRetry={() => loadReview()} /> : <Loading rows={5} />;
   const inbound = previewState.kind === 'arrival';
   const previewType = inbound ? 'inbound-shipments' : 'outbound-shipments';
   const pendingPreview = !previewState.loading && !previewState.error && (inbound || previewState.kind === 'dispatch')
@@ -1342,11 +1329,7 @@ export default function AdminDashboard() {
         description={previewState.description}
         summary={
           previewState.loading ? (
-            <div className="space-y-2" aria-busy="true" aria-label={t('loadingPreview')}>
-              <div className="skeleton h-5 w-1/2 rounded-lg" />
-              <div className="skeleton h-4 w-3/4 rounded-lg" />
-              <div className="skeleton h-4 w-2/3 rounded-lg" />
-            </div>
+            <Loading label={t('loadingPreview')} className="h-40" />
           ) : previewState.error ? (
             <div className="text-xs font-semibold text-rose-500">{previewState.error}</div>
           ) : null

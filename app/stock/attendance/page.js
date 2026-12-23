@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -10,7 +11,6 @@ import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { istMonth } from '@/lib/attendance.mjs';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { MonthPicker } from '@/components/ui/month-picker';
-import { Skeleton } from '@/components/ui/skeleton';
 import { TabTrack } from '../components/tab-track';
 import { AttendanceClock } from '../components/attendance-clock';
 import { AttendanceTimesheet } from '../components/attendance-timesheet';
@@ -30,15 +30,6 @@ const TABS = [
   { id: 'payroll', label: 'tabPayroll', needs: 'canViewAllAttendance', icon: Wallet },
   { id: 'settings', label: 'tabSettings', needs: 'canManageAttendance', icon: Settings },
 ];
-
-function AttendanceSkeleton() {
-  return (
-    <div className={styles.page} role="status" aria-busy="true" aria-label="Loading attendance">
-      <Skeleton className="h-12 w-full max-w-xl" />
-      <Skeleton className="mt-4 h-96 rounded-3xl" />
-    </div>
-  );
-}
 
 function MyTime({ reloadKey, onPunched }) {
   const [month, setMonth] = useState(istMonth);
@@ -91,7 +82,7 @@ function AttendancePageInner() {
     loadEmployees();
   }, [loadEmployees]);
 
-  if (accessLoading) return <AttendanceSkeleton />;
+  if (accessLoading) return <PageLoading />;
 
   return (
     <div className={styles.page}>
@@ -164,7 +155,7 @@ function AttendancePageInner() {
 
 export default function AttendancePage() {
   return (
-    <Suspense fallback={<AttendanceSkeleton />}>
+    <Suspense fallback={<PageLoading />}>
       <AttendancePageInner />
     </Suspense>
   );

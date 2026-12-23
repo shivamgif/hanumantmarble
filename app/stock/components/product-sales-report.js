@@ -1,6 +1,6 @@
 'use client';
 
-import { ListSkeleton } from '@/components/ui/skeleton';
+import { Loading } from '@/components/ui/flower';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -139,7 +139,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
         {/* Mobile */}
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border empty:hidden md:hidden">
           {loading ? (
-            <div className="skeleton h-40 rounded-lg" />
+            <Loading className="h-40" />
           ) : !visible.length && !error ? (
             <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">{query ? tr('No products match that filter.') : tr('No sales in this month.')}</p>
           ) : null}
@@ -241,7 +241,7 @@ export function ProductSalesReport({ open, onOpenChange }) {
               {loading ? (
                 <tr>
                   <td colSpan={colSpan} className="px-4 py-8">
-                    <ListSkeleton />
+                    <Loading rows={4} />
                   </td>
                 </tr>
               ) : !visible.length && !error ? (

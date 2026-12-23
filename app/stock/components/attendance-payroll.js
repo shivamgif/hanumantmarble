@@ -1,9 +1,9 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import styles from '../attendance/attendance.module.css';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useEffect, useState } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { BookOpen, Download, Settings2 } from 'lucide-react';
 import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -234,7 +234,7 @@ export function AttendancePayroll() {
             {loading ? (
               <tr>
                 <td colSpan={14} className="px-4 py-4">
-                  <div className="space-y-2" aria-busy="true">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8 rounded-lg" />)}</div>
+                  <Loading className="h-32" />
                 </td>
               </tr>
             ) : error && !data ? null : !rows.length ? (

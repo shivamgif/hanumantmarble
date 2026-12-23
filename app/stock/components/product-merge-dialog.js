@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import { ignoreToasts } from '@/components/ui/sheet';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -74,7 +75,7 @@ export function ProductMergeDialog({ pair, onClose, onDone }) {
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">
             {tr("Pick the product to keep. The other one's stock at every godown, its dispatches, purchases, stock history and Tally links move to it, and it is made inactive. Another admin or manager approves before anything moves.")}
           </Dialog.Description>
-          {!data ? <div className="skeleton mt-4 h-40 rounded-lg" /> : (
+          {!data ? <Loading className="mt-4 h-40" /> : (
             <form onSubmit={submit}>
               <fieldset className="mt-4 grid gap-3 sm:grid-cols-2" disabled={Boolean(data.problem)}>
                 <legend className="sr-only">{tr('Product to keep')}</legend>

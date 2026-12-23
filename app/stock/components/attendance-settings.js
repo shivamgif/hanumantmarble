@@ -1,10 +1,10 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
 import { NameList } from './name-list';
 import { BranchesPanel } from './branches-panel';
@@ -106,16 +106,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
     return error ? (
       <p className="py-8 text-center text-sm text-rose-600 dark:text-rose-400">{error}</p>
     ) : (
-      <div className="space-y-4" aria-busy="true">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className={`${CLASSES.card} space-y-4`}>
-            <Skeleton className="h-4 w-40 rounded-lg" />
-            <div className="grid gap-4 sm:grid-cols-3">
-              {[0, 1, 2].map((j) => <Skeleton key={j} className="h-10 rounded-lg" />)}
-            </div>
-          </div>
-        ))}
-      </div>
+      <Loading rows={8} />
     );
   }
 

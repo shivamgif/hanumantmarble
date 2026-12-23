@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Unlink } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
@@ -92,7 +93,7 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
   const people = useMemo(() => new Map((data?.customers || []).map((c) => [c.id, c])), [data]);
   const byLabel = useMemo(() => new Map((data?.customers || []).map((c) => [label(c), c.id])), [data]);
 
-  if (!data) return error ? <div className={CLASSES.card}><p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p></div> : <div className="skeleton h-64 rounded-2xl" />;
+  if (!data) return error ? <div className={CLASSES.card}><p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p></div> : <Loading className="h-64" />;
 
   const rows = data.rows;
   const set = (ledger, patch) => setChoice((c) => ({ ...c, [ledger]: { ...c[ledger], ...patch } }));

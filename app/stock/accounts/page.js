@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { TabTrack } from '../components/tab-track';
@@ -130,7 +131,7 @@ export default function AccountsPage() {
             </Link>
           ) : <p className="mt-2 text-sm">{hi ? 'अपने प्रबंधक से संपर्क करें।' : 'Ask a manager to activate a business.'}</p>}
         </section>
-      ) : !error ? <p className="text-sm text-slate-400">{t('loading')}</p> : null}
+      ) : !error ? <Loading rows={6} /> : null}
 
       <StockToast toast={toast} />
     </div>

@@ -1,9 +1,10 @@
 'use client';
 
+import { Flower, Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { SelectField } from '@/components/ui/select';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Store, Undo2, Replace } from 'lucide-react';
+import { Store, Undo2, Replace } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -302,7 +303,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
                   onClick={onSubmitClick}
                   className={PILL_PRIMARY_BUTTON_CLASS}
                 >
-                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {submitting && <Flower className="h-3.5 w-3.5" />}
                   {tr('Confirm')}
                 </button>
                 <button type="button" onClick={reset} className="h-9 px-4 text-sm font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">
@@ -317,9 +318,7 @@ export function ShowroomSection({ item, userRole, onChanged }) {
       <div className="space-y-2">
         <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{tr('Showroom activity')}</div>
         {historyLoading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />{tr(' Loading…')}
-          </div>
+          <Loading className="h-20" />
         ) : history.length === 0 ? (
           <div className="text-sm text-slate-500 dark:text-slate-400">{tr('No showroom activity yet.')}</div>
         ) : (

@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import Link from 'next/link';
 import { useCallback, useContext, useEffect, useState } from 'react';
@@ -215,7 +216,7 @@ export function TallyPanel() {
   });
 
   if (!data) {
-    return feedback.message ? <ErrorBox error={feedback.message} onRetry={load} /> : <div className="skeleton h-64 rounded-2xl" />;
+    return feedback.message ? <ErrorBox error={feedback.message} onRetry={load} /> : <Loading className="h-64" />;
   }
 
   const newCompanies = data.companies.filter((c) => !c.confirmed_at);

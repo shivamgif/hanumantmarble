@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { BarChart2, BookOpen, Clock, FileText, Home, Plug, Settings, Users } from 'lucide-react';
 import { getLogoutHref, StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { usePathname } from 'next/navigation';
@@ -25,17 +26,16 @@ import OfflineBar from '@/components/stock/layout/OfflineBar';
 import { Toaster } from '@/app/stock/components/stock-toast';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { PRODUCT_NAME } from '@/lib/product';
-import { PageSkeleton } from '@/components/ui/skeleton';
 
 primeStockAccess();
 
 const ALWAYS_SHOWN = new Set(['/stock', '/stock/settings']);
 
-// Before the shell can draw (sign-in, access): the same skeleton every page loads with.
-function FullScreenLoading({ label }) {
+// Before the shell can draw (sign-in, access): the flower, where the page's own will stand.
+function FullScreenLoading({ label, besideSidebar }) {
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f1a]">
-      <PageSkeleton label={label} />
+    <div className={`min-h-screen bg-slate-50 dark:bg-[#0b0f1a] ${besideSidebar}`}>
+      <PageLoading label={label} />
     </div>
   );
 }
@@ -67,25 +67,25 @@ export default function StockShell({ children }) {
   }), [waiting, loadNotifications, user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
 
   // The company's accent. On <body>, not the shell, so Radix sheets and menus
-  // (portalled into <body>) pick it up too. globals.css reads these.
-  const accentKey = accessTenant?.accent;
+  // (portalled into <body>) pick it up too. globals.css reads these. They are also
+  // kept for the next visit, whose first loading screen comes before the company
+  // is known (ACCENT_FROM_LAST_VISIT in layout.js); until then nothing is set here.
+  const accentKey = accessTenant ? accentOf(accessTenant.accent) : null;
   useEffect(() => {
-    const accent = ACCENTS[accentOf(accentKey)];
-    const style = document.body.style;
-    style.setProperty('--accent-light', accent.light);
-    style.setProperty('--accent-dark', accent.dark);
-    style.setProperty('--accent-on-light', onAccent(accent.light));
-    style.setProperty('--accent-on-dark', onAccent(accent.dark));
-    style.setProperty('--accent-text-light', accentText(accent.light));
-    style.setProperty('--accent-text-dark', accentText(accent.dark, true));
-    return () => {
-      style.removeProperty('--accent-light');
-      style.removeProperty('--accent-dark');
-      style.removeProperty('--accent-on-light');
-      style.removeProperty('--accent-on-dark');
-      style.removeProperty('--accent-text-light');
-      style.removeProperty('--accent-text-dark');
+    if (!accentKey) return undefined;
+    const accent = ACCENTS[accentKey];
+    const colours = {
+      '--accent-light': accent.light,
+      '--accent-dark': accent.dark,
+      '--accent-on-light': onAccent(accent.light),
+      '--accent-on-dark': onAccent(accent.dark),
+      '--accent-text-light': accentText(accent.light),
+      '--accent-text-dark': accentText(accent.dark, true),
     };
+    const { style } = document.body;
+    Object.entries(colours).forEach(([name, value]) => style.setProperty(name, value));
+    try { localStorage.setItem('stock-accent', JSON.stringify(colours)); } catch { /* private window: saffron next time */ }
+    return () => Object.keys(colours).forEach((name) => style.removeProperty(name));
   }, [accentKey]);
 
   const { isApplePlatform, shortcutsOpen, setShortcutsOpen } = useStockShortcuts({ dashboardSearchRef, accessRole });
@@ -181,8 +181,9 @@ export default function StockShell({ children }) {
     userId: accessUser?.id,
   });
 
+  const besideSidebar = sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-[15.5rem]';
   if (isLoading) {
-    return <FullScreenLoading label="Loading…" />;
+    return <FullScreenLoading besideSidebar={besideSidebar} />;
   }
 
   if (error && !isUnauthorizedError) {
@@ -201,7 +202,7 @@ export default function StockShell({ children }) {
   }
 
   if (accessLoading && !hasResolvedAccessOnce) {
-    return <FullScreenLoading label={t('loadingAccess')} />;
+    return <FullScreenLoading label={t('loadingAccess')} besideSidebar={besideSidebar} />;
   }
 
   if (!accessApproved) {
@@ -257,7 +258,7 @@ export default function StockShell({ children }) {
 
       {/* Outside the page's own layer (z-10), or every side panel covers the messages about it. */}
       <Toaster reminder={reminder} />
-      <div className={`relative z-10 flex min-h-screen flex-col transition-[padding] duration-200 print:!pl-0 ${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-[15.5rem]'}`}>
+      <div className={`relative z-10 flex min-h-screen flex-col transition-[padding] duration-200 print:!pl-0 ${besideSidebar}`}>
         {/* Printing an invoice prints the invoice, not the app around it. */}
         <div className="contents print:hidden">
         <StockTopbar

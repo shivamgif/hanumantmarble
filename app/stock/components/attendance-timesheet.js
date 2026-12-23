@@ -1,10 +1,10 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { Download, MapPinOff, Pencil } from 'lucide-react';
 import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
-import { Skeleton } from '@/components/ui/skeleton';
 import { formatMinutes, istMonth, istToday, needsReview } from '@/lib/attendance.mjs';
 import { displayDate, duration, liveMinutes } from '@/lib/attendance-register.mjs';
 import { useAttendanceText } from '@/lib/attendance-i18n';
@@ -146,7 +146,7 @@ export function AttendanceTimesheet({ month, userId, onEdit, reloadKey }) {
           </button>
         </p>
       ) : !data ? (
-        <Skeleton className="h-32" />
+        <Loading className="h-32" />
       ) : !rows.length ? (
         <p className="py-6 text-center text-sm text-muted-foreground">{t('noEntries')}</p>
       ) : (

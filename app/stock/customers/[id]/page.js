@@ -1,10 +1,10 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { MessageCircle, Phone, Plus, UserRound } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { invoiceHref } from '@/lib/tally-invoice-roles.mjs';
@@ -48,7 +48,7 @@ export default function CustomerPage() {
   }, [id]);
 
   if (error) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
   const { customer, invoices, dispatches, items } = data;
   const phone = phoneKey(customer.phone);
 

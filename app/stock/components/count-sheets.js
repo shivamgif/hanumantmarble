@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Plus, Search } from 'lucide-react';
 import { COUNT_REASONS, systemCount } from '@/lib/stock-count.mjs';
@@ -104,7 +105,7 @@ export function CountSheets({ t, onToast, allItems = [], onBack }) {
         </form>
       ) : null}
 
-      {!data ? <p className="text-sm text-muted-foreground">{t('csLoading')}</p> : !data.sheets.length ? (
+      {!data ? <Loading rows={3} label={t('csLoading')} /> : !data.sheets.length ? (
         <p className="text-sm text-muted-foreground">{t('csNone')}</p>
       ) : (
         <div className={LIST_CLASS}>
@@ -210,7 +211,7 @@ function SheetView({ id, t, onToast, allItems, canCancel, onClose }) {
     });
   }, [leaving, pending, unsaved, onClose, t]);
 
-  if (!data) return <p className="p-4 text-sm text-muted-foreground">{t('csLoading')}</p>;
+  if (!data) return <Loading rows={6} label={t('csLoading')} />;
   const { sheet } = data;
   const counted = lines.size;
   const total = data.items.length;

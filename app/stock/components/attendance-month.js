@@ -1,8 +1,8 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import { displayDate, duration } from '@/lib/attendance-register.mjs';
-import { Skeleton } from '@/components/ui/skeleton';
 import { dayOfWeek, formatMinutes, istToday } from '@/lib/attendance.mjs';
 import { CLASSES } from '../lib/stock-utils';
 import { useAttendanceText } from '@/lib/attendance-i18n';
@@ -80,7 +80,7 @@ export function AttendanceMonth({ month, reloadKey }) {
       {error ? <p className="mb-2 text-xs font-bold text-rose-500">{error}</p> : null}
 
       {loading ? (
-        <Skeleton className="h-64 rounded-lg" />
+        <Loading className="h-64" />
       ) : summary ? (
         <div className="grid gap-6 md:grid-cols-[minmax(0,24rem)_1fr] md:items-center">
           <div>

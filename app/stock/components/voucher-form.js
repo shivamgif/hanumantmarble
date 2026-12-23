@@ -1,4 +1,5 @@
 'use client';
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { SelectField } from '@/components/ui/select';
 
@@ -90,7 +91,7 @@ export function BillAllocator({ businessId, ledgerId, kind, amount, value, onCha
   }, [businessId, ledgerId, kind]);
 
   if (!ledgerId) return null;
-  if (!bills) return <p className="text-xs text-slate-400">{t('loading')}</p>;
+  if (!bills) return <Loading className="h-12" />;
   if (!bills.length) return <p className="text-xs text-slate-500">{t('unallocated')}: {formatRupees(amount)}</p>;
 
   const allocated = value.reduce((sum, a) => sum + Number(a.amount || 0), 0);

@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Truck } from 'lucide-react';
@@ -56,7 +57,7 @@ export function ToLoadCard({ ask, onChange }) {
       <p className={`mt-1 ${SUBTLE}`}>
         {tr('Each Tally sale with lines at a godown where trucks load in the app waits in To load. The loader enters what went on the truck; another person approves before stock moves.')}
       </p>
-      {!state ? <div className="skeleton mt-4 h-24 rounded-lg" /> : (
+      {!state ? <Loading className="mt-4 h-24" /> : (
         <div className="mt-4 space-y-2 text-sm">
           <p>
             {state.loadFrom ? <>{tr('On, for Tally sales from ')}<strong>{day(state.loadFrom)}</strong>.</> : tr('Off.')}{' '}

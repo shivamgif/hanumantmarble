@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { History, MessageSquare, Send } from 'lucide-react';
@@ -76,7 +77,7 @@ export function InvoiceHistory({ invoiceId, t }) {
       {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
 
       {events === null ? (
-        <div className="h-12 skeleton rounded-lg" aria-busy="true" />
+        <Loading className="h-12" />
       ) : !events.length ? (
         <p className="text-sm text-muted-foreground">{t('noHistory')}</p>
       ) : (

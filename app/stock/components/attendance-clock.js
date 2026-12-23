@@ -1,10 +1,10 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { displayDate } from '@/lib/attendance-register.mjs';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Building2, Camera, Coffee, Fingerprint, LogIn, LogOut, MapPinOff, Play } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { formatMinutes } from '@/lib/attendance.mjs';
 import { useAttendanceText } from '@/lib/attendance-i18n';
 import { clockTime } from './attendance-timesheet';
@@ -349,10 +349,7 @@ export function AttendanceClock({ onPunched }) {
       <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-center sm:text-left">
           {loading ? (
-            <div className="flex flex-col items-center gap-2 sm:items-start" aria-busy="true">
-              <Skeleton className="h-3.5 w-28 rounded-lg" />
-              <Skeleton className="h-10 w-36 rounded-lg" />
-            </div>
+            <Loading className="h-16" />
           ) : unknown ? (
             <p className="text-sm font-semibold text-slate-900 dark:text-white">{t('statusUnavailable')}</p>
           ) : (
@@ -416,9 +413,9 @@ export function AttendanceClock({ onPunched }) {
           {unknown ? (
             <button type="button" onClick={() => setRetry((n) => n + 1)} className={PILL_BUTTON_CLASS}>{t('tryAgain')}</button>
           ) : loading ? (
-            // Not known yet whether they are in or out: a grey button, not a
+            // Not known yet whether they are in or out: the button's place, not a
             // green Clock in that turns into Clock out a moment later.
-            <Skeleton className="h-[52px] w-full rounded-lg sm:w-40" />
+            <div className="h-[52px] w-full sm:w-40" />
           ) : isIn ? (
             <>
               <button

@@ -1,11 +1,11 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { backFrom } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Pencil, Printer, RefreshCw } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../components/invoice-document';
 import { InvoiceHistory } from '../../components/invoice-history';
 import { WhatsAppSendButton, WhatsAppSends } from '../../components/invoice-whatsapp';
@@ -69,7 +69,7 @@ export default function InvoicePrintPage() {
     </button>
   );
   if (error) return <div className={CLASSES.contentWrap}><p role="alert" className="text-sm text-rose-500">{error}</p>{checkStatus}</div>;
-  if (!data?.invoice || Number(data.invoice.id) !== Number(id)) return <PageSkeleton />;
+  if (!data?.invoice || Number(data.invoice.id) !== Number(id)) return <PageLoading />;
   const { invoice } = data;
 
   return (

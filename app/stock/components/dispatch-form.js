@@ -1,5 +1,6 @@
 'use client';
 
+import { Flower, Loading } from '@/components/ui/flower';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { Package, Send, Truck } from 'lucide-react';
@@ -23,7 +24,6 @@ import { FormFooter, FormSection, ItemCard, ItemLines, NotesFold, StockForm, use
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_PAIRS_CLASS, segmentClass, PILL_BUTTON_CLASS } from '../lib/stock-utils';
 import { Segments } from './tab-track';
 import { ElsewhereNote, LoadBanner, LoadBar, LoadLineRow, qtyText } from './to-load';
-import { ListSkeleton } from '@/components/ui/skeleton';
 import { formatDay } from '@/lib/dates.mjs';
 import { saleLine } from '@/lib/form-lines.mjs';
 
@@ -309,7 +309,7 @@ export function DispatchFormContent({
       blocked={waiting || removing}
       footer={load
         ? <LoadBar lines={load.rows} submitting={submitting} disabled={busy || waiting} tc={tc} />
-        : <FormFooter icon={Send} label={submitting ? tc.submitting : waiting ? tc.loadingProducts : t('submitDispatch')} disabled={busy || waiting || removing} />}
+        : <FormFooter icon={submitting || waiting ? Flower : Send} label={submitting ? tc.submitting : waiting ? tc.loadingProducts : t('submitDispatch')} disabled={busy || waiting || removing} />}
     >
       {load ? <LoadBanner load={load} tc={tc} /> : null}
       {toLoadWaiting && onOpenToLoad ? (
@@ -376,7 +376,7 @@ export function DispatchFormContent({
         </datalist>
       ))}
       <FormSection icon={Package} title={t('items')} grid={false}>
-        {load ? (waiting ? <ListSkeleton rows={2} /> : (
+        {load ? (waiting ? <Loading rows={2} /> : (
           <div className="space-y-4">
             {itemsFieldArray.fields.map((fieldRow, index) => (
               <LoadLineRow key={fieldRow.id} index={index} info={load.lines[index] || { billed: 0, left: 0 }} allItems={resolvedItems} godown={godown} tc={tc} />

@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
@@ -312,7 +313,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
               {error}
               <button type="button" className={PILL_BUTTON_CLASS} onClick={() => loadGroup(open, true)}>{tr('Retry')}</button>
             </div>
-          ) : !view || view.mapping !== mapping ? <div className="skeleton h-40 rounded-lg" /> : <>
+          ) : !view || view.mapping !== mapping ? <Loading className="h-40" /> : <>
           {!view.groupLinked ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
               {tr('First confirm this stock group: new products take its brand, type and division. Linking to existing products works already.')}

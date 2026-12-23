@@ -1,7 +1,7 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { Paper } from '../../../components/paper';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -36,7 +36,7 @@ export default function LedgerStatementPage() {
   }, [id, range]);
 
   if (error) return <div className={CLASSES.contentWrap}><p className="text-sm text-rose-500">{error}</p></div>;
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
 
   return (
     <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>

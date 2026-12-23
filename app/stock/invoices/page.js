@@ -1,6 +1,6 @@
 'use client';
 
-import { ListSkeleton } from '@/components/ui/skeleton';
+import { Loading } from '@/components/ui/flower';
 import { TabTrack } from '../components/tab-track';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -855,7 +855,7 @@ export default function InvoicesPage() {
           </div>
         )}
         {loading ? (
-          <div className="p-4"><ListSkeleton rows={5} /></div>
+          <div className="p-4"><Loading rows={5} /></div>
         ) : error ? (
           <div className="p-4"><ErrorBox error={error} onRetry={() => setRefreshKey((k) => k + 1)} /></div>
         ) : filter === 'creditNotes' && !seesTally ? (
@@ -1143,7 +1143,7 @@ export default function InvoicesPage() {
             <SheetDescription className="text-xs">{editing ? t('reviewEstimateDesc') : t('newEstimateDesc')}</SheetDescription>
           </SheetHeader>
           {!preparing && !draftChoice && <DraftNotice draft={draft} />}
-          {preparing ? <ListSkeleton rows={6} /> : draftChoice ? (
+          {preparing ? <Loading rows={6} /> : draftChoice ? (
             <section className="mt-5 space-y-3" aria-labelledby="estimate-draft-title">
               <h3 id="estimate-draft-title" className="font-semibold">
                 {language === 'hi' ? 'अधूरा एस्टिमेट' : 'Unsaved estimate'}{draftChoice.customer ? ` · ${draftChoice.customer}` : ''}
@@ -1187,7 +1187,7 @@ export default function InvoicesPage() {
           ) : notice ? (
             <p className="mt-6 text-sm text-rose-500">{notice.message}</p>
           ) : (
-            <div className="mt-6"><ListSkeleton rows={6} /></div>
+            <div className="mt-6"><Loading rows={6} /></div>
           )}
         </SheetContent>
       </Sheet>

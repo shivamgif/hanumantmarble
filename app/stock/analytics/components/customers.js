@@ -2,6 +2,7 @@
 // The Customers tab: where sales come from (a Google map with one bubble per
 // PIN code), the areas written in the party's address, new vs repeat customers
 // per month, B2B share, and regular customers who have stopped buying.
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -196,7 +197,7 @@ export function CustomerMapWidget({ data: fresh, branches, branch, onBranch, onD
   );
   const branchList = [...new Set([...(branches || []), branch].filter(Boolean))];
 
-  if (!data) return <AnalyticsCard title={t('customerMap')}><div className="h-96 animate-pulse rounded-lg bg-muted" /></AnalyticsCard>;
+  if (!data) return <AnalyticsCard title={t('customerMap')}><Loading className="h-96" /></AnalyticsCard>;
   const { unplaced, pinCoverage } = data;
   const toggle = (
     <div className="flex items-center gap-1">

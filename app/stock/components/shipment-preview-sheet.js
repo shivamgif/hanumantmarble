@@ -1,8 +1,9 @@
 'use client';
 
+import { Flower, Loading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useCallback, useMemo } from 'react';
-import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, Loader2, ExternalLink, FileMinus, Pencil, Paperclip, Truck, Ban } from 'lucide-react';
+import { Plus, ClipboardCheck, Printer, Check, X, MessageSquare, IndianRupee, PackageCheck, ExternalLink, FileMinus, Pencil, Paperclip, Truck, Ban } from 'lucide-react';
 import EntryPreviewSheet, { PreviewKeyValueGrid, PreviewStats } from '@/components/ui/entry-preview-sheet';
 import { Badge } from '@/components/ui/badge';
 import PaginationControls from '@/components/ui/pagination-controls';
@@ -42,7 +43,7 @@ function ActionFooter({ record, kind, userRole, actionLoading, onApprove, onReje
 
   const isLoading = (action) => actionLoading === `${actionType}-${shipmentId}-${action}`;
   const anyLoading = Boolean(actionLoading);
-  const icon = (action, Icon) => (isLoading(action) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />);
+  const icon = (action, Icon) => (isLoading(action) ? <Flower /> : <Icon className="h-4 w-4" />);
 
   if (awaitsDecision(record)) {
     if (onReject) {
@@ -444,7 +445,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
     ) : null,
     onRequestChanges && isManager && awaitsDecision(r) ? (
       <button key="changes" type="button" disabled={Boolean(actionLoading)} onClick={() => onRequestChanges(previewState.kind, r)} className={TILE_CLASS}>
-        {actionLoading === `${isDispatch ? 'outbound' : 'inbound'}-shipments-${r.id}-request_changes` ? <Loader2 className="animate-spin" /> : <MessageSquare />} {tr('Request Changes')}
+        {actionLoading === `${isDispatch ? 'outbound' : 'inbound'}-shipments-${r.id}-request_changes` ? <Flower /> : <MessageSquare />} {tr('Request Changes')}
       </button>
     ) : null,
     isDispatch && r.sales_invoice_id ? (
@@ -475,7 +476,7 @@ export function ShipmentPreviewSheet({ previewState, closePreview, previewItemPa
           {tiles.length ? <div className={TILE_ROW_CLASS} inert={previewState.loading}>{tiles}</div> : null}
           {isDispatch && !isToLoad && previewState.tally ? <TallyCheckLine tally={previewState.tally} tc={tc} /> : null}
           {previewState.loading ? (
-            <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />{tc.loadingPreview}</div>
+            <Loading rows={4} label={tc.loadingPreview} />
           ) : previewState.error ? (
             <div className="rounded-lg border border-border bg-muted px-4 py-2 text-sm text-rose-700   dark:text-rose-300">{previewState.error}</div>
           ) : null}

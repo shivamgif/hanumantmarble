@@ -3,12 +3,12 @@
 // What the dispatch, purchase and estimate forms are built from: the form
 // itself, its sections, product lines, optional parts and closing bar. The
 // fields inside them are in stock-form-fields.js.
+import { Loading } from '@/components/ui/flower';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, FileText, Pencil, Plus, X } from 'lucide-react';
 import { useFormState, useWatch } from 'react-hook-form';
 import { Form } from '@/components/ui/form';
 import { collapseOut } from '@/components/ui/motion';
-import { ListSkeleton } from '@/components/ui/skeleton';
 import { FormSectionTitle, SaveKey, TextareaFormField } from './stock-form-fields';
 import { ErrorBox } from './error-box';
 import { FORM_FOOTER_CLASS, FORM_GRID_CLASS, FORM_SECTION_CLASS, SUBMIT_BUTTON_CLASS, PILL_BASE } from '../lib/stock-utils';
@@ -148,7 +148,7 @@ export function ItemLines({ form, array, removeRow, summary, renderRow, onAdd, a
   const [openLines, setOpenLines] = useState(() => new Set());
   const firstLines = useRef(null); // lines added after the form opened rise in
   if (!firstLines.current) firstLines.current = new Set(array.fields.map((f) => f.id));
-  if (waiting) return error ? <ErrorBox error={error} onRetry={onRetry} /> : <ListSkeleton rows={2} />;
+  if (waiting) return error ? <ErrorBox error={error} onRetry={onRetry} /> : <Loading rows={2} />;
 
   const lastId = array.fields.at(-1)?.id;
   const open = (id) => setOpenLines((all) => (all.has(id) ? all : new Set(all).add(id)));

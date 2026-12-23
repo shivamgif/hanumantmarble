@@ -1,9 +1,9 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { MessageCircle, PackageCheck, Plus, X } from 'lucide-react';
-import { ListSkeleton } from '@/components/ui/skeleton';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { addMissing, itemKind, KIND_UNIT, lineUnit, leftToReceive, orderMessage } from '@/lib/purchase-orders.mjs';
@@ -142,12 +142,12 @@ export function PurchaseOrdersSheet({ open, onOpenChange, startNew, canOrder, ca
         </SheetHeader>
         <div className="mt-4 space-y-4">
           {error ? <p role="alert" className={ERROR_BOX_CLASS}>{error}</p> : null}
-          {adding && !activeItems ? <ListSkeleton rows={3} /> : adding ? (
+          {adding && !activeItems ? <Loading rows={3} /> : adding ? (
             <NewOrder activeItems={activeItems} suppliers={suppliers} onSaved={() => { setAdding(false); load(); }} onCancel={() => setAdding(false)} t={t} />
           ) : canOrder ? (
             <button type="button" onClick={() => setAdding(true)} className={PILL_PRIMARY_BUTTON_CLASS}><Plus className="h-3.5 w-3.5" /> {t('newOrder')}</button>
           ) : null}
-          {!orders ? (error ? null : <ListSkeleton rows={3} />) : !orders.length && !adding ? (
+          {!orders ? (error ? null : <Loading rows={3} />) : !orders.length && !adding ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t('noOrders')}</p>
           ) : (
             <ul className="divide-y divide-border rounded-lg border border-border empty:hidden">

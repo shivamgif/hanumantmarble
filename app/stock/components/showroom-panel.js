@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { PhoneNew } from '@/components/stock/layout/StockTopbar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Search, Store } from 'lucide-react';
@@ -152,7 +153,7 @@ export function ShowroomPanel({ onMove, tc, pageSize, setPageSize, refreshKey })
           })}
           {pagination.total === 0 ? (
             <li className="px-4 py-8 text-center text-xs font-medium text-slate-400">
-              {loading ? tr('Loading…') : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}
+              {loading ? <Loading rows={3} /> : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}
             </li>
           ) : null}
         </ul>
@@ -191,7 +192,7 @@ export function ShowroomPanel({ onMove, tc, pageSize, setPageSize, refreshKey })
                   <td colSpan={6} className="px-4 py-8 text-center">
                     <Store className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
                     <div className="mt-2 text-xs font-medium text-slate-400">
-                      {loading ? tr('Loading…') : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}
+                      {loading ? <Loading rows={3} /> : search ? tr('No matching movements') : tr('Nothing has moved to the showroom yet')}
                     </div>
                   </td>
                 </tr>

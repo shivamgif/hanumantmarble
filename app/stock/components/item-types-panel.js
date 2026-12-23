@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useCallback, useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
@@ -112,7 +113,7 @@ export function ItemTypesPanel() {
         {tr('Counted goods can be sold in their own unit (roll, drum, pcs). Invoices, e-invoices and e-way bills print that unit and its GST code. Leave blank to keep “bag”. Quantities stay whole numbers, and invoices already issued keep the unit they were issued with.')}
       </p>
       {error ? <p role="alert" className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p> : null}
-      {types === null && !error ? <div className="skeleton mt-2 h-40 rounded-lg" /> : null}
+      {types === null && !error ? <Loading className="mt-2 h-40" /> : null}
 
       {counted.length ? (
         <form onSubmit={save} className="mt-4 space-y-2">

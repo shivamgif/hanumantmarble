@@ -1,7 +1,7 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { Paper } from '../../../components/paper';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { backTo } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -47,7 +47,7 @@ export default function CreditNotePrintPage() {
   }, [signedQr]);
 
   if (error) return <div className={CLASSES.contentWrap}><p className="text-sm text-rose-500">{error}</p></div>;
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
 
   const { note, party, states } = data;
   const business = data.seller?.business || {};

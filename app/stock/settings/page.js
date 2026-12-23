@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { TabTrack } from '../components/tab-track';
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -28,7 +29,7 @@ const TABS = [
  * permissions with their own APIs.
  */
 export default function SettingsPage() {
-  return <Suspense fallback={<div className="skeleton h-28 rounded-2xl" />}><SettingsContent /></Suspense>;
+  return <Suspense fallback={<Loading className="h-28" />}><SettingsContent /></Suspense>;
 }
 
 function SettingsContent() {

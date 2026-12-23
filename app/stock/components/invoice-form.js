@@ -1,5 +1,6 @@
 'use client';
 
+import { Flower } from '@/components/ui/flower';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useWatch } from 'react-hook-form';
 import { Check, FileText, MapPin, Package, Send, Truck, Wallet, X } from 'lucide-react';
@@ -245,7 +246,7 @@ export function InvoiceFormContent({
       blocked={blocked}
       // Stays at the bottom of the form with the running total, so neither needs a scroll to the end.
       footer={(
-        <FormFooter icon={Send} label={submitting ? t('submitting') : waiting ? td('loadingProducts') : submitLabel || t('submitEstimate')} disabled={submitting || blocked}>
+        <FormFooter icon={submitting || waiting ? Flower : Send} label={submitting ? t('submitting') : waiting ? td('loadingProducts') : submitLabel || t('submitEstimate')} disabled={submitting || blocked}>
           {totals ? (
             <p className="mr-auto text-sm tabular-nums text-muted-foreground max-sm:flex max-sm:w-full max-sm:items-baseline max-sm:justify-between">
               {t('grandTotal')} <b className="text-base font-semibold text-foreground">{formatRupees(totals.grandTotal)}</b>

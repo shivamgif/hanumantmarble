@@ -1,11 +1,11 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { backFrom } from '@/lib/list-return';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Printer } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '../../../components/invoice-document';
 import { formatRupees } from '../../../components/invoice-form';
 import { CLASSES, formatDateTime, PILL_BUTTON_CLASS, DOC_ACTIONS_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../../../lib/stock-utils';
@@ -41,7 +41,7 @@ export default function TallyInvoicePage() {
   }, [id]);
 
   if (error) return <div className={CLASSES.contentWrap}><p className="text-sm text-rose-500">{error}</p></div>;
-  if (!data?.invoice) return <PageSkeleton />;
+  if (!data?.invoice) return <PageLoading />;
   const { invoice } = data;
   const api = `/api/stock/tally-invoices/${invoice.id}/whatsapp`;
 

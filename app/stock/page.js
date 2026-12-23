@@ -1,8 +1,8 @@
 'use client';
 
+import { Loading, PageLoading } from '@/components/ui/flower';
 import { TabTrack } from './components/tab-track';
 import Link from 'next/link';
-import { ListSkeleton, PageSkeleton } from '@/components/ui/skeleton';
 import { Odometer } from '@/components/ui/motion';
 import { useContext, useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
@@ -1295,7 +1295,7 @@ export default function StockDashboard() {
   }, [dispatches, dispatchTotal, dispatchPage, pageSize]);
   const previewItemPagination = useMemo(() => paginateRows(previewState.items || [], previewItemsPage, pageSize), [previewState.items, previewItemsPage, pageSize]);
 
-  // The empty skeleton and a stale cached dashboard must not clamp a restored page.
+  // The loading screen and a stale cached dashboard must not clamp a restored page.
   useEffect(() => {
     if (dashboardReady) setStockPage((p) => Math.min(p, stockPagination.pageCount));
   }, [dashboardReady, stockPagination.pageCount]);
@@ -1538,7 +1538,7 @@ export default function StockDashboard() {
 
   // Dispatches, purchases and the showroom fetch their own rows: only the product
   // list and the forms wait for the big answer below (data).
-  if (!accessRole && !error) return <PageSkeleton />;
+  if (!accessRole && !error) return <PageLoading />;
   if (error && !data) return <div className={CLASSES.contentWrap}><ErrorBox error={error} /></div>;
 
   const goal = data && canSell(accessUser) ? Number(accessUser?.monthly_sales_goal) : 0;
@@ -1644,7 +1644,7 @@ export default function StockDashboard() {
         t={t}
       />
 
-      {activeTableView === 'items' && !data ? <><div className="flex justify-end lg:hidden"><PhoneNew /></div><div className="glass-panel rounded-lg p-4"><ListSkeleton rows={8} /></div></> : null}
+      {activeTableView === 'items' && !data ? <><div className="flex justify-end lg:hidden"><PhoneNew /></div><div className="glass-panel rounded-lg p-4"><Loading rows={8} /></div></> : null}
       {activeTableView === 'items' && data ? (
         <div className="space-y-6">
           <StockItemsTable

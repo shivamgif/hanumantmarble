@@ -1,6 +1,6 @@
 'use client';
 
-import { ListSkeleton } from '@/components/ui/skeleton';
+import { Loading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { Fragment, useCallback, useState } from 'react';
 import { BarChart3, Pencil, Search, CalendarDays, ArrowDown, ArrowUp, Send } from 'lucide-react';
@@ -201,7 +201,7 @@ export function DispatchesPanel({
             {showToLoad && !load && editingLabel === null && dispatchTab === 'toLoad' ? (
               <div className="mt-6">
                 {/* The preview is its own sheet: close this one first. */}
-                {toLoad.state === 'loading' ? <ListSkeleton rows={3} /> : toLoadFailed && !toLoad.items.length ? null : <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => { setDispatchSheetOpen(false); openShipmentPreview('dispatch', row); }} tc={tc} t={t} canApprove={canEdit} />}
+                {toLoad.state === 'loading' ? <Loading rows={3} /> : toLoadFailed && !toLoad.items.length ? null : <ToLoadList toLoad={toLoad} onLoad={onLoad} onOpen={(row) => { setDispatchSheetOpen(false); openShipmentPreview('dispatch', row); }} tc={tc} t={t} canApprove={canEdit} />}
               </div>
             ) : (<>
             {onPickInvoice && !load ? (
@@ -269,7 +269,7 @@ export function DispatchesPanel({
         ) : null}
         <div className={`pb-1 md:hidden transition-opacity duration-200 ${dispatchFetching ? 'opacity-50' : ''}`}>
           {dispatchFetching && dispatchPagination.rows.length === 0 && (
-            <ListSkeleton />
+            <Loading rows={4} />
           )}
           {dispatchGroups.map((group) => (
             <div key={group.key} className="border-t border-border first:border-t-0">
@@ -425,7 +425,7 @@ export function DispatchesPanel({
               {dispatchFetching ? (
                 <tr>
                   <td colSpan={canEdit ? 6 : 4} className="px-4 py-8">
-                    <ListSkeleton />
+                    <Loading rows={4} />
                   </td>
                 </tr>
               ) : null}

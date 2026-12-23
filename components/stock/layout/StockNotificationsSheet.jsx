@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { BellRing, CheckCheck, ChevronRight } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -97,9 +98,7 @@ export default function StockNotificationsSheet({
           ) : null}
 
           {notificationLoading ? (
-            <div className="space-y-2" role="status" aria-label={t('loadingNotifications')}>
-              {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-14 rounded-lg" />)}
-            </div>
+            <Loading rows={4} label={t('loadingNotifications')} />
           ) : notifications.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t('noNotifications')}</p>
           ) : (

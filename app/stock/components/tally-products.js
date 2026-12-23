@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
@@ -73,7 +74,7 @@ export function TallyProducts({ ask, send, run, startAt = null, aim = null }) {
     requestAnimationFrame(() => document.getElementById(`tally-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }, []);
 
-  if (!data) return error ? <div className={CLASSES.card}><p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p></div> : <div className="skeleton h-64 rounded-2xl" />;
+  if (!data) return error ? <div className={CLASSES.card}><p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p></div> : <Loading className="h-64" />;
 
   // ---- Spelling ----
   const fixOf = (w) => (edits[w.word] ?? w.fix);

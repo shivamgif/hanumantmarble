@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ImageUp, Save, Trash2 } from 'lucide-react';
 import { ACCENTS } from '@/lib/accent.mjs';
@@ -58,7 +59,7 @@ export function CompanyPanel() {
   }
 
   if (!company) {
-    return <div className={CLASSES.card}>{state.error ? <ErrorBox error={state.error} /> : <div className="skeleton h-40 rounded-lg" />}</div>;
+    return <div className={CLASSES.card}>{state.error ? <ErrorBox error={state.error} /> : <Loading className="h-40" />}</div>;
   }
 
   return (

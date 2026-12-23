@@ -1,5 +1,6 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useCallback, useEffect, useState } from 'react';
 import { Tags } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS } from '../lib/stock-utils';
@@ -45,7 +46,7 @@ export function TallyNames({ ask, send, run }) {
   }, []);
   useEffect(load, [load]);
 
-  if (!data) return error ? <div className={CLASSES.card}><p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p></div> : <div className="skeleton h-64 rounded-2xl" />;
+  if (!data) return error ? <div className={CLASSES.card}><p className="text-xs font-medium text-rose-700 dark:text-rose-400">{error}</p></div> : <Loading className="h-64" />;
 
   const locationName = (id) => data.locations.find((l) => l.id === Number(id))?.name || `#${id}`;
   const userName = (id) => data.users.find((u) => u.id === Number(id))?.name || `#${id}`;

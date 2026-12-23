@@ -1,10 +1,10 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Printer } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { computeInvoiceTotals, GST_STATES, isCharge, lineQty, lineUnit } from '@/lib/gst-invoice.mjs';
 import { shipmentLines } from '@/lib/delivery.mjs';
 import { formatRupees, useInvoiceText } from '../../components/invoice-form';
@@ -46,7 +46,7 @@ export default function ChallanPage() {
       </div>
     );
   }
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
 
   const { shipment, invoice } = data;
   const business = data.seller?.business || {};

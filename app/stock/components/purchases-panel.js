@@ -1,7 +1,7 @@
 'use client';
 
+import { Loading } from '@/components/ui/flower';
 import { useToastNotice } from './stock-toast';
-import { ListSkeleton } from '@/components/ui/skeleton';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
@@ -73,7 +73,7 @@ function PurchaseDetails({ row, userRole, t, tc }) {
   return (
     <div className="mt-3 cursor-auto border-t border-border" onClick={(event) => event.stopPropagation()}>
       {state.error ? <div className="pt-3"><ErrorBox error={state.error} onRetry={() => setAttempt((n) => n + 1)} /></div>
-        : !state.items ? <div className="pt-3"><ListSkeleton rows={2} /></div>
+        : !state.items ? <div className="pt-3"><Loading rows={2} /></div>
           : (
             <ul className="-mx-4 divide-y divide-border/60 border-b border-border">
               {state.items.map((item, index) => <ItemRow key={item.id || index} item={item} isInbound canViewPricing={['admin', 'manager'].includes(userRole)} tc={tc} />)}
@@ -602,7 +602,7 @@ export function PurchasesPanel({
         ) : null}
         <div className={`pb-1 md:hidden transition-opacity duration-200 ${arrivalFetching ? 'opacity-50' : ''}`}>
           {arrivalFetching && arrivalPagination.rows.length === 0 && (
-            <ListSkeleton />
+            <Loading rows={4} />
           )}
           {arrivalGroups.map((group) => (
             <div key={group.key} className="border-t border-border first:border-t-0">
@@ -748,7 +748,7 @@ export function PurchasesPanel({
               {arrivalFetching ? (
                 <tr>
                   <td colSpan={canEdit ? 6 : 5} className="px-4 py-8">
-                    <ListSkeleton />
+                    <Loading rows={4} />
                   </td>
                 </tr>
               ) : null}

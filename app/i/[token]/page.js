@@ -1,9 +1,9 @@
 'use client';
 
+import { PageLoading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Printer } from 'lucide-react';
-import { PageSkeleton } from '@/components/ui/skeleton';
 import { InvoiceDocument, useInvoiceText } from '@/app/stock/components/invoice-document';
 import { PILL_PRIMARY_BUTTON_CLASS } from '@/app/stock/lib/stock-utils';
 import { formatDay } from '@/lib/dates.mjs';
@@ -43,7 +43,7 @@ export default function SharedInvoicePage() {
       </div>
     );
   }
-  if (!data) return <PageSkeleton />;
+  if (!data) return <PageLoading />;
 
   return (
     <InvoiceDocument

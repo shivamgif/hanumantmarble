@@ -1,4 +1,5 @@
 'use client';
+import { Flower } from '@/components/ui/flower';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
@@ -23,7 +24,6 @@ import {
   PackageX,
   Archive,
   Check,
-  Loader2,
   Tags,
 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -1152,7 +1152,7 @@ export function PendingQueueWidget({ items, onApprove, onReject, actionLoading }
                     <button type="button" disabled={isLoading} onClick={() => onReject(item)}
                       className="stock-control min-h-9 rounded-xl px-3 text-[13px] font-medium text-rose-700 hover:bg-muted disabled:opacity-50 dark:text-rose-300">{t('reject')}</button>
                     <button type="button" disabled={isLoading} onClick={() => onApprove(item)} className={PILL_BUTTON_CLASS}>
-                      {isLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t('approve')}
+                      {isLoading ? <Flower /> : null}{t('approve')}
                     </button>
                   </div>
                 ) : null}

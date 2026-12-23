@@ -16,8 +16,26 @@
   to { opacity: 1; }
 }
 
-@keyframes skeleton-sweep {
-  to { transform: translateX(100%); }
+/* The loading flower (components/ui/flower.jsx), as on the attendance device:
+   it opens in 180ms, then a swell runs round the petals once every 1.2s. Only
+   the ring's radius changes, not its weight, so small petals nearly close. The
+   first 120ms stay empty: a wait that short needs no sign. */
+@keyframes flower-swell {
+  0%, 100% { r: 7.9px; }
+  50% { r: 3.9px; }
+}
+@keyframes flower-open {
+  from { opacity: 0; transform: rotate(-60deg) scale(0.3); }
+}
+@keyframes flower-breathe {
+  from { opacity: 0.45; }
+}
+.flower { overflow: visible; animation: flower-open 180ms ease-in-out 120ms backwards; }
+.flower circle { fill: none; stroke: currentColor; }
+.flower .flower-petal { stroke-width: 4.85px; animation: flower-swell 1.2s cubic-bezier(0.37, 0, 0.63, 1) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .flower { animation: flower-breathe 1.2s ease-in-out infinite alternate; }
+  .flower .flower-petal { animation: none; }
 }
 
 @keyframes stock-tab-panel-enter {
@@ -183,11 +201,6 @@ details[open]::details-content {
 
   details::details-content {
     transition: none;
-  }
-
-  .skeleton::after {
-    animation: none;
-    display: none;
   }
 
   /* Menus, sheets and dialogs (tailwindcss-animate) keep their fade but drop
@@ -390,25 +403,6 @@ details[open]::details-content {
       inset 0 1px 0 0 rgb(255 255 255 / 0.18),
       0 0 0 0.5px rgb(255 255 255 / 0.08),
       0 2px 6px -1px rgb(0 0 0 / 0.4);
-  }
-
-  /* Loading placeholder: a soft band of light sweeping across, so a wait reads
-     as progress rather than a frozen block. */
-  .skeleton {
-    position: relative;
-    overflow: hidden;
-    background-color: rgb(var(--border) / 0.75);
-  }
-  .skeleton::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    transform: translateX(-100%);
-    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
-    animation: skeleton-sweep 1.4s var(--ease-out) infinite;
-  }
-  .dark .skeleton::after {
-    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06), transparent);
   }
 
   /* Page titles across the stock app. */

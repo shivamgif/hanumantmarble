@@ -1,8 +1,9 @@
 'use client';
 
+import { Flower } from '@/components/ui/flower';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { batchesOf } from '@/lib/batches.mjs';
 import { PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
@@ -137,7 +138,7 @@ export function BatchDialog({ job, onClose, onStop }) {
         <Dialog.Content onEscapeKeyDown={guard} onPointerDownOutside={guard} onInteractOutside={guard}
           className="fixed inset-x-0 top-[18vh] z-[9999] mx-auto w-[min(30rem,calc(100vw-2rem))] rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-float animate-scale-in">
           <Dialog.Title className="flex items-center gap-2 text-base font-bold tracking-tight">
-            {job.running ? <Loader2 className="h-4 w-4 animate-spin text-primary" />
+            {job.running ? <Flower className="text-[rgb(var(--primary))]" />
               : job.error ? <XCircle className="h-4 w-4 text-rose-700 dark:text-rose-400" />
               : done ? <Checkmark className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />}
             {job.title}

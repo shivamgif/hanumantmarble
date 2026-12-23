@@ -3,6 +3,7 @@
 // down by division / item / customer / salesperson / branch / PIN code, plus the
 // Tally invoices and app dispatches in it.
 // Clicking a row narrows the slice; the breadcrumb walks back out.
+import { Loading } from '@/components/ui/flower';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
@@ -140,7 +141,7 @@ export function DrillSheet({ request, range, onClose }) {
                 ))}
               </TabTrack>
               {loading && !data ? (
-                <div className="skeleton h-40 rounded-lg" />
+                <Loading className="h-40" />
               ) : rows.length === 0 ? (
                 <EmptyState label={t('noData')} />
               ) : (

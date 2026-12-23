@@ -1,5 +1,6 @@
 'use client';
 
+import { Flower } from '@/components/ui/flower';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import {
   Bell, Languages, MoonStar, SunMedium, LogOut, Search,
   PackageCheck, Truck, Boxes, FileText, Users, BarChart2,
   Home, PlusCircle, ArrowRight, X, Receipt, Clock, CalendarOff,
-  Check, CheckCheck, Loader2, Plug, Plus, MoreHorizontal, BookOpen, Settings,
+  Check, CheckCheck, Plug, Plus, MoreHorizontal, BookOpen, Settings,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
@@ -368,7 +369,7 @@ function SearchDropdown({ query, results, searching, incomplete, onSelect, activ
         })}
         {searching && (
           <li className="flex items-center gap-2 px-2 py-2 text-xs text-slate-400 dark:text-slate-500" aria-live="polite">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching records…
+            <Flower className="h-3.5 w-3.5" /> Searching records…
           </li>
         )}
         {!searching && incomplete && (
