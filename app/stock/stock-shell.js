@@ -13,7 +13,7 @@ import { getTranslation } from '@/lib/translations';
 import BrandedLoginPage from '@/components/BrandedLoginPage';
 
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
-import { primeDashboard, primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
+import { loadStockUser, primeDashboard, primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
 import { forgetPushOnThisDevice, useStockNotifications } from '@/hooks/useStockNotifications';
 import { useStockShortcuts } from '@/hooks/useStockShortcuts';
 
@@ -33,10 +33,11 @@ primeDashboard();
 
 const ALWAYS_SHOWN = new Set(['/stock', '/stock/settings']);
 
-// Before the shell can draw (sign-in, access): the flower, where the page's own will stand.
-function FullScreenLoading({ label, besideSidebar }) {
+// Before the shell can draw (sign-in, access): the flower, in the middle of the
+// window. No room is left for the sidebar, which is not there yet.
+function FullScreenLoading({ label }) {
   return (
-    <div className={`min-h-screen bg-slate-50 dark:bg-[#0b0f1a] ${besideSidebar}`}>
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f1a]">
       <PageLoading label={label} />
     </div>
   );
@@ -48,7 +49,7 @@ const CLASSES = {
 };
 
 export default function StockShell({ children }) {
-  const { user, isLoading, error } = useAuthUser();
+  const { user, isLoading, error } = useAuthUser(loadStockUser);
   const { language, toggleLanguage } = useLanguage();
   const { resolvedTheme, setTheme } = useTheme();
   const pathname = usePathname();
@@ -187,7 +188,7 @@ export default function StockShell({ children }) {
 
   const besideSidebar = sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-[15.5rem]';
   if (isLoading) {
-    return <FullScreenLoading besideSidebar={besideSidebar} />;
+    return <FullScreenLoading />;
   }
 
   if (error && !isUnauthorizedError) {
@@ -202,11 +203,12 @@ export default function StockShell({ children }) {
   }
 
   if (!user) {
-    return <BrandedLoginPage returnTo="/stock" isInline />;
+    // The page reads the "signed out" from here instead of asking again.
+    return <StockSessionContext.Provider value={sharedSession}><BrandedLoginPage returnTo="/stock" isInline /></StockSessionContext.Provider>;
   }
 
   if (accessLoading && !hasResolvedAccessOnce) {
-    return <FullScreenLoading label={t('loadingAccess')} besideSidebar={besideSidebar} />;
+    return <FullScreenLoading label={t('loadingAccess')} />;
   }
 
   if (!accessApproved) {
