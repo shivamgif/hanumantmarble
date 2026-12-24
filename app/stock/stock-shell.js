@@ -33,10 +33,11 @@ primeDashboard();
 
 const ALWAYS_SHOWN = new Set(['/stock', '/stock/settings']);
 
-// Before the shell can draw (sign-in, access): the flower, where the page's own will stand.
-function FullScreenLoading({ label, besideSidebar }) {
+// Before the shell can draw (sign-in, access): the flower, in the middle of the
+// window. No room is left for the sidebar, which is not there yet.
+function FullScreenLoading({ label }) {
   return (
-    <div className={`min-h-screen bg-slate-50 dark:bg-[#0b0f1a] ${besideSidebar}`}>
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f1a]">
       <PageLoading label={label} />
     </div>
   );
@@ -187,7 +188,7 @@ export default function StockShell({ children }) {
 
   const besideSidebar = sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-[15.5rem]';
   if (isLoading) {
-    return <FullScreenLoading besideSidebar={besideSidebar} />;
+    return <FullScreenLoading />;
   }
 
   if (error && !isUnauthorizedError) {
@@ -206,7 +207,7 @@ export default function StockShell({ children }) {
   }
 
   if (accessLoading && !hasResolvedAccessOnce) {
-    return <FullScreenLoading label={t('loadingAccess')} besideSidebar={besideSidebar} />;
+    return <FullScreenLoading label={t('loadingAccess')} />;
   }
 
   if (!accessApproved) {
