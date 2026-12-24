@@ -98,8 +98,9 @@ export const metadata = {
     icon: "/favicon.ico",
     apple: "/apple-touch-icon.png",
   },
+  // Each page's own address: a fixed one here told Google every page was a copy of the home page.
   alternates: {
-    canonical: BASE_URL,
+    canonical: "./",
   },
   appleWebApp: {
     capable: true,

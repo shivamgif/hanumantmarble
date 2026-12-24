@@ -1,4 +1,4 @@
-const BASE_URL = "https://hanumantmarble.in";
+const BASE_URL = "https://hanumantmarble.com";
 
 export default function robots() {
   return {
