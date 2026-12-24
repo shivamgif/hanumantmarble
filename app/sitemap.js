@@ -1,6 +1,6 @@
 import { getAllProducts } from "@/lib/products";
 
-const BASE_URL = "https://hanumantmarble.in";
+const BASE_URL = "https://hanumantmarble.com";
 
 export default function sitemap() {
   const products = getAllProducts();
@@ -32,10 +32,10 @@ export default function sitemap() {
       priority: 0.9,
     },
     {
-      url: `${BASE_URL}/orders`,
+      url: `${BASE_URL}/privacy`,
       lastModified: new Date(),
-      changeFrequency: "never",
-      priority: 0.3,
+      changeFrequency: "yearly",
+      priority: 0.2,
     },
   ];
 
