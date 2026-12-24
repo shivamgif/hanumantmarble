@@ -3,12 +3,31 @@
 import { useContext, useEffect, useState } from 'react';
 import { StockSessionContext } from '@/lib/auth-client';
 
-// StockShell starts the access check as its code loads, alongside the session
-// check, instead of after the session answers. The first checkAccess below
-// picks that response up: one round-trip instead of two in a row.
+// One request says who is signed in and what they may do. StockShell starts it as
+// its code loads; loadStockUser reads the account from the answer, then the first
+// checkAccess below takes the same answer for the role and company.
 let primed = null;
+async function fetchAccess() {
+  const response = await fetch('/api/stock/access', { cache: 'no-store' });
+  return { ok: response.ok, status: response.status, body: await response.json().catch(() => ({})) };
+}
 export function primeStockAccess() {
-  if (typeof window !== 'undefined') primed ??= fetch('/api/stock/access', { cache: 'no-store' });
+  if (typeof window !== 'undefined') primed ??= fetchAccess();
+}
+
+/** For useAuthUser in StockShell: the signed-in account, or null when signed out. */
+export async function loadStockUser() {
+  primeStockAccess();
+  try {
+    const { ok, status, body } = await primed;
+    if (ok) return body.sessionUser ?? null;
+    primed = null; // Not kept: it would outlive the sign-in that follows.
+    if (status === 401) return null;
+    throw new Error(body.error || `Access request failed (${status})`);
+  } catch (error) {
+    primed = null;
+    throw error;
+  }
 }
 
 // The same for the stock page's own data, which would otherwise wait for the
@@ -62,18 +81,13 @@ export function useStockAccess(user) {
       try {
         const early = primed;
         primed = null;
-        let response = early ? await early.catch(() => null) : null;
-        // A 401 there predates an inline sign-in; ask again now that there's a user.
-        if (!response || response.status === 401) {
-          response = await fetch('/api/stock/access', { cache: 'no-store' });
-        }
-        const result = await response.json();
+        const { ok, body: result } = await (early || fetchAccess());
 
         if (!mounted) {
           return;
         }
 
-        if (!response.ok) {
+        if (!ok) {
           setAccessApproved(false);
           setAccessMessage(result.error || 'Access validation failed');
           setHasResolvedAccessOnce(true);

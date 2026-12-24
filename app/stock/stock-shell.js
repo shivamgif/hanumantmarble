@@ -13,7 +13,7 @@ import { getTranslation } from '@/lib/translations';
 import BrandedLoginPage from '@/components/BrandedLoginPage';
 
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
-import { primeDashboard, primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
+import { loadStockUser, primeDashboard, primeStockAccess, useStockAccess } from '@/hooks/useStockAccess';
 import { forgetPushOnThisDevice, useStockNotifications } from '@/hooks/useStockNotifications';
 import { useStockShortcuts } from '@/hooks/useStockShortcuts';
 
@@ -49,7 +49,7 @@ const CLASSES = {
 };
 
 export default function StockShell({ children }) {
-  const { user, isLoading, error } = useAuthUser();
+  const { user, isLoading, error } = useAuthUser(loadStockUser);
   const { language, toggleLanguage } = useLanguage();
   const { resolvedTheme, setTheme } = useTheme();
   const pathname = usePathname();
@@ -203,7 +203,8 @@ export default function StockShell({ children }) {
   }
 
   if (!user) {
-    return <BrandedLoginPage returnTo="/stock" isInline />;
+    // The page reads the "signed out" from here instead of asking again.
+    return <StockSessionContext.Provider value={sharedSession}><BrandedLoginPage returnTo="/stock" isInline /></StockSessionContext.Provider>;
   }
 
   if (accessLoading && !hasResolvedAccessOnce) {

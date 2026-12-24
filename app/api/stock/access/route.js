@@ -36,6 +36,8 @@ export const GET = stockRoute(async function GET(request) {
     status: appUser?.status || 'inactive',
     role: normalizeStockRole(appUser?.role),
     user: appUser,
+    // The signed-in account itself, so the shell needs no /api/auth/session call.
+    sessionUser: session.user,
     // The company this request opened, and every company this person can switch to.
     tenant: appUser && tenant && profile
       ? { id: profile.id, name: profile.name, logo: profile.logo, logoDark: profile.logoDark, accent: profile.accent }
