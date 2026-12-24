@@ -26,6 +26,7 @@ import OfflineBar from '@/components/stock/layout/OfflineBar';
 import { Toaster } from '@/app/stock/components/stock-toast';
 import { CompanyMark } from '@/components/ui/brand-mark';
 import { PRODUCT_NAME } from '@/lib/product';
+import { markStaffDevice } from '@/lib/analytics.mjs';
 
 primeStockAccess();
 primeDashboard();
@@ -66,6 +67,8 @@ export default function StockShell({ children }) {
     auth: { user, error, isLoading },
     access: { accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants },
   }), [waiting, loadNotifications, user, error, isLoading, accessLoading, hasResolvedAccessOnce, accessApproved, accessMessage, accessRole, accessUser, accessTenant, accessTenants]);
+
+  useEffect(() => { if (accessApproved) markStaffDevice(); }, [accessApproved]);
 
   // The company's accent. On <body>, not the shell, so Radix sheets and menus
   // (portalled into <body>) pick it up too. globals.css reads these. They are also

@@ -10,6 +10,7 @@ const Header = dynamic(() => import('./Header'));
 const Footer = dynamic(() => import('./Footer'));
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
+import { startAnalytics } from '@/lib/analytics.mjs';
 
 const Layout = ({ children }) => {
   const pathname = usePathname();
@@ -26,6 +27,9 @@ const Layout = ({ children }) => {
     document.body.classList.toggle('stock-scope', Boolean(isAppRoute));
     return () => document.body.classList.remove('stock-scope');
   }, [isAppRoute]);
+
+  // Does nothing on private pages, so it is asked again when the page changes.
+  useEffect(() => { startAnalytics(); }, [pathname]);
 
   if (isAppRoute) {
     // stock-scope mutes the color tokens for /stock only — see styles/globals.css

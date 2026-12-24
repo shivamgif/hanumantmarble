@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form"
 import { X, CheckCircle2, Send, MessageCircle } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useInView } from "@/lib/hooks/useInView"
+import { track } from "@/lib/analytics.mjs"
 
 const WHATSAPP_NUMBER = "919696103802";
 
@@ -159,6 +160,7 @@ export function ProductForm({ className, villaSpec = "", roomName }) {
 
     localStorage.setItem("lastQuoteSubmitTime", Date.now().toString());
 
+    track("generate_lead", { method: "email" });
     const emailSubject = encodeURIComponent(`Quote Request for ${data.brand} ${data.product}`);
     const emailBody = encodeURIComponent(buildEmailBody(data));
     window.location.href = `mailto:hanumantmarble@rediffmail.com?subject=${emailSubject}&body=${emailBody}`;
@@ -171,6 +173,7 @@ export function ProductForm({ className, villaSpec = "", roomName }) {
     const message = encodeURIComponent(
       `Hi! I'd like a quote for:\nBrand: ${data.brand}\nProduct: ${data.product}\nQty: ${data.quantity}\nName: ${data.fullname}\nPhone: ${data.mobile || "N/A"}` + (villaSpec ? "\n\n" + villaSpec : "")
     );
+    track("generate_lead", { method: "whatsapp" });
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank", "noopener,noreferrer");
     setSubmitted(true);
     reset();

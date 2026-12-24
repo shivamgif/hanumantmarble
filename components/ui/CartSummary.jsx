@@ -102,7 +102,7 @@ export function CartSummary({ children }) {
                   {hi ? 'डिलीवरी शुल्क अलग है। हम WhatsApp पर कीमत और डिलीवरी की पुष्टि करेंगे।' : 'Delivery is extra. We confirm the price and delivery charge on WhatsApp.'}
                 </p>
                 <Button asChild className="w-full h-12 rounded-full hover:opacity-90 transition-opacity text-lg font-medium">
-                  <a href={waMeUrl('919696103802', order)} target="_blank" rel="noreferrer">
+                  <a href={waMeUrl('919696103802', order)} target="_blank" rel="noreferrer" data-track="whatsapp_order">
                     {hi ? 'WhatsApp पर ऑर्डर भेजें' : 'Send order on WhatsApp'}
                   </a>
                 </Button>
