@@ -8,6 +8,7 @@ import { StockSessionContext } from '@/lib/auth-client';
 import { AlertTriangle, Copy, Link2, ListChecks, Package, Plug, RefreshCw, Tags, Truck, Users, Warehouse } from 'lucide-react';
 import { CHIP_ROW_CLASS, CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { ErrorBox } from './error-box';
+import { PageHeader } from './page-header';
 import { TabTrack } from './tab-track';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
@@ -123,7 +124,7 @@ const REVIEW = ['review'];
 const MATCHING = ['names', 'products', 'customers', 'suppliers', 'links'];
 const SETUP = ['connection', 'godowns'];
 
-export function TallyPanel() {
+export function TallyPanel({ title }) {
   const [data, setData] = useState(null);
   // ?tally=products (links from To load and the stock page): that tab first.
   const params = useSearchParams();
@@ -216,7 +217,12 @@ export function TallyPanel() {
   });
 
   if (!data) {
-    return feedback.message ? <ErrorBox error={feedback.message} onRetry={load} /> : <Loading className="h-64" />;
+    return (
+      <div className="space-y-4">
+        <PageHeader title={title} />
+        {feedback.message ? <ErrorBox error={feedback.message} onRetry={load} /> : <Loading className="h-64" />}
+      </div>
+    );
   }
 
   const newCompanies = data.companies.filter((c) => !c.confirmed_at);
@@ -241,6 +247,19 @@ export function TallyPanel() {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        title={title}
+        tabs={(
+          <TabTrack aria-label={tr('Tally')}>
+            {groups.map(([label, keys, n]) => (
+              <button key={label} type="button" aria-pressed={keys === group} className={tabButtonClass(keys === group)}
+                onClick={() => { if (keys !== group) openTab(keys.find((key) => counts[key]) || keys[0]); }}>
+                {label}{n ? <span className="text-xs font-semibold tabular-nums text-muted-foreground">{count(n)}</span> : null}
+              </button>
+            ))}
+          </TabTrack>
+        )}
+      />
       <div className={`text-[13px] text-muted-foreground ${CHIP_ROW_CLASS}`}>
         <button type="button" onClick={() => openTab('connection')} className="hit-area flex items-center gap-2 py-1 hover:underline">
           <span className={`h-2 w-2 rounded-full ${status.tone}`} />
@@ -253,14 +272,6 @@ export function TallyPanel() {
         ) : null}
       </div>
 
-      <TabTrack aria-label={tr('Tally')}>
-        {groups.map(([label, keys, n]) => (
-          <button key={label} type="button" aria-pressed={keys === group} className={tabButtonClass(keys === group)}
-            onClick={() => { if (keys !== group) openTab(keys.find((key) => counts[key]) || keys[0]); }}>
-            {label}{n ? <span className="text-xs font-semibold tabular-nums text-muted-foreground">{count(n)}</span> : null}
-          </button>
-        ))}
-      </TabTrack>
       {group.length > 1 ? (
         <nav className={`tally-nav ${CHIP_ROW_CLASS}`} aria-label={groups.find(([, keys]) => keys === group)[0]}>
           {TABS.filter(({ key }) => group.includes(key)).map(({ key, label, icon: Icon }) => (

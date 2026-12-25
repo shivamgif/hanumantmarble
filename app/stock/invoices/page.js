@@ -739,28 +739,29 @@ export default function InvoicesPage() {
         icon={FileText}
         title={t('title')}
         subtitle={t('subtitle')}
+        tabs={(
+          <TabTrack role="tablist">
+            {visibleFilters.map((key) => { const Icon = FILTER_ICONS[key]; return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={filter === key}
+                onClick={() => {
+                  setFilter(key);
+                  setPage(1);
+                  if (requestedTab) window.history.replaceState(null, '', '/stock/invoices');
+                }}
+                className={tabButtonClass(filter === key, visibleFilters.length)}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 truncate">{key === 'review' ? (language === 'hi' ? 'मेरी स्वीकृति' : 'To approve') : t(FILTER_LABELS[key] || key)}
+                  {key === 'review' && waiting?.invoices > 0 ? ` · ${waiting.invoices}` : ''}</span>
+              </button>
+            ); })}
+          </TabTrack>
+        )}
       />
-
-      <TabTrack role="tablist">
-        {visibleFilters.map((key) => { const Icon = FILTER_ICONS[key]; return (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={filter === key}
-            onClick={() => {
-              setFilter(key);
-              setPage(1);
-              if (requestedTab) window.history.replaceState(null, '', '/stock/invoices');
-            }}
-            className={tabButtonClass(filter === key, visibleFilters.length)}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate">{key === 'review' ? (language === 'hi' ? 'मेरी स्वीकृति' : 'To approve') : t(FILTER_LABELS[key] || key)}
-              {key === 'review' && waiting?.invoices > 0 ? ` · ${waiting.invoices}` : ''}</span>
-          </button>
-        ); })}
-      </TabTrack>
 
       {filter === 'needs_irn' && isApprover ? (
         <div className="glass-panel space-y-2 rounded-lg p-4">
