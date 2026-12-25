@@ -18,6 +18,7 @@ function fetchDashboardUsers() {
          ARRAY_AGG(d.name ORDER BY d.name) FILTER (WHERE d.name IS NOT NULL) AS division_names,
          STRING_AGG(d.name, ', ' ORDER BY d.name) AS division_name,
          u.status,
+         u.has_login,
          u.can_manage_users,
          u.can_approve_changes,
          u.can_view_dashboard,
