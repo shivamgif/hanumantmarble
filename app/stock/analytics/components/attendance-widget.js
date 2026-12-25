@@ -7,7 +7,7 @@ import { ChevronRight } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { istMonth, istToday } from '@/lib/attendance.mjs';
-import { AnalyticsCard, EmptyState, formatCompactINR } from '../../components/dashboard-ui';
+import { AnalyticsCard, EmptyState } from '../../components/dashboard-ui';
 
 async function getJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
@@ -71,7 +71,6 @@ export function AttendanceSummaryWidget() {
   const onDuty = (data.today.onDuty || []).filter((row) => row.work_date >= today).length;
   const lateToday = new Set((data.today.entries || []).filter((e) => e.isLate).map((e) => e.user_id)).size;
   const absentDays = rows.reduce((sum, r) => sum + (r.absentDays || 0), 0);
-  const overtimeHours = rows.reduce((sum, r) => sum + (r.overtimeMinutes || 0), 0) / 60;
   const pendingLeave = (data.leave.leaveRequests || []).length;
   const needsReview = (data.today.needsReview || []).length;
   const mostLate = rows
@@ -83,11 +82,6 @@ export function AttendanceSummaryWidget() {
     { label: t('onDutyNow'), value: `${onDuty} / ${rows.length}` },
     { label: t('lateToday'), value: lateToday, alert: lateToday > 0 },
     { label: t('absentDaysMonth'), value: absentDays },
-    {
-      label: t('overtimeMonth'),
-      value: `${overtimeHours.toFixed(1)}h`,
-      sub: data.payroll.totals?.overtimePay ? formatCompactINR(data.payroll.totals.overtimePay) : null,
-    },
     { label: t('pendingLeave'), value: pendingLeave, alert: pendingLeave > 0, href: '/stock/attendance?view=leave' },
     { label: t('needsReview'), value: needsReview, alert: needsReview > 0, href: '/stock/attendance?view=team' },
   ];
@@ -118,7 +112,6 @@ export function AttendanceSummaryWidget() {
               >
                 {tile.value}
               </p>
-              {tile.sub ? <p className="mt-1 text-[11px] font-bold tabular-nums text-slate-500">{tile.sub}</p> : null}
             </>
           );
           const cls = 'rounded-lg border border-border/60 p-4';

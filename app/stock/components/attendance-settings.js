@@ -20,7 +20,6 @@ const FIELDS = [
   { key: 'full_day_minutes', label: 'Full day (minutes)', type: 'number' },
   { key: 'half_day_minutes', label: 'Half day (minutes)', type: 'number' },
   { key: 'grace_minutes', label: 'Late grace (minutes)', type: 'number' },
-  { key: 'overtime_multiplier', label: 'Overtime multiplier', type: 'number', step: '0.1' },
   { key: 'geofence_radius_m', label: 'Geofence radius (m)', type: 'number' },
 ];
 
@@ -127,7 +126,7 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
       >
         <h2 className={CLASSES.title}>{tr('Work rules')}</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          {tr('These apply to everyone and drive late marks, overtime and payroll.')}
+          {tr('These apply to everyone. Pay counts each full 15 minutes worked, up to a full day. There is no overtime.')}
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {FIELDS.map((field) => (
@@ -136,7 +135,6 @@ export function AttendanceSettings({ employees = [], onEmployeesChanged }) {
               <input
                 id={`setting-${field.key}`}
                 type={field.type}
-                step={field.step}
                 value={settings[field.key] ?? ''}
                 onChange={(e) => setSettings((s) => ({ ...s, [field.key]: e.target.value }))}
                 className={FORM_INPUT_CLASS}

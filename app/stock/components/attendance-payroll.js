@@ -11,7 +11,7 @@ import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { getRoleFlags } from '@/lib/stock-roles.mjs';
 import { MonthPicker } from '@/components/ui/month-picker';
-import { formatMinutes, istMonth } from '@/lib/attendance.mjs';
+import { formatMinutes, istMonth, paysByQuarter } from '@/lib/attendance.mjs';
 import { ErrorBox } from './error-box';
 import { NameList } from './name-list';
 import { CLASSES, FORM_INPUT_CLASS, FORM_LABEL_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, exportToCSV, FORM_ACTIONS_CLASS } from '../lib/stock-utils';
@@ -30,6 +30,7 @@ const CSV_COLUMNS = [
   { id: 'unpaidLeaveDays', label: 'Unpaid Leave' },
   { id: 'absentDays', label: 'Absent' },
   { id: 'lateDays', label: 'Late Days' },
+  { id: 'paidHours', label: 'Paid Hours', value: (r) => (r.paidMinutes / 60).toFixed(2) },
   { id: 'overtimeHours', label: 'Overtime Hours', value: (r) => (r.overtimeMinutes / 60).toFixed(2) },
   { id: 'perDay', label: 'Per Day' },
   { id: 'earnedBase', label: 'Earned' },
@@ -42,6 +43,9 @@ const CSV_COLUMNS = [
   { id: 'netPayable', label: 'Net Payable', value: (r) => r.statutory.netPayable },
   { id: 'employerCost', label: 'Employer PF+ESI', value: (r) => r.statutory.employerCost },
 ];
+
+// A month pays by the quarter hour or by the day with overtime, never both.
+const csvColumns = (byQuarter) => CSV_COLUMNS.filter((c) => !(byQuarter ? ['overtimeHours', 'overtimePay'] : ['paidHours']).includes(c.id));
 
 // EPFO ECR columns (the portal's text format is these, '#~#'-separated; the CA
 // or the uploader converts) and ESIC's monthly contribution columns.
@@ -174,6 +178,8 @@ export function AttendancePayroll() {
 
   // Figures, exports and posting are for the month on screen only: another month's never stand in while one loads or fails.
   const data = loaded?.forMonth === month ? loaded : null;
+  const byQuarter = paysByQuarter(month);
+  const columns = byQuarter ? 13 : 14;
   const rows = (data?.rows || []).map((row) => ({ ...row, workingDays: data?.workingDays }));
 
   return (
@@ -189,7 +195,7 @@ export function AttendancePayroll() {
           <MonthPicker value={month} onChange={setMonth} max={istMonth()} />
           <button
             type="button"
-            onClick={() => exportToCSV(`payroll-${month}.csv`, rows, CSV_COLUMNS)}
+            onClick={() => exportToCSV(`payroll-${month}.csv`, rows, csvColumns(byQuarter))}
             disabled={!rows.length}
             className={PILL_BUTTON_CLASS}
           >
@@ -220,7 +226,7 @@ export function AttendancePayroll() {
         <table className="list-table min-w-[900px]">
           <thead>
             <tr>
-              {[tr('Employee'), tr('Present'), tr('Half'), tr('Leave'), tr('Absent'), 'OT', tr('Per day'), tr('Earned'), tr('OT pay'), tr('Gross'), 'PF', 'ESI', 'TDS', tr('Net payable')].map((label) => (
+              {[tr('Employee'), tr('Present'), tr('Half'), tr('Leave'), tr('Absent'), byQuarter ? tr('Paid time') : 'OT', tr('Per day'), tr('Earned'), ...(byQuarter ? [] : [tr('OT pay')]), tr('Gross'), 'PF', 'ESI', 'TDS', tr('Net payable')].map((label) => (
                 <th
                   key={label}
                   className={label === tr('Employee') ? undefined : 'text-right'}
@@ -233,13 +239,13 @@ export function AttendancePayroll() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={14} className="px-4 py-4">
+                <td colSpan={columns} className="px-4 py-4">
                   <Loading className="h-32" />
                 </td>
               </tr>
             ) : error && !data ? null : !rows.length ? (
               <tr>
-                <td colSpan={14} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={columns} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {tr('No tracked employees.')}
                 </td>
               </tr>
@@ -262,11 +268,11 @@ export function AttendancePayroll() {
                   <td className="text-right tabular-nums">{row.paidLeaveDays || '—'}</td>
                   <td className="text-right tabular-nums text-rose-700 dark:text-rose-300">{row.absentDays || '—'}</td>
                   <td className="text-right tabular-nums">
-                    {row.overtimeMinutes ? formatMinutes(row.overtimeMinutes) : '—'}
+                    {(byQuarter ? row.paidMinutes : row.overtimeMinutes) ? formatMinutes(byQuarter ? row.paidMinutes : row.overtimeMinutes) : '—'}
                   </td>
                   <td className="text-right tabular-nums">{rupees(row.perDay)}</td>
                   <td className="text-right tabular-nums">{rupees(row.earnedBase)}</td>
-                  <td className="text-right tabular-nums">{row.overtimePay ? rupees(row.overtimePay) : '—'}</td>
+                  {byQuarter ? null : <td className="text-right tabular-nums">{row.overtimePay ? rupees(row.overtimePay) : '—'}</td>}
                   <td className="text-right tabular-nums">{rupees(row.netPay)}</td>
                   <td className="text-right tabular-nums">{row.statutory.pfEmployee ? rupees(row.statutory.pfEmployee) : '—'}</td>
                   <td className="text-right tabular-nums">{row.statutory.esiEmployee ? rupees(row.statutory.esiEmployee) : '—'}</td>
@@ -288,7 +294,9 @@ export function AttendancePayroll() {
                 <span className="font-semibold tabular-nums">{rupees(row.statutory?.netPayable ?? row.netPay)}</span>
               </div>
               <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                {tr`${row.presentDays} present · ${row.absentDays} absent · ${formatMinutes(row.overtimeMinutes)} OT`}
+                {byQuarter
+                  ? tr`${row.presentDays} present · ${row.absentDays} absent · ${formatMinutes(row.paidMinutes)} paid`
+                  : tr`${row.presentDays} present · ${row.absentDays} absent · ${formatMinutes(row.overtimeMinutes)} OT`}
               </p>
             </div>
           </SwipeRow>
