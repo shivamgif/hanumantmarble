@@ -158,7 +158,7 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
             <Chip tone={tone}>{tr(word)}</Chip>
           </div>
           <div className={SUBTLE}>
-            {tr`${plural(r.invoices, tr('invoice'), tr('invoices'))} · last ${day(r.lastDate)}${r.phones.length ? ` · ${r.phones.slice(0, 3).join(', ')}` : tr(' · no phone yet')}${r.link ? tr` · linked${r.link.by ? tr` by ${r.link.by}` : ''} ${day(r.link.at)}` : ''}`}
+            {tr`${plural(r.invoices, tr('invoice'), tr('invoices'))} · last ${day(r.lastDate)}${r.phones.length ? ` · ${r.phones.slice(0, 3).join(', ')}` : tr(' · no phone yet')}${r.link ? tr` · linked${r.link.by ? tr` by ${r.link.by}` : r.link.auto ? tr(' automatically') : ''} ${day(r.link.at)}` : ''}`}
           </div>
           {p?.why === 'dispatch' ? <div className={SUBTLE}>{tr('From the dispatches linked to its invoices')}</div> : null}
           {p?.samePhone?.length ? <div className="text-xs font-medium text-amber-700 dark:text-amber-400">{tr`Same phone as ${p.samePhone.slice(0, 2).join(' · ')}${p.samePhone.length > 2 ? ` +${p.samePhone.length - 2}` : ''}: a different name, so a different customer`}</div> : null}
