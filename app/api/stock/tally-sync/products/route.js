@@ -3,13 +3,13 @@ import { normalizeText, stockRoute, upsertNamedRecord } from '@/lib/stock-workfl
 import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
-import { generateSku, upsertItemMaster } from '@/lib/item-master';
 import { sellerFilter } from '@/lib/stock-analytics-sql.mjs';
-import { DIVISION_GAPS_SQL } from '@/lib/tally-links.mjs';
+import { AUTO_LINK, DIVISION_GAPS_SQL } from '@/lib/tally-links.mjs';
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { syncTallyDraftsSince } from '@/lib/tally-drafts';
+import { CATEGORY_UOM, fixesMap, lists, makeItem, PRODUCTS, tallyItemsNamed } from '@/lib/tally-make-item';
 import {
-  cleanName, finishFromName, fixCandidates, gradeOf, groupKey, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sameProductKey, sizeOf, unitKind, wordCounts,
+  cleanName, fixCandidates, gradeOf, groupKey, indexProducts, itemType, itemUnit, nameKey, piecesGuess, piecesOf, proposeGroup, proposeProduct, sizeOf, tileName, unitKind, wordCounts,
 } from '@/lib/tally-products.mjs';
 
 // Tally → Products (Phase 2B): spelling fixes for Tally's words, what
@@ -24,10 +24,6 @@ const ACTIVE_ITEMS = `SELECT i.name, i.stock_group, i.unit, i.closing_qty,
     EXISTS (SELECT 1 FROM tally_voucher_lines l WHERE l.tally_item = i.name) AS moved FROM tally_items i
   WHERE i.in_tally AND (COALESCE(i.closing_qty, 0) <> 0 OR EXISTS (SELECT 1 FROM tally_voucher_lines l WHERE l.tally_item = i.name)
     OR EXISTS (SELECT 1 FROM tally_links k WHERE k.kind = 'item' AND k.tally_name = i.name))`;
-const PRODUCTS = `SELECT i.id, i.name, s.label AS size_label, i.pieces_per_box, i.grade, i.unit_of_measure, i.brand_id, i.division_id
-  FROM stock_items i LEFT JOIN stock_sizes s ON s.id = i.size_id WHERE i.is_active`;
-const CATEGORY_UOM = { tile: 'box', bag: 'bag', stone: 'sqft' };
-const GRADES = ['Premium', 'Commercial', 'Standard'];
 
 /**
  * Every active Tally item with its confirmed link or a proposal. A match that
@@ -38,7 +34,7 @@ async function itemRows(fixes) {
   const [items, products, links] = await Promise.all([
     sql(ACTIVE_ITEMS),
     sql(PRODUCTS),
-    sql(`SELECT l.tally_name, l.target_id, l.confirmed_at, u.name AS confirmed_by FROM tally_links l
+    sql(`SELECT l.tally_name, l.target_id, l.confirmed_at, u.name AS confirmed_by, ${AUTO_LINK} AS auto FROM tally_links l
            LEFT JOIN stock_app_users u ON u.id = l.confirmed_by_user_id WHERE l.kind = 'item'`),
   ]);
   const index = indexProducts(products, fixes);
@@ -48,8 +44,8 @@ async function itemRows(fixes) {
     const unit = itemUnit(i.unit ?? '', i.name);
     return {
       name: i.name, group: i.stock_group ?? '', unit, closing: Number(i.closing_qty ?? 0), moved: Boolean(i.moved),
-      link: l ? { targetId: Number(l.target_id), by: l.confirmed_by, at: l.confirmed_at } : null,
-      proposal: l ? null : proposeProduct({ ...i, unit }, index, fixes),
+      link: l ? { targetId: Number(l.target_id), by: l.confirmed_by, at: l.confirmed_at, auto: l.auto } : null,
+      proposal: l ? null : proposeProduct({ ...i, name: unitKind(unit).category === 'tile' ? tileName(i.name) : i.name, unit }, index, fixes),
     };
   });
   const uses = new Map();
@@ -62,21 +58,6 @@ async function itemRows(fixes) {
 
 // Where a row stands: linked, or the kind of proposal (a checked or shared match counts as 'check').
 const stateOf = (r) => (r.link ? 'linked' : r.proposal.kind === 'match' && (r.proposal.check || r.proposal.shared) ? 'check' : r.proposal.kind);
-
-async function fixesMap() {
-  const rows = await sql('SELECT word, fix FROM tally_word_fixes');
-  return new Map(rows.filter((r) => r.fix).map((r) => [r.word, r.fix]));
-}
-
-async function lists() {
-  const [brands, types, divisions] = await Promise.all([
-    sql('SELECT id, name FROM stock_brands WHERE is_active ORDER BY name'),
-    sql('SELECT id, name, category, unit_label, uqc FROM stock_types WHERE is_active ORDER BY name'),
-    sql('SELECT id, name FROM stock_divisions WHERE is_active ORDER BY name'),
-  ]);
-  const ids = (rows) => rows.map((r) => ({ ...r, id: Number(r.id) }));
-  return { brands: ids(brands), types: ids(types), divisions: ids(divisions) };
-}
 
 async function productsView() {
   const fixes = await fixesMap();
@@ -157,7 +138,7 @@ async function groupItems(key) {
     groupLinked: Boolean(groupLink),
     rows: mine.map((r) => {
       const size = category === 'tile' ? sizeOf(r.name) : null;
-      const pieces = category === 'tile' ? piecesOf(r.name) : null;
+      const pieces = category === 'tile' ? piecesOf(tileName(r.name)) : null;
       const guess = category === 'tile' && !pieces ? piecesGuess(index, size, brandId) : null;
       const id = r.link?.targetId ?? (r.proposal?.kind === 'match' ? r.proposal.id : null);
       return {
@@ -165,7 +146,7 @@ async function groupItems(key) {
         state: stateOf(r),
         others: id ? sharedBy.get(id).filter((n) => n !== r.name) : [],
         create: {
-          name: cleanName(r.name, fixes, { tile: category === 'tile' }), size, pieces: pieces ?? guess, piecesGuessed: !pieces && guess != null,
+          name: cleanName(category === 'tile' ? tileName(r.name) : r.name, fixes, { tile: category === 'tile' }), size, pieces: pieces ?? guess, piecesGuessed: !pieces && guess != null,
           grade: category === 'tile' ? gradeOf(r.name) : null,
           type: groupLink?.type && category !== 'tile' ? itemType(r.name, groupLink.type) : null,
           // Negative in Tally and never on a stored sale or purchase: left unticked (decided 2026-12-10).
@@ -268,25 +249,6 @@ async function linkGroups(body, user, request) {
   return json({ ok: true, linked: done.length });
 }
 
-// The Tally items named in a request, with their unit (as itemUnit counts it), its kind and their group's link.
-async function tallyItemsNamed(names) {
-  const [rows, groups] = await Promise.all([
-    sql(
-      `SELECT i.name, i.stock_group, i.unit, k.target_id AS linked_to
-         FROM tally_items i LEFT JOIN tally_links k ON k.kind = 'item' AND k.tally_name = i.name
-        WHERE i.in_tally AND i.name = ANY($1::text[])`,
-      [names]
-    ),
-    sql(`SELECT tally_name, target_id, meta FROM tally_links WHERE kind = 'group'`),
-  ]);
-  const group = new Map(groups.map((g) => [g.tally_name, g]));
-  return new Map(rows.map((r) => {
-    const unit = itemUnit(r.unit, r.name);
-    const g = group.get(groupKey(r.stock_group, unit));
-    return [r.name, { ...r, unit, type_id: g?.target_id ?? null, meta: g?.meta ?? null, category: unitKind(unit).category }];
-  }));
-}
-
 /** Confirms which app product each Tally item is: { items: [{ tallyName, targetId }] }. Re-linking changes the link. */
 async function linkItems(body, user, request) {
   const rows = Array.isArray(body.items) ? body.items : [];
@@ -332,59 +294,9 @@ async function createItems(body, user, request) {
     const label = normalizeText(t.name);
     if (t.linked_to) return json({ error: `"${label}" is already linked to an app product.` }, 409);
     if (!t.type_id) return json({ error: `Confirm the stock group of "${label}" first (${normalizeText(t.stock_group) || 'no group'}, ${t.unit}).` }, 400);
-    const name = normalizeText(r.name).slice(0, 80);
-    if (name.length < 2) return json({ error: `Name the product for "${label}".` }, 400);
-    const tile = t.category === 'tile';
-    const size = tile ? sizeOf(r.size) : null;
-    const pieces = tile ? Number(r.pieces) : null;
-    const grade = tile && r.grade ? String(r.grade) : null;
-    if (tile && !size) return json({ error: `Give the size of "${label}" (e.g. 600x1200).` }, 400);
-    if (tile && !(Number.isInteger(pieces) && pieces >= 1 && pieces <= 50)) return json({ error: `Give the pieces per box of "${label}".` }, 400);
-    if (grade && !GRADES.includes(grade)) return json({ error: `"${grade}" is not a grade.` }, 400);
-    const same = `${sameProductKey({ name, size, grade })}|${t.category}`;
-    if (madeNow.has(same)) {
-      await sql(`INSERT INTO tally_links (kind, tally_name, target_id, confirmed_by_user_id) VALUES ('item', $1, $2, $3)`, [t.name, madeNow.get(same), user.id]);
-      made.push({ tallyName: t.name, itemId: madeNow.get(same), name, size, pieces, grade, sameAsAbove: true });
-      continue;
-    }
-
-    const [clash] = await sql(
-      `SELECT i.name FROM stock_items i LEFT JOIN stock_sizes s ON s.id = i.size_id
-        WHERE i.is_active AND regexp_replace(lower(i.name), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1), '[^a-z0-9]', '', 'g') AND i.unit_of_measure = $2
-          AND ($3::text IS NULL OR replace(lower(s.label), ' ', '') IN ($3, $4)) AND ($5::text IS NULL OR i.grade IS NOT DISTINCT FROM $5)`,
-      [name, CATEGORY_UOM[t.category], size, size && size.split('x').reverse().join('x'), grade]
-    );
-    if (clash) return json({ error: `The app already has "${clash.name}"${size ? ` ${size}` : ''}: link "${label}" to it instead.` }, 409);
-
-    const byId = (list, id) => named[list].find((x) => x.id === Number(id))?.name;
-    const brandName = byId('brands', t.meta?.brandId);
-    const groupType = byId('types', t.type_id);
-    const typeName = tile ? groupType : itemType(t.name, groupType);
-    // Same code (SKU) as a product made earlier: never overwrite it from here (the purchase upsert would).
-    const [sameSku] = await sql('SELECT name FROM stock_items WHERE sku = $1', [generateSku({ brandName, typeName, sizeLabel: size, itemName: name, grade })]);
-    if (sameSku) return json({ error: `"${sameSku.name}" already has the code "${name}" would get: link "${label}" to it instead.` }, 409);
-    const [w, l] = size ? size.split('x').map(Number) : [null, null];
-    const [sizeRow] = size ? await sql('SELECT width_mm, length_mm, thickness_mm FROM stock_sizes WHERE label = $1', [size]) : [];
-    const item = await upsertItemMaster({
-      itemName: name,
-      itemCategory: t.category,
-      brandName,
-      typeName,
-      divisionName: byId('divisions', t.meta?.divisionId),
-      sizeLabel: size,
-      widthMm: sizeRow?.width_mm ?? w,
-      lengthMm: sizeRow?.length_mm ?? l,
-      thicknessMm: sizeRow?.thickness_mm ?? null,
-      piecesPerBox: pieces,
-      grade,
-      finish: tile ? finishFromName(t.name) : null,
-    });
-    await sql(
-      `INSERT INTO tally_links (kind, tally_name, target_id, confirmed_by_user_id) VALUES ('item', $1, $2, $3)`,
-      [t.name, item.id, user.id]
-    );
-    made.push({ tallyName: t.name, itemId: Number(item.id), name, size, pieces, grade, type: typeName });
-    madeNow.set(same, Number(item.id));
+    const item = await makeItem(t, r, named, madeNow, user.id);
+    if (item.error) return json({ error: item.error }, item.status);
+    made.push(item);
   }
   await logAudit({ action: 'tally_create_items', entityType: 'stock_items', entityId: made[0].itemId, userId: user.id, userEmail: user.email,
     changes: { items: made }, details: `${made.length} product${made.length === 1 ? '' : 's'} made from Tally`, request });

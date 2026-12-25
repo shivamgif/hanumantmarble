@@ -13,6 +13,7 @@ import { TabTrack } from './tab-track';
 import { SelectField } from '@/components/ui/select';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { useSearchParams } from 'next/navigation';
+import { AutoAddCard } from './tally-auto';
 import { TallyNames } from './tally-names';
 import { HeldSales, TallyGodowns } from './tally-godowns';
 import { TallySuppliers } from './tally-suppliers';
@@ -390,6 +391,7 @@ export function TallyPanel({ title }) {
 
       {tab === 'review' ? (
         <>
+          <AutoAddCard ask={ask} openTab={openTab} onDone={() => { load(); refreshWaiting?.(); }} />
           {stuck.length ? (
             <Card icon={AlertTriangle} title={tr('Bill blockers')} n={stuck.length}
               lead={tr('Tally bills wait for these. Fix them first: the bills go on by themselves.')}>

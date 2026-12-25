@@ -186,7 +186,7 @@ export function TallyItems({ groups, wordsLeft, ask, send, run, reload, onGoGrou
             {doubtful(r) ? <Chip tone="red" title={tr('Negative in Tally and never on a sale or purchase here')}>{tr('Negative in Tally')}</Chip> : null}
           </div>
           <div className={SUBTLE}>
-            {tr`Tally stock ${r.closing.toLocaleString('en-IN')}${r.link ? tr` · linked${r.link.by ? tr` by ${r.link.by}` : ''} ${day(r.link.at)}` : ''}`}
+            {tr`Tally stock ${r.closing.toLocaleString('en-IN')}${r.link ? tr` · linked${r.link.by ? tr` by ${r.link.by}` : r.link.auto ? tr(' automatically') : ''} ${day(r.link.at)}` : ''}`}
           </div>
           {r.proposal?.check ? <div className="text-xs font-medium text-amber-700 dark:text-amber-400">{tr('Matches only after a spelling fix')}</div> : null}
           {r.others.length ? <div className="text-xs font-medium text-amber-700 dark:text-amber-400" title={r.others.join('\n')}>{tr`Also ${r.link ? tr('linked') : tr('proposed')} for: ${r.others.slice(0, 2).map(spaces).join(' · ')}${r.others.length > 2 ? ` +${r.others.length - 2}` : ''}`}</div> : null}

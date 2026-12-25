@@ -4,6 +4,7 @@ import { approverUserIds, notifyUsers } from '@/lib/stock-workflow';
 import { dayOfWeek, istToday } from '@/lib/attendance.mjs';
 import { loadSettings } from '@/lib/attendance-db';
 import { lateToLoad, tallyStuck } from '@/lib/tally-attention';
+import { autoAdd } from '@/lib/tally-auto';
 import { newlyStuck, stuckMessage } from '@/lib/tally-attention.mjs';
 import { normalizeStockRole } from '@/lib/stock-roles.mjs';
 
@@ -83,6 +84,8 @@ export async function POST(request) {
           });
           results.push({ tenant: id, source: Number(s.id), sent: sent.length });
         }
+        // First what the app can add by itself, so the alert names only what needs a person.
+        await autoAdd();
         const [stuck, late] = [await alertStuck(), await alertLate(today)];
         if (stuck || late) results.push({ tenant: id, stuck, late });
         return new Response(null, { status: 200 });
