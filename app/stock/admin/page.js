@@ -1177,11 +1177,12 @@ export default function AdminDashboard() {
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('password')}</Label>
                       <div className="relative">
-                        <Input {...createUserForm.register('password')} type={showPrimaryPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Min 8 characters')} />
+                        <Input {...createUserForm.register('password')} aria-describedby="new-user-password-hint" type={showPrimaryPassword ? 'text' : 'password'} className="pr-10" placeholder={tr('Min 12 characters')} />
                         <button type="button" onClick={() => setShowPrimaryPassword(!showPrimaryPassword)} title={showPrimaryPassword ? tr('Hide password') : tr('Show password')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
                           {showPrimaryPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
+                      <p id="new-user-password-hint" className="px-1 text-xs text-muted-foreground">{tr('At least 12 characters, with 3 of: small letters, capital letters, numbers, symbols.')}</p>
                     </div>
                     <div className="space-y-2">
                       <Label className="text-xs font-medium text-slate-400 px-1">{t('confirmPassword')}</Label>
@@ -1789,7 +1790,7 @@ export default function AdminDashboard() {
             </AlertDialogFooter>
           ) : (
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); handleResetPassword(); }}>
-              {[['newPassword', tr('New Password'), tr('Min 8 characters')], ['confirm', tr('Confirm Password'), tr('Repeat password')]].map(([key, label, placeholder]) => (
+              {[['newPassword', tr('New Password'), tr('Min 12 characters')], ['confirm', tr('Confirm Password'), tr('Repeat password')]].map(([key, label, placeholder]) => (
                 <label key={key} className="block">
                   <span className={FORM_LABEL_CLASS}>{label}</span>
                   <input
@@ -1800,7 +1801,9 @@ export default function AdminDashboard() {
                     className={FORM_INPUT_CLASS}
                     placeholder={placeholder}
                     disabled={resetPasswordModal.loading}
+                    aria-describedby={key === 'newPassword' ? 'reset-password-hint' : undefined}
                   />
+                  {key === 'newPassword' ? <span id="reset-password-hint" className="mt-1 block text-xs text-muted-foreground">{tr('At least 12 characters, with 3 of: small letters, capital letters, numbers, symbols.')}</span> : null}
                 </label>
               ))}
               {resetPasswordModal.error ? <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-400">{resetPasswordModal.error}</p> : null}

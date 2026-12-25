@@ -3013,7 +3013,7 @@
     "SKU": "SKU",
     "Password reset successfully. The user can now sign in with the new password.": "पासवर्ड बदल गया। अब नए पासवर्ड से साइन इन कर सकते हैं।",
     "New Password": "नया पासवर्ड",
-    "Min 8 characters": "कम से कम 8 अक्षर",
+    "Min 12 characters": "कम से कम 12 अक्षर",
     "Confirm Password": "पासवर्ड पक्का करें",
     "Repeat password": "पासवर्ड दोबारा लिखें",
     "Role": "भूमिका",
