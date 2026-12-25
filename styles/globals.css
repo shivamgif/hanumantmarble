@@ -152,8 +152,10 @@ details[open]::details-content {
   .topbar-search, .topbar-search[data-open='true'] { clip-path: none; transition: opacity 120ms linear; }
 }
 
-/* A 44px tap area around a smaller visible control, centred on it. The
-   control must be positioned (relative/absolute), which this leaves to it. */
+/* A 44px tap area around a smaller visible control, centred on it. Without a
+   positioned control the area covers the whole page and takes every click, so
+   it is relative by default; :where() lets absolute/fixed/sticky still win. */
+:where(.hit-area) { position: relative; }
 .hit-area::after {
   content: '';
   position: absolute;
