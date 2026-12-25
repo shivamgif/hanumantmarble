@@ -46,8 +46,8 @@ function Cell({ label, children, className = '' }) {
  *
  * publicView: the customer's copy (their PDF, or an older WhatsApp link). Same paper,
  * without the staff banners and the dispatch QR (it opens a staff screen).
- * fromTally: an invoice billed in Tally (lib/tally-display.mjs): no QR codes,
- * since it is dispatched and paid against Tally, and each line names its godown.
+ * fromTally: an invoice billed in Tally (lib/tally-display.mjs): only the
+ * e-invoice QR, since it is dispatched and paid against Tally, and each line names its godown.
  * onReady: called once the QR codes are on the paper (or there are none to draw).
  */
 export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, onReady = null, children = null }) {
@@ -64,16 +64,16 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
 
   const upiId = seller?.business?.upiId;
   useEffect(() => {
-    if ((!issued && !proformaOut) || fromTally) { setQr({ ready: true }); return; }
+    if ((!issued && !proformaOut) || (fromTally && !invoice.signed_qr)) { setQr({ ready: true }); return; }
     // Loaded here, not at the top: only issued invoices and live proformas draw QRs.
     const qrcode = import('qrcode');
     const svg = (text, errorCorrectionLevel = 'M') =>
       qrcode.then((m) => m.default.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel })).catch(() => '');
-    const upiLink = upiId && Number(invoice.grand_total) > (Number(invoice.advance_amount) || 0)
+    const upiLink = !fromTally && upiId && Number(invoice.grand_total) > (Number(invoice.advance_amount) || 0)
       ? `upi://pay?${new URLSearchParams({ pa: upiId, pn: seller.business.legalName, am: (Number(invoice.grand_total) - (Number(invoice.advance_amount) || 0)).toFixed(2), cu: 'INR', tn: invoice.invoice_number || invoice.proforma_number })}`
       : null;
     Promise.all([
-      issued && !publicView ? svg(`${window.location.origin}/stock?new=dispatch&invoice=${invoice.id}`) : '',
+      issued && !publicView && !fromTally ? svg(`${window.location.origin}/stock?new=dispatch&invoice=${invoice.id}`) : '',
       // The signed QR is a long JWT; low error correction keeps it scannable.
       invoice.signed_qr ? svg(invoice.signed_qr, 'L') : '',
       upiLink ? svg(upiLink) : '',
@@ -195,9 +195,9 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
             {invoice.irn ? (
               <table>
                 <tbody>
-                  <tr><td className="pr-1 align-top">IRN</td><td className="pr-1 align-top">:</td><td>{invoice.irn}</td></tr>
-                  <tr><td className="pr-1">Ack No.</td><td className="pr-1">:</td><td>{invoice.ack_no}</td></tr>
-                  <tr><td className="pr-1">Ack Date</td><td className="pr-1">:</td><td>{invoice.ack_date}</td></tr>
+                  <tr className="align-top"><td className="pr-1">IRN</td><td className="pr-1">:</td><td>{invoice.irn}</td></tr>
+                  <tr><td className="whitespace-nowrap pr-1">Ack No.</td><td className="pr-1">:</td><td>{invoice.ack_no}</td></tr>
+                  <tr><td className="whitespace-nowrap pr-1">Ack Date</td><td className="pr-1">:</td><td>{invoice.ack_date}</td></tr>
                 </tbody>
               </table>
             ) : null}

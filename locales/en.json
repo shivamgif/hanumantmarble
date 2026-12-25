@@ -1665,6 +1665,8 @@
       "billedInTally": "Billed in Tally",
       "deletedInTally": "Deleted in Tally",
       "heldInTally": "Held: waiting for a manager (Tally page)",
+      "tallyIrnMissing": "This GST customer's bill has no IRN in Tally yet, so it cannot be sent. Generate the e-invoice in Tally; it shows here after the next sync.",
+      "tallyIrnUnread": "The e-invoice details (IRN) of this bill are still coming from Tally. Until then, send it from Tally.",
       "deliveredTo": "Delivered to {name}",
       "dispatchCount": "{count} dispatches",
       "linkedDispatches": "Dispatches",

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
-import { loadTallyInvoice, tallyGuard, tallySendProblem } from '@/lib/tally-invoices';
+import { loadTallyInvoice, tallyGuard, tallyShareProblem } from '@/lib/tally-invoices';
 import { customerCopy, listSends, revokeLink, sendCustomerMessage, whatsappTarget } from '@/lib/whatsapp';
 import { waPhone } from '@/lib/whatsapp.mjs';
 
@@ -9,7 +9,8 @@ import { waPhone } from '@/lib/whatsapp.mjs';
  * (app/api/stock/sales-invoices/[id]/whatsapp): GET lists the sends, GET
  * ?copy=1 gives the customer's copy, POST logs a send, DELETE ?link=<id> turns
  * an older link off. Whoever can open the Tally invoice
- * can send it, except a read-only admin; only a sale whose items have arrived.
+ * can send it, except a read-only admin; only a sale whose items have arrived,
+ * and a GST customer's only with its IRN.
  */
 async function gate(request, context, { write = false } = {}) {
   const guard = await tallyGuard(request);
@@ -28,7 +29,7 @@ export const GET = stockRoute(async function GET(request, context) {
   const access = await gate(request, context, { write: copy });
   if (access.error) return access.error;
   if (copy) {
-    const problem = tallySendProblem(access.loaded);
+    const problem = tallyShareProblem(access.loaded);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
     return NextResponse.json(await customerCopy({ ...access.loaded, fromTally: true }));
   }
@@ -38,7 +39,7 @@ export const GET = stockRoute(async function GET(request, context) {
 export const POST = stockRoute(async function POST(request, context) {
   const access = await gate(request, context, { write: true });
   if (access.error) return access.error;
-  const problem = tallySendProblem(access.loaded);
+  const problem = tallyShareProblem(access.loaded);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   const body = await request.json().catch(() => ({}));
   const toPhone = waPhone(body.phone);
