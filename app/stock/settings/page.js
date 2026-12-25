@@ -50,16 +50,20 @@ function SettingsContent() {
 
   return (
     <div className={CLASSES.contentWrap}>
-      <PageHeader icon={Settings} title={hi ? 'सेटिंग्स' : 'Settings'} />
-
-      <TabTrack role="tablist">
-        {TABS.map(({ key, label, hi: labelHi, icon: Icon }) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tabButtonClass(tab === key, TABS.length)}>
-            <Icon className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate">{key === 'more' && !getRoleFlags(accessRole).canManageUsers ? (hi ? 'हाज़िरी' : 'Attendance') : hi ? labelHi : label}</span>
-          </button>
-        ))}
-      </TabTrack>
+      <PageHeader
+        icon={Settings}
+        title={hi ? 'सेटिंग्स' : 'Settings'}
+        tabs={(
+          <TabTrack role="tablist">
+            {TABS.map(({ key, label, hi: labelHi, icon: Icon }) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tabButtonClass(tab === key, TABS.length)}>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 truncate">{key === 'more' && !getRoleFlags(accessRole).canManageUsers ? (hi ? 'हाज़िरी' : 'Attendance') : hi ? labelHi : label}</span>
+              </button>
+            ))}
+          </TabTrack>
+        )}
+      />
 
       {tab === 'company' ? <CompanyPanel /> : null}
       {tab === 'gst' ? <BranchesPanel /> : null}

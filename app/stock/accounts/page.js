@@ -96,20 +96,19 @@ export default function AccountsPage() {
             ) : null}
           </>
         )}
+        tabs={view && tabs.length > 1 ? (
+          <TabTrack role="tablist">
+            {tabs.map((key) => { const Icon = tabIcons[key]; return (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tabButtonClass(tab === key, tabs.length)}>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 truncate">{t(key)}</span>
+              </button>
+            ); })}
+          </TabTrack>
+        ) : null}
       />
 
       {error ? <ErrorBox error={error} onRetry={businesses ? refresh : undefined} /> : null}
-
-      {view && tabs.length > 1 ? (
-        <TabTrack role="tablist">
-          {tabs.map((key) => { const Icon = tabIcons[key]; return (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tabButtonClass(tab === key, tabs.length)}>
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 truncate">{t(key)}</span>
-            </button>
-          ); })}
-        </TabTrack>
-      ) : null}
 
       {view ? (
         <>

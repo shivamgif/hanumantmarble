@@ -833,36 +833,35 @@ export default function AdminDashboard() {
       <PageHeader
         icon={UsersRound}
         title={t('adminTitle')}
+        tabs={(
+          <TabTrack>
+            {adminTabs.map((tab) => {
+              const isActive = mobileSection === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMobileSection(tab.id)}
+                  aria-label={tab.badge ? `${tab.label} (${tab.badge})` : tab.label}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={tabButtonClass(isActive, adminTabs.length)}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 truncate">
+                    {tab.label}
+                  </span>
+                  {/* Waiting work: tabs keep their labels at every width now, so the
+                      count shows everywhere. */}
+                  {tab.badge ? (
+                    <span className="rounded-lg bg-background px-1.5 py-0.5 text-[11px] leading-none text-amber-700 dark:text-amber-400">{tab.badge}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </TabTrack>
+        )}
       />
-
-
-      {/* Same strip as every other page (see TabTrack). */}
-      <TabTrack>
-        {adminTabs.map((tab) => {
-          const isActive = mobileSection === tab.id;
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMobileSection(tab.id)}
-              aria-label={tab.badge ? `${tab.label} (${tab.badge})` : tab.label}
-              aria-current={isActive ? 'true' : undefined}
-              className={tabButtonClass(isActive, adminTabs.length)}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 truncate">
-                {tab.label}
-              </span>
-              {/* Waiting work: tabs keep their labels at every width now, so the
-                  count shows everywhere. */}
-              {tab.badge ? (
-                <span className="rounded-lg bg-background px-1.5 py-0.5 text-[11px] leading-none text-amber-700 dark:text-amber-400">{tab.badge}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </TabTrack>
 
       <div className="grid grid-cols-1 gap-4">
         <section id="approval-queue" className={`space-y-6 ${mobileSection === 'approvals' ? '' : 'hidden'}`}>

@@ -1624,7 +1624,7 @@ export default function StockDashboard() {
 
   return (
     <div className={`${CLASSES.contentWrap} stock-workspace overflow-x-clip`}>
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <h1 className="hidden text-[28px] font-semibold leading-tight tracking-tight md:block">{t('stockControl')}</h1>
         {tabsBar}
       </header>

@@ -219,7 +219,7 @@ function AnalyticsDashboardInner() {
           ))}
         </TabTrack>
       </div>
-      {isSalesperson && <div className={competing ? 'invisible' : ''}>{meMenu}</div>}
+      {isSalesperson && <div className={`lg:order-first ${competing ? 'invisible' : ''}`}>{meMenu}</div>}
     </div>
   );
   const meGrid = competing
@@ -437,9 +437,9 @@ function AnalyticsDashboardInner() {
         <PageHeader
           icon={TrendingUp}
           title={language === 'hi' ? 'प्रगति' : 'Progress'}
+          tabs={performanceTabs}
         />
 
-        {performanceTabs}
         {staleNotice}
         <div aria-busy={loading} className={outOfDate ? 'pointer-events-none opacity-60' : ''}>{meGrid}</div>
       </div>
@@ -558,6 +558,29 @@ function AnalyticsDashboardInner() {
       <PageHeader
         icon={LayoutGrid}
         title={t('executiveDashboard')}
+        tabs={(
+          <TabTrack>
+            {visibleTabs.map((tab) => {
+              const isActive = currentTab === tab.id;
+              const Icon = tab.icon;
+              const label = t(tab.labelKey);
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => selectTab(tab.id)}
+                  aria-label={label}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={tabButtonClass(isActive, visibleTabs.length)}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 truncate">
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </TabTrack>
+        )}
       />
 
       <HeroCallouts
@@ -570,33 +593,8 @@ function AnalyticsDashboardInner() {
         onNavigate={goToCallout}
       />
 
-      {/* Tabs and the range controls share a row only on wide screens: beside
-          them on a laptop, the last tab was cut off. */}
-      <div className="flex flex-col gap-2 2xl:flex-row 2xl:items-center 2xl:justify-between">
-        {/* Same strip as every other page (see TabTrack). */}
-        <TabTrack>
-          {visibleTabs.map((tab) => {
-            const isActive = currentTab === tab.id;
-            const Icon = tab.icon;
-            const label = t(tab.labelKey);
-            return (
-              <button
-                key={tab.id}
-                onClick={() => selectTab(tab.id)}
-                aria-label={label}
-                aria-current={isActive ? 'true' : undefined}
-                className={tabButtonClass(isActive, visibleTabs.length)}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 truncate">
-                  {label}
-                </span>
-              </button>
-            );
-          })}
-        </TabTrack>
-
-        {!competing && <div className="flex shrink-0 flex-wrap items-center gap-2 2xl:justify-end">
+      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-end">
+        {!competing && <div className="flex flex-wrap items-center gap-2 lg:justify-end">
           <RangePicker key={query} value={range} onChange={setRange} t={t} />
           {/* This CSV holds sales, so it has no place beside website figures. */}
           {currentTab !== 'website' && <a
@@ -613,9 +611,9 @@ function AnalyticsDashboardInner() {
             <LayoutMenu items={layout.items} widgets={widgets} onChange={layout.save} onReset={layout.reset} t={t} />
           )}
         </div>}
+        {currentTab === 'me' && performanceTabs}
       </div>
 
-      {currentTab === 'me' && performanceTabs}
       {canViewAllAnalytics && !['me', 'website'].includes(currentTab) ? (
         <FilterBar options={adminAnalytics?.filterOptions} value={filters} onChange={setFilters} />
       ) : null}
