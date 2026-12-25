@@ -152,7 +152,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
   const td = 'border-r border-black px-1 last:border-r-0';
 
   return (
-    <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
+    <div className={`${CLASSES.contentWrap} print:max-w-none print:space-y-0 print:p-0`}>
       <style>{'@page { size: A4; margin: 8mm; }'}</style>
 
       {toolbar}
@@ -182,7 +182,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       )}
 
       {/* Paper: always black on white, also in dark mode, so screen and PDF match. */}
-      <Paper className="relative text-[11px] leading-snug text-black">
+      <Paper className="relative text-[11px] leading-tight text-black">
         {watermark ? (
           <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-6xl font-black uppercase text-rose-500/20 -rotate-12">
             {watermark}
@@ -278,7 +278,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                   {invoice.salesperson_name}{invoice.salesperson_phone ? ` (${invoice.salesperson_phone})` : ''}
                 </Cell>
               </div>
-              <div className="flex-1 border-l border-black px-1.5 py-0.5">
+              <div className="flex-1 border-l border-black px-1.5 pb-1 pt-0.5">
                 <p className="text-[10px]">{t('termsOfDelivery')}</p>
                 {company?.deliveryTerms ? <p className="whitespace-pre-line">{company.deliveryTerms}</p> : null}
               </div>
@@ -353,8 +353,8 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                   <td className={`${td} text-right font-bold`}>{fmt(roundOff)}</td>
                 </tr>
               ) : null}
-              {/* Blank space above the total, like the printed form. */}
-              <tr className="h-16">
+              {/* A little space above the total; more pushed a short bill onto a second page. */}
+              <tr className="h-3">
                 <td className={td} /><td className={td} /><td className={td} /><td className={td} /><td className={td} />
                 <td className={td} /><td className={td} /><td className={td} /><td className={td} />
               </tr>
