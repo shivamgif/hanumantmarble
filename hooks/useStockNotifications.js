@@ -25,7 +25,10 @@ function patchNotifications(body) {
 
 /** Subscribe this device (idempotent: same endpoint, same row) and tell the server who it belongs to. */
 async function syncPushSubscription() {
-  const registration = await navigator.serviceWorker.register('/push-sw.js');
+  await navigator.serviceWorker.register('/push-sw.js');
+  // register() resolves while a first-time worker is still installing, and
+  // subscribe() throws until it is active.
+  const registration = await navigator.serviceWorker.ready;
   const subscription = (await registration.pushManager.getSubscription())
     || (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(PUSH_KEY) }));
   await patchNotifications({ action: 'subscribePush', subscription: subscription.toJSON() });
