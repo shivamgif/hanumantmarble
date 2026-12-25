@@ -37,7 +37,7 @@ const TEXT = {
         body: [
           "For estimates, invoices and delivery we keep your name, phone number, address, GST number if you give one, what you bought and what you paid.",
           "For a large advance payment we may note your PAN, or only the last four digits of your Aadhaar.",
-          "We may send your invoice as a private link. It stops working after 30 days, and we can see whether it was opened. Anyone who has the link can open it, so please share it carefully.",
+          "We may send your invoice to you as a PDF on WhatsApp, and we note when it was sent and to which number. Invoices sent earlier as a private link stop opening after 30 days, and we can see whether that link was opened.",
         ],
       },
       {
@@ -98,7 +98,7 @@ const TEXT = {
         body: [
           "एस्टिमेट, इनवॉइस और डिलीवरी के लिए हम आपका नाम, फ़ोन नंबर, पता, GST नंबर (अगर आप दें), खरीदे गए सामान और भुगतान की जानकारी रखते हैं।",
           "बड़ी एडवांस रकम के लिए हम आपका PAN या आधार के केवल आखिरी चार अंक दर्ज कर सकते हैं।",
-          "हम आपका इनवॉइस एक निजी लिंक से भेज सकते हैं। यह लिंक 30 दिन बाद बंद हो जाता है, और हमें पता चलता है कि इसे खोला गया या नहीं। जिसके पास लिंक है, वह इसे खोल सकता है, इसलिए इसे सोच-समझकर साझा करें।",
+          "हम आपका इनवॉइस WhatsApp पर PDF के रूप में भेज सकते हैं, और दर्ज करते हैं कि वह कब और किस नंबर पर भेजा गया। पहले निजी लिंक से भेजे गए इनवॉइस 30 दिन बाद खुलना बंद हो जाते हैं, और हमें पता चलता है कि वह लिंक खोला गया या नहीं।",
         ],
       },
       {

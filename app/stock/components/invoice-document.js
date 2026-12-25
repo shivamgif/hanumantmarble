@@ -44,12 +44,13 @@ function Cell({ label, children, className = '' }) {
  * prefilled. Save as PDF is the browser's print dialog; the layout hides its
  * sidebar and topbar in print.
  *
- * publicView: the copy a customer opens from a WhatsApp link. Same paper,
+ * publicView: the customer's copy (their PDF, or an older WhatsApp link). Same paper,
  * without the staff banners and the dispatch QR (it opens a staff screen).
  * fromTally: an invoice billed in Tally (lib/tally-display.mjs): no QR codes,
  * since it is dispatched and paid against Tally, and each line names its godown.
+ * onReady: called once the QR codes are on the paper (or there are none to draw).
  */
-export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, children = null }) {
+export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, onReady = null, children = null }) {
   const t = useInvoiceText();
   // dispatch: opens the prefilled dispatch form; einvoice: the portal's signed
   // QR (mandatory on B2B once there is an IRN); upi: lets the customer pay.
@@ -63,7 +64,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
 
   const upiId = seller?.business?.upiId;
   useEffect(() => {
-    if ((!issued && !proformaOut) || fromTally) return;
+    if ((!issued && !proformaOut) || fromTally) { setQr({ ready: true }); return; }
     // Loaded here, not at the top: only issued invoices and live proformas draw QRs.
     const qrcode = import('qrcode');
     const svg = (text, errorCorrectionLevel = 'M') =>
@@ -76,8 +77,9 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       // The signed QR is a long JWT; low error correction keeps it scannable.
       invoice.signed_qr ? svg(invoice.signed_qr, 'L') : '',
       upiLink ? svg(upiLink) : '',
-    ]).then(([dispatch, einvoice, upi]) => setQr({ dispatch, einvoice, upi }));
+    ]).then(([dispatch, einvoice, upi]) => setQr({ dispatch, einvoice, upi, ready: true }));
   }, [issued, proformaOut, invoice, upiId, seller, publicView, fromTally]);
+  useEffect(() => { if (qr.ready) onReady?.(); }, [qr.ready, onReady]);
 
   const business = seller?.business || {};
   const branch = seller?.location || {};

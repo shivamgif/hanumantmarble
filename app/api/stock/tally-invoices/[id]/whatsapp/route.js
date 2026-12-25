@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { loadTallyInvoice, tallyGuard, tallySendProblem } from '@/lib/tally-invoices';
-import { linkOrigin, listSends, revokeLink, sendCustomerMessage, whatsappTarget } from '@/lib/whatsapp';
+import { customerCopy, listSends, revokeLink, sendCustomerMessage, whatsappTarget } from '@/lib/whatsapp';
 import { waPhone } from '@/lib/whatsapp.mjs';
 
 /**
  * A Tally invoice sent to customers on WhatsApp, as an app invoice is
- * (app/api/stock/sales-invoices/[id]/whatsapp): GET lists the sends, POST
- * sends, DELETE ?link=<id> turns a link off. Whoever can open the Tally invoice
+ * (app/api/stock/sales-invoices/[id]/whatsapp): GET lists the sends, GET
+ * ?copy=1 gives the customer's copy, POST logs a send, DELETE ?link=<id> turns
+ * an older link off. Whoever can open the Tally invoice
  * can send it, except a read-only admin; only a sale whose items have arrived.
  */
 async function gate(request, context, { write = false } = {}) {
@@ -23,8 +24,14 @@ async function gate(request, context, { write = false } = {}) {
 }
 
 export const GET = stockRoute(async function GET(request, context) {
-  const access = await gate(request, context);
+  const copy = new URL(request.url).searchParams.has('copy');
+  const access = await gate(request, context, { write: copy });
   if (access.error) return access.error;
+  if (copy) {
+    const problem = tallySendProblem(access.loaded);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+    return NextResponse.json(await customerCopy({ ...access.loaded, fromTally: true }));
+  }
   return NextResponse.json({ sends: await listSends(access.target) });
 });
 
@@ -44,7 +51,6 @@ export const POST = stockRoute(async function POST(request, context) {
     toPhone,
     language: body.language,
     userId: access.appUser.id,
-    origin: linkOrigin(request.headers),
   });
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json(result, { status: 201 });
