@@ -3,6 +3,7 @@
 import { Loading, PageLoading } from '@/components/ui/flower';
 import { toast } from '@/app/stock/components/stock-toast';
 import { ApprovalDetails, ApprovalQueue } from './approval-queue';
+import { GiveLoginDialog } from './give-login-dialog';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { TabTrack } from '../components/tab-track';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -235,6 +236,8 @@ export default function AdminDashboard() {
     },
   });
 
+  // The person getting a login; null when the dialog is closed.
+  const [loginFor, setLoginFor] = useState(null);
   const [resetPasswordModal, setResetPasswordModal] = useState({ open: false, email: '', newPassword: '', confirm: '', loading: false, error: null, success: false });
   const [suggestions, setSuggestions] = useState({});
   const [confirmModal, setConfirmModal] = useState({ open: false, title: '', message: '', confirmText: tr('Confirm'), confirmVariant: 'emerald', onConfirm: () => {} });
@@ -1238,7 +1241,7 @@ export default function AdminDashboard() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-medium text-slate-900 dark:text-white leading-tight text-sm">{u.full_name || 'N/A'}</p>
-                            <p className="text-xs font-medium text-slate-400">{u.email}</p>
+                            <p className="text-xs font-medium text-slate-400">{u.has_login === false ? tr('No login') : u.email}</p>
                           </div>
                         </div>
                       </td>
@@ -1246,6 +1249,11 @@ export default function AdminDashboard() {
                       <td><Badge variant={u.is_active ? 'approved' : 'rejected'}>{u.is_active ? t('active') : t('inactive')}</Badge></td>
                       <td className="text-right">
                         <div className="flex items-center justify-end gap-2">
+                          {u.has_login === false && u.is_active ? (
+                            <button type="button" onClick={(event) => { event.stopPropagation(); setLoginFor(u); }} className={ROW_BUTTON_CLASS}>
+                              {tr('Give login')}
+                            </button>
+                          ) : null}
                           <button type="button" onClick={(event) => { event.stopPropagation(); openUserPreview(u); }} className={ROW_BUTTON_CLASS}>
                             {td('edit')}
                           </button>
@@ -1289,7 +1297,7 @@ export default function AdminDashboard() {
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">{getInitials(u.full_name, u.email)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-foreground">{u.full_name || 'N/A'}</span>
-                      <span className="block truncate text-xs text-muted-foreground"><span className="capitalize">{tr(u.role.replace(/_/g, ' '))}</span>{u.email ? ` · ${u.email}` : ''}</span>
+                      <span className="block truncate text-xs text-muted-foreground"><span className="capitalize">{tr(u.role.replace(/_/g, ' '))}</span>{u.has_login === false ? ` · ${tr('No login')}` : u.email ? ` · ${u.email}` : ''}</span>
                     </span>
                     {u.is_active ? null : <Badge variant="rejected">{t('inactive')}</Badge>}
                   </button>
@@ -1662,13 +1670,19 @@ export default function AdminDashboard() {
                           <h4 className="text-xs font-semibold text-foreground">{tr('Access and password')}</h4>
                         </div>
                         <div className="form-actions !justify-start">
-                          <button
-                            type="button"
-                            onClick={() => setResetPasswordModal({ open: true, email: previewState.record?.email || '', newPassword: '', confirm: '', loading: false, error: null, success: false })}
-                            className={PILL_BUTTON_CLASS}
-                          >
-                            {tr('Reset Password')}
-                          </button>
+                          {previewState.record?.has_login === false ? (previewState.record.is_active ? (
+                            <button type="button" onClick={() => setLoginFor(previewState.record)} className={PILL_PRIMARY_BUTTON_CLASS}>
+                              {tr('Give login')}
+                            </button>
+                          ) : null) : (
+                            <button
+                              type="button"
+                              onClick={() => setResetPasswordModal({ open: true, email: previewState.record?.email || '', newPassword: '', confirm: '', loading: false, error: null, success: false })}
+                              className={PILL_BUTTON_CLASS}
+                            >
+                              {tr('Reset Password')}
+                            </button>
+                          )}
                           {isMe(previewState.record) ? null : (
                             <button
                               type="button"
@@ -1751,6 +1765,15 @@ export default function AdminDashboard() {
               ]
         }
       />
+
+      {loginFor ? (
+        <GiveLoginDialog
+          key={loginFor.id}
+          person={loginFor}
+          onClose={() => setLoginFor(null)}
+          onDone={(saved) => { setLoginFor(null); mergePreviewUser(saved); refreshDashboard().catch((err) => toast.error(err.message)); }}
+        />
+      ) : null}
 
       <AlertDialog open={resetPasswordModal.open} onOpenChange={(open) => { if (!open && !resetPasswordModal.loading) setResetPasswordModal((state) => ({ ...state, open: false })); }}>
         <AlertDialogContent>

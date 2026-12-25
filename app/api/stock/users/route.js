@@ -6,6 +6,8 @@ import { validateStockPassword } from '@/lib/password-policy';
 import { normalizeIdentity } from '@/lib/auth-server';
 import { auth as betterAuth } from '@/lib/auth';
 import { getAuthDatabase } from '@/lib/auth-db';
+import { hashPassword } from 'better-auth/crypto';
+import { randomUUID } from 'node:crypto';
 
 function normalizeDepartment(value, fallback = null) {
   const normalized = String(value || '').trim();
@@ -542,6 +544,117 @@ export const PATCH = stockRoute(async function PATCH(request) {
     return NextResponse.json({ user: updatedUser });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to update user', detail: error.message }, { status: 500 });
+  }
+});
+
+// Give a login to someone who is already on the staff list without one. The
+// login goes on their existing row: POST would add a second person and leave
+// their attendance, finger and salary on the first.
+//
+// The auth rows are written with sql(), inside this request's transaction, so a
+// failure leaves neither a login without a staff row nor the reverse.
+export const PUT = stockRoute(async function PUT(request) {
+  const { appUser } = await getStockContext(request);
+
+  if (!hasAnyStockRole(appUser, ['manager'])) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
+  const body = await request.json();
+  const id = Number(body.id);
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return NextResponse.json({ error: 'id is required' }, { status: 400 });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
+  }
+  // validateStockPassword passes an empty password, so that is checked here.
+  const passwordError = password ? validateStockPassword(password) : 'Password is required.';
+  if (passwordError) {
+    return NextResponse.json({ error: passwordError }, { status: 400 });
+  }
+  if (!STOCK_ROLES.includes(body.role)) {
+    return NextResponse.json({ error: 'Invalid role supplied' }, { status: 400 });
+  }
+  const roleFlags = getRoleFlags(body.role);
+
+  try {
+    const [person] = await sql(
+      'SELECT id, name, status, has_login FROM stock_app_users WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    if (!person) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    if (person.has_login) {
+      return NextResponse.json({ error: 'This person already has a login.' }, { status: 409 });
+    }
+    if (person.status !== 'active') {
+      return NextResponse.json({ error: 'Restore this person before giving them a login.' }, { status: 409 });
+    }
+
+    // Never attach to an account that exists: that would hand its owner this
+    // person's record. my_tenants() also sees staff rows of other companies,
+    // which RLS hides and which a verified email would otherwise open.
+    const [taken] = await sql(
+      `SELECT 1 FROM "user" WHERE lower(email) = $1
+       UNION ALL SELECT 1 FROM stock_app_users WHERE lower(email) = $1
+       UNION ALL SELECT 1 FROM my_tenants('', $1, TRUE)
+       LIMIT 1`,
+      [email]
+    );
+    if (taken) {
+      return NextResponse.json({ error: 'Someone already uses this email. Enter a different one.' }, { status: 409 });
+    }
+
+    // Better Auth 1.7 accepts a password login only when accountId is the user id.
+    const authId = randomUUID();
+    await sql(
+      `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, TRUE, NOW(), NOW())`,
+      [authId, person.name, email]
+    );
+    await sql(
+      `INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
+       VALUES ($1, $2, 'credential', $2, $3, NOW(), NOW())`,
+      [randomUUID(), authId, await hashPassword(password)]
+    );
+
+    const [saved] = await sql(
+      `UPDATE stock_app_users
+       SET auth0_sub = $2, email = $3, role = $4, has_login = TRUE,
+           can_manage_users = $5, can_approve_changes = $6, can_view_dashboard = TRUE,
+           department = COALESCE(department, $7),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, email, role, department, has_login, can_manage_users, can_approve_changes, can_view_dashboard`,
+      [id, authId, email, roleFlags.role, roleFlags.canManageUsers, roleFlags.canApproveChanges,
+        roleFlags.role === 'salesperson' ? 'Adhesive' : null]
+    );
+
+    // A salesperson with no divisions is rejected on their first dispatch.
+    if (roleFlags.role === 'salesperson') {
+      const [division] = await sql('SELECT 1 FROM stock_user_divisions WHERE user_id = $1 LIMIT 1', [id]);
+      if (!division) await upsertUserDivisions(id, await resolveAndEnforceDivisions({}));
+    }
+
+    await recordTimelineEvent({
+      // The database allows a fixed list of event types; this is the nearest one.
+      eventType: 'user_created',
+      entityType: 'stock_app_user',
+      entityId: id,
+      summary: `${appUser.name} gave ${person.name} a login (${roleFlags.role})`,
+      userId: appUser.id,
+    });
+
+    return NextResponse.json({ user: saved });
+  } catch (error) {
+    console.error('Failed to give login:', error?.message || error);
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: 'Someone already uses this email. Enter a different one.' }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'Could not create the login. Nothing was changed.' }, { status: 500 });
   }
 });
 
