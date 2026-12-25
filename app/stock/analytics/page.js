@@ -13,7 +13,7 @@ import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
 import { canSell, getRoleFlags } from '@/lib/stock-roles.mjs';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Boxes, Download, LayoutGrid, MapPin, TrendingUp, UserCheck, Users } from 'lucide-react';
+import { Boxes, Download, Globe, LayoutGrid, MapPin, TrendingUp, UserCheck, Users } from 'lucide-react';
 import { CLASSES, paceAdjustedTarget } from '../components/dashboard-ui';
 import { getJson, PILL_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { LayoutMenu, WidgetGrid } from './components/widget-grid';
@@ -39,6 +39,7 @@ import { RangePicker } from './components/range-picker';
 import { DrillSheet } from './components/drill-sheet';
 import { FilterBar } from './components/filter-bar';
 import { parseAnalyticsRange, rangeQuery } from '@/lib/analytics-range.mjs';
+import { STOREFRONT_TENANT_ID } from '@/lib/analytics.mjs';
 
 // Recharts is about a third of this page's code, so everything that draws with it
 // loads apart from the page: started on opening (warmCharts), beside the data.
@@ -70,6 +71,15 @@ const B2bShareWidget = lazyWidget(customers, 'B2bShareWidget');
 const QuietCustomersWidget = lazyWidget(customers, 'QuietCustomersWidget');
 const SalespersonSpotlight = lazyWidget(widgetCharts, 'SalespersonSpotlight');
 
+// Not warmed with the rest: only the storefront's own company has this tab.
+const website = () => import('./components/website');
+const WebsiteSummaryWidget = lazyWidget(website, 'WebsiteSummaryWidget');
+const WebsiteTrendChart = lazyWidget(website, 'WebsiteTrendChart');
+const WebsiteEnquiriesWidget = lazyWidget(website, 'WebsiteEnquiriesWidget');
+const WebsiteSourcesWidget = lazyWidget(website, 'WebsiteSourcesWidget');
+const WebsiteCitiesWidget = lazyWidget(website, 'WebsiteCitiesWidget');
+const WebsitePagesWidget = lazyWidget(website, 'WebsitePagesWidget');
+
 const Competition = dynamic(() => import('./components/competition'), { loading: () => <Loading rows={6} /> });
 
 const SALES_FILTERS = ['branch', 'division', 'salesperson'];
@@ -81,6 +91,9 @@ const TABS = [
   { id: 'inventory', labelKey: 'tabInventory', icon: Boxes },
   { id: 'team', labelKey: 'tabTeam', icon: Users },
 ];
+
+// Only for the company the public website belongs to.
+const WEBSITE_TAB = { id: 'website', labelKey: 'tabWebsite', icon: Globe };
 
 // Only for someone who sees the company view AND sells: a pure salesperson gets
 // the standalone page instead, and an admin who does not sell never sees it.
@@ -98,6 +111,7 @@ const ANALYTICS_LAYOUT = {
   customers: [{ id: 'customerMap', span: 8 }, { id: 'areas', span: 4 }, { id: 'newRepeat', span: 8 }, { id: 'b2b', span: 4 }, { id: 'quiet', span: 12 }],
   inventory: [{ id: 'topSellers', span: 12 }, { id: 'mix', span: 8 }, { id: 'brandReturns', span: 4 }, { id: 'risk', span: 8 }, { id: 'deadStock', span: 4 }],
   team: [{ id: 'spotlight', span: 12 }, { id: 'salesTrend', span: 12 }, { id: 'pace', span: 8 }, { id: 'activity', span: 4 }, { id: 'attendance', span: 12 }],
+  website: [{ id: 'webSummary', span: 12 }, { id: 'webTrend', span: 8 }, { id: 'webEnquiries', span: 4 }, { id: 'webSources', span: 4 }, { id: 'webCities', span: 4 }, { id: 'webPages', span: 4 }],
 };
 const NO_WIDGETS = [];
 
@@ -112,6 +126,9 @@ function AnalyticsDashboardInner() {
   const [salespersonAnalytics, setSalespersonAnalytics] = useState(null);
   // The Customers tab's own payload, fetched the first time the tab opens for a range.
   const [customerData, setCustomerData] = useState(null);
+  // The Website tab's, the same way. A failure takes the place of its cards: they have nothing older to show.
+  const [websiteData, setWebsiteData] = useState(null);
+  const [websiteError, setWebsiteError] = useState(null);
   // The time window lives in the URL (?range=6m or ?from=&to=), so a refresh
   // or a shared link opens on the same slice. Every fetch below is cut to it.
   const range = useMemo(() => parseAnalyticsRange(searchParams), [searchParams]);
@@ -164,8 +181,12 @@ function AnalyticsDashboardInner() {
   const isAuthorized = canViewAllAnalytics || sellsToo;
   const ownGoal = Number(accessUser?.monthly_sales_goal ?? 0);
   const visibleTabs = useMemo(
-    () => (sellsToo && canViewAllAnalytics ? [...TABS, MY_PERFORMANCE_TAB] : TABS),
-    [sellsToo, canViewAllAnalytics]
+    () => [
+      ...TABS,
+      ...(accessTenant?.id === STOREFRONT_TENANT_ID ? [WEBSITE_TAB] : []),
+      ...(sellsToo && canViewAllAnalytics ? [MY_PERFORMANCE_TAB] : []),
+    ],
+    [sellsToo, canViewAllAnalytics, accessTenant?.id]
   );
   const currentTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : 'overview';
   const layout = useLayoutPref(`analytics.${currentTab}`, ANALYTICS_LAYOUT[currentTab] || NO_WIDGETS, accessUser?.ui_prefs?.[`analytics.${currentTab}`]);
@@ -286,6 +307,21 @@ function AnalyticsDashboardInner() {
       mounted = false;
     };
   }, [currentTab, user, query, canViewAllAnalytics]);
+
+  // Dates only: Google knows nothing of branches or sellers. Text, so opening the tab asks once.
+  const websiteQuery = rangeQuery(range);
+  useEffect(() => {
+    if (currentTab !== 'website' || !user || !canViewAllAnalytics) return undefined;
+    let mounted = true;
+    setWebsiteData(null);
+    setWebsiteError(null);
+    getJson(`/api/stock/admin/analytics/website?${websiteQuery}`, (cached) => mounted && setWebsiteData(cached))
+      .then((json) => mounted && setWebsiteData(json))
+      .catch((err) => mounted && setWebsiteError(err.message));
+    return () => {
+      mounted = false;
+    };
+  }, [currentTab, user, websiteQuery, canViewAllAnalytics, retry]);
 
   const [pendingActionLoading, setPendingActionLoading] = useState(null);
 
@@ -507,6 +543,12 @@ function AnalyticsDashboardInner() {
       ),
     },
     activity: { title: t('w.activity'), node: <ActivityFeedWidget events={activityFeed} /> },
+    webSummary: { title: t('website.summary'), node: <WebsiteSummaryWidget data={websiteData} /> },
+    webTrend: { title: t('website.trend'), node: <WebsiteTrendChart data={websiteData} /> },
+    webEnquiries: { title: t('website.enquiries'), node: <WebsiteEnquiriesWidget data={websiteData} /> },
+    webSources: { title: t('website.sources'), node: <WebsiteSourcesWidget data={websiteData} /> },
+    webCities: { title: t('website.cities'), node: <WebsiteCitiesWidget data={websiteData} /> },
+    webPages: { title: t('website.pages'), node: <WebsitePagesWidget data={websiteData} /> },
     // Absent for those who may not see attendance: WidgetGrid skips ids with no widget.
     ...(roleFlags.canViewAllAttendance ? { attendance: { title: t('w.attendance'), node: <AttendanceSummaryWidget /> } } : {}),
   };
@@ -556,7 +598,8 @@ function AnalyticsDashboardInner() {
 
         {!competing && <div className="flex shrink-0 flex-wrap items-center gap-2 2xl:justify-end">
           <RangePicker key={query} value={range} onChange={setRange} t={t} />
-          <a
+          {/* This CSV holds sales, so it has no place beside website figures. */}
+          {currentTab !== 'website' && <a
             href={outOfDate ? undefined : `/api/stock/admin/analytics/export?type=trends&${query}`}
             aria-disabled={outOfDate}
             download
@@ -565,7 +608,7 @@ function AnalyticsDashboardInner() {
           >
             <Download className="h-4 w-4" />
             CSV
-          </a>
+          </a>}
           {currentTab === 'me' ? meMenu : (
             <LayoutMenu items={layout.items} widgets={widgets} onChange={layout.save} onReset={layout.reset} t={t} />
           )}
@@ -573,13 +616,15 @@ function AnalyticsDashboardInner() {
       </div>
 
       {currentTab === 'me' && performanceTabs}
-      {canViewAllAnalytics && currentTab !== 'me' ? (
+      {canViewAllAnalytics && !['me', 'website'].includes(currentTab) ? (
         <FilterBar options={adminAnalytics?.filterOptions} value={filters} onChange={setFilters} />
       ) : null}
 
       {staleNotice}
       <div aria-busy={loading} className={`space-y-4 transition-opacity duration-200 lg:space-y-6 ${loading || outOfDate ? 'pointer-events-none opacity-60' : ''}`}>
-      {currentTab === 'me' ? meGrid : (
+      {currentTab === 'me' ? meGrid : currentTab === 'website' && websiteError ? (
+        <ErrorBox error={websiteError === 'website_not_connected' || websiteError === 'website_unavailable' ? t(`website.${websiteError}`) : websiteError} onRetry={() => setRetry((n) => n + 1)} />
+      ) : (
         <WidgetGrid items={layout.items} widgets={widgets} onChange={layout.save} t={t} />
       )}
 
