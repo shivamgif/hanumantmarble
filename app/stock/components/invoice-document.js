@@ -280,6 +280,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
               </div>
               <div className="flex-1 border-l border-black px-1.5 py-0.5">
                 <p className="text-[10px]">{t('termsOfDelivery')}</p>
+                {company?.deliveryTerms ? <p className="whitespace-pre-line">{company.deliveryTerms}</p> : null}
               </div>
             </div>
           </div>

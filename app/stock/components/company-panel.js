@@ -21,6 +21,7 @@ export function CompanyPanel() {
   const [canManage, setCanManage] = useState(false);
   const [name, setName] = useState('');
   const [terms, setTerms] = useState('');
+  const [deliveryTerms, setDeliveryTerms] = useState('');
   const [state, setState] = useState({ busy: false, error: '' });
   const fileRef = useRef(null);
 
@@ -32,6 +33,7 @@ export function CompanyPanel() {
         setCompany(json.company);
         setName(json.company?.name || '');
         setTerms(json.company?.invoiceTerms || '');
+        setDeliveryTerms(json.company?.deliveryTerms || '');
         setCanManage(Boolean(json.canManage));
       })
       .catch((err) => setState({ busy: false, error: err.message }));
@@ -138,10 +140,10 @@ export function CompanyPanel() {
         className="mt-6"
         onSubmit={(e) => {
           e.preventDefault();
-          send('/api/stock/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ invoiceTerms: terms }) });
+          send('/api/stock/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ invoiceTerms: terms, deliveryTerms }) });
         }}
       >
-        <label className={FORM_LABEL_CLASS} htmlFor="invoice-terms">{tr('Invoice terms & declaration')}</label>
+        <label className={FORM_LABEL_CLASS} htmlFor="invoice-terms">{tr('Declaration')}</label>
         <textarea
           id="invoice-terms"
           rows={6}
@@ -152,10 +154,26 @@ export function CompanyPanel() {
           placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct."
           className={FORM_INPUT_CLASS}
         />
+        <p className="mt-2 text-xs text-muted-foreground">{tr('Printed at the bottom of every invoice, one term per line. Left empty, the standard GST declaration is printed.')}</p>
+
+        <label className={`${FORM_LABEL_CLASS} mt-4`} htmlFor="delivery-terms">{tr('Terms of delivery')}</label>
+        <textarea
+          id="delivery-terms"
+          rows={6}
+          maxLength={2000}
+          value={deliveryTerms}
+          onChange={(e) => setDeliveryTerms(e.target.value)}
+          disabled={!canManage}
+          className={FORM_INPUT_CLASS}
+        />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">{tr('Printed at the bottom of every tax invoice, one term per line. Left empty, the standard GST declaration is printed.')}</p>
+          <p className="text-xs text-muted-foreground">{tr('Printed in the Terms of Delivery box, near the top right of the invoice, one term per line. Left empty, the box stays blank.')}</p>
           {canManage ? (
-            <button type="submit" disabled={state.busy || terms.trim() === (company.invoiceTerms || '')} className={PILL_PRIMARY_BUTTON_CLASS}>
+            <button
+              type="submit"
+              disabled={state.busy || (terms.trim() === (company.invoiceTerms || '') && deliveryTerms.trim() === (company.deliveryTerms || ''))}
+              className={PILL_PRIMARY_BUTTON_CLASS}
+            >
               <Save className="h-3.5 w-3.5" />{tr(' Save terms')}
             </button>
           ) : null}
