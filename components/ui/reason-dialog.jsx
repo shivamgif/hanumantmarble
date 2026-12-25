@@ -20,7 +20,7 @@ import { tr } from '@/lib/translations';
  * button off until it passes. `inputType: 'none'` only confirms. `dismissText` names the way out, so it
  * never reads like the action ("Cancel" next to "Cancel estimate"). `details` is shown
  * in a scrolling box under the description, for a list to check before confirming.
- * `extra(value)` draws something under the input, given what is typed so far.
+ * `extra(value)` draws something under the buttons, given what is typed so far.
  * `busyText` (a prop, so it can change while open) holds the button off and names the wait.
  */
 export function ReasonDialog({ request, onClose, busyText = null }) {
@@ -89,7 +89,6 @@ export function ReasonDialog({ request, onClose, busyText = null }) {
                 className={`${FORM_INPUT_CLASS} mt-4 resize-none`}
               />
             )}
-            {request.extra?.(value)}
             <div className={`${FORM_ACTIONS_CLASS} mt-6`}>
               <Dialog.Close asChild>
                 <button type="button" className={`${PILL_BUTTON_CLASS} !px-4`}>{request.dismissText || tr('Go back')}</button>
@@ -102,6 +101,7 @@ export function ReasonDialog({ request, onClose, busyText = null }) {
                 {busyText || request.confirmText || tr('Confirm')}
               </button>
             </div>
+            {request.extra?.(value)}
           </form>
         </Dialog.Content>
       </Dialog.Portal>

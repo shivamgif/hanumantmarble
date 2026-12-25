@@ -65,8 +65,8 @@ function CustomerPdf({ api, onReady, onError }) {
 /**
  * The send dialog: the PDF is made while the sender checks the customer's
  * number. On a phone the button opens the share list with the PDF (a browser
- * cannot choose the chat; "Open chat" brings a new customer to the top of
- * WhatsApp's list). On a computer it saves the PDF and opens the chat.
+ * cannot choose the chat; the link under it starts one with a customer who is
+ * not in the sender's WhatsApp list yet). On a computer it saves the PDF and opens the chat.
  * `api`: the invoice's …/whatsapp route (app or Tally invoice).
  */
 function useWhatsAppSend({ api, t, title, onSent }) {
@@ -117,8 +117,8 @@ function useWhatsAppSend({ api, t, title, onSent }) {
       initialValue: waPhone(phone) ? String(phone) : '',
       isValid: (value) => Boolean(waPhone(value)),
       extra: (value) => (share && made.current && waPhone(value) ? (
-        <a href={chatUrl(value)} target="_blank" rel="noreferrer" className={`${PILL_BUTTON_CLASS} mt-3`}>
-          <WhatsAppGlyph className="h-3.5 w-3.5 text-[#25D366]" /> {t('whatsappOpenChat')}
+        <a href={chatUrl(value)} target="_blank" rel="noreferrer" className="mt-2 flex min-h-11 items-center justify-center rounded-lg text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-ring">
+          {t('whatsappOpenChat')}
         </a>
       ) : null),
       confirmText: t(share ? 'whatsappSharePdf' : 'whatsappSavePdf'),
