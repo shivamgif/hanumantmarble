@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
-import { loadTallyInvoice, tallyGuard, tallySendProblem } from '@/lib/tally-invoices';
+import { loadTallyInvoice, tallyGuard, tallyShareProblem } from '@/lib/tally-invoices';
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 
@@ -15,6 +15,6 @@ export const GET = stockRoute(async function GET(request, context) {
   if (!Number.isInteger(id) || id <= 0) return json({ error: 'Invalid id' }, 400);
   const loaded = await loadTallyInvoice(id, gate.ownerUserId);
   if (!loaded) return json({ error: 'Not found' }, 404);
-  const canSend = normalizeStockRole(gate.appUser.role) !== 'read_only_admin' && !tallySendProblem(loaded);
+  const canSend = normalizeStockRole(gate.appUser.role) !== 'read_only_admin' && !tallyShareProblem(loaded);
   return json({ ...loaded, canSend });
 });

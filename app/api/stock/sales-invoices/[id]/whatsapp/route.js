@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { canViewInvoice, loadSalesInvoice, salesInvoiceGuard, sellerFor } from '@/lib/sales-invoices';
-import { linkOrigin, listSends, revokeLink, sendCustomerMessage, whatsappTarget } from '@/lib/whatsapp';
-import { waPhone } from '@/lib/whatsapp.mjs';
+import { customerCopy, listSends, NOT_SENDABLE, revokeLink, sendCustomerMessage, whatsappTarget } from '@/lib/whatsapp';
+import { invoiceTemplate, waPhone } from '@/lib/whatsapp.mjs';
 
 /**
- * An invoice sent to customers on WhatsApp: GET lists every send with its
- * link's state, POST sends (to whatever number the sender confirmed), DELETE
- * ?link=<id> revokes a link at once. Whoever can open the invoice can send it,
+ * An invoice sent to customers on WhatsApp: GET lists every send, GET
+ * ?copy=1 gives the customer's copy the PDF is drawn from, POST logs a send (to
+ * the number the sender confirmed), DELETE ?link=<id> revokes an older link. Whoever can open the invoice can send it,
  * except a read-only admin.
  */
 async function gate(request, context, { write = false } = {}) {
@@ -24,8 +24,13 @@ async function gate(request, context, { write = false } = {}) {
 }
 
 export const GET = stockRoute(async function GET(request, context) {
-  const access = await gate(request, context);
+  const copy = new URL(request.url).searchParams.has('copy');
+  const access = await gate(request, context, { write: copy });
   if (access.error) return access.error;
+  if (copy) {
+    if (!invoiceTemplate(access.invoice, '')) return NextResponse.json({ error: NOT_SENDABLE }, { status: 400 });
+    return NextResponse.json(await customerCopy({ invoice: access.invoice, seller: await sellerFor(access.invoice) }));
+  }
   return NextResponse.json({ sends: await listSends(whatsappTarget('app', access.invoice.id)) });
 });
 
@@ -43,7 +48,6 @@ export const POST = stockRoute(async function POST(request, context) {
     toPhone,
     language: body.language,
     userId: access.appUser.id,
-    origin: linkOrigin(request.headers),
   });
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json(result, { status: 201 });

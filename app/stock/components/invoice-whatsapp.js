@@ -1,65 +1,144 @@
 'use client';
 
 import { toast } from '@/app/stock/components/stock-toast';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link2Off, Phone } from 'lucide-react';
 import { WhatsAppGlyph } from '@/components/ui/whatsapp-button';
 import { ReasonDialog } from '@/components/ui/reason-dialog';
 import { SwipeAction } from '@/components/ui/swipe-row';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { invoiceTemplate, showPhone, waPhone } from '@/lib/whatsapp.mjs';
+import { paperPdf } from '@/lib/invoice-pdf.mjs';
+import { invoiceTemplate, renderTemplate, showPhone, waMeUrl, waPhone } from '@/lib/whatsapp.mjs';
 import { PILL_BASE, PILL_BUTTON_CLASS } from '../lib/stock-utils';
-import { useInvoiceText } from './invoice-document';
+import { InvoiceDocument, useInvoiceText } from './invoice-document';
 import { formatDayTime } from '@/lib/dates.mjs';
 
 const when = (value, language) => formatDayTime(value, { locale: language === 'hi' ? 'hi-IN' : 'en-IN' });
 
+const shares = (file) => Boolean(navigator.canShare?.({ files: [file] }));
+/** A phone or tablet whose share list takes a PDF. A computer's share list rarely has WhatsApp, so it saves the file instead. */
+const canSharePdf = () => window.matchMedia('(pointer: coarse)').matches && shares(new File([''], 'a.pdf', { type: 'application/pdf' }));
+
+function saveFile(file) {
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Draws the customer's copy off screen and hands back { copy, file }. Mounted only while the dialog is open. */
+function CustomerPdf({ api, onReady, onError }) {
+  const [copy, setCopy] = useState(null);
+  const box = useRef(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${api}?copy=1`, { cache: 'no-store', signal: controller.signal })
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error);
+        setCopy(json);
+      })
+      .catch((err) => { if (!controller.signal.aborted) onError(err); });
+    return () => controller.abort();
+  }, [api, onError]);
+
+  const drawn = useCallback(() => {
+    const paper = box.current?.querySelector('.paper');
+    if (!paper) return;
+    paperPdf(paper, copy.invoice.invoice_number || copy.invoice.proforma_number)
+      // Closed meanwhile: nobody is waiting for it.
+      .then((file) => { if (box.current) onReady({ copy, file }); })
+      .catch((err) => { if (box.current) onError(err); });
+  }, [copy, onReady, onError]);
+
+  if (!copy) return null;
+  // Wider than A4 plus the wrapper's padding, so the sheet is drawn at full size, never zoomed.
+  return createPortal(
+    <div ref={box} inert aria-hidden="true" className="pointer-events-none fixed left-[-10000px] top-0 w-[250mm] print:hidden">
+      <InvoiceDocument publicView {...copy} onReady={drawn} />
+    </div>,
+    document.body
+  );
+}
+
 /**
- * The send dialog: confirm or change the customer's number, then WhatsApp opens
- * with the message and a 30-day link filled in; the sender presses send.
+ * The send dialog: the PDF is made while the sender checks the customer's
+ * number. On a phone the button opens the share list with the PDF (a browser
+ * cannot choose the chat; "Open chat" brings a new customer to the top of
+ * WhatsApp's list). On a computer it saves the PDF and opens the chat.
  * `api`: the invoice's …/whatsapp route (app or Tally invoice).
  */
 function useWhatsAppSend({ api, t, title, onSent }) {
   const { language } = useLanguage();
   const [request, setRequest] = useState(null);
+  const [ready, setReady] = useState(false);
+  // What `request`, built when the dialog opened, reads once the PDF exists.
+  const made = useRef(null);
 
-  const send = async (phone) => {
-    // Opened now, inside the tap, or the browser blocks it as a popup; pointed at WhatsApp once the link exists.
-    const win = window.open('', '_blank');
-    try {
-      const res = await fetch(api, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, language }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || t('whatsappFailed'));
-      if (win) {
-        win.opener = null;
-        win.location.href = json.waUrl;
-      } else {
-        window.location.href = json.waUrl;
-      }
-      onSent?.();
-    } catch (err) {
-      win?.close();
-      toast.error(err.message);
-    }
+  const chatUrl = (phone) => {
+    const { invoice, seller } = made.current.copy;
+    const { name, params } = invoiceTemplate(invoice, seller.business.legalName);
+    return waMeUrl(waPhone(phone), renderTemplate(name, language, params));
   };
 
-  const open = (phone) => setRequest({
-    title: title ? `${t('whatsappSendTitle')} · ${title}` : t('whatsappSendTitle'),
-    description: t('whatsappSendHint'),
-    inputType: 'tel',
-    placeholder: t('whatsappNumber'),
-    initialValue: waPhone(phone) ? String(phone) : '',
-    isValid: (value) => Boolean(waPhone(value)),
-    confirmText: t('whatsappOpen'),
-    dismissText: t('goBack'),
-    onSubmit: send,
-  });
+  const send = async (phone, share) => {
+    const { file } = made.current;
+    try {
+      // First thing in the tap, with nothing awaited before it, or the browser refuses.
+      if (share) await navigator.share({ files: [file] });
+      else {
+        saveFile(file);
+        window.open(chatUrl(phone), '_blank', 'noopener');
+        toast.success(t('whatsappAttach', { file: file.name }));
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') toast.error(t('whatsappFailed')); // AbortError: they closed the share list
+      return;
+    }
+    const res = await fetch(api, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone, language }),
+    }).catch(() => null);
+    if (res?.ok) onSent?.();
+    else toast.error(t('whatsappNotLogged'));
+  };
 
-  return { open, dialog: <ReasonDialog request={request} onClose={() => setRequest(null)} /> };
+  const open = (phone) => {
+    const share = canSharePdf();
+    made.current = null;
+    setReady(false);
+    setRequest({
+      title: title ? `${t('whatsappSendTitle')} · ${title}` : t('whatsappSendTitle'),
+      description: t(share ? 'whatsappShareHint' : 'whatsappSaveHint'),
+      inputType: 'tel',
+      placeholder: t('whatsappNumber'),
+      initialValue: waPhone(phone) ? String(phone) : '',
+      isValid: (value) => Boolean(waPhone(value)),
+      extra: (value) => (share && made.current && waPhone(value) ? (
+        <a href={chatUrl(value)} target="_blank" rel="noreferrer" className={`${PILL_BUTTON_CLASS} mt-3`}>
+          <WhatsAppGlyph className="h-3.5 w-3.5 text-[#25D366]" /> {t('whatsappOpenChat')}
+        </a>
+      ) : null),
+      confirmText: t(share ? 'whatsappSharePdf' : 'whatsappSavePdf'),
+      dismissText: t('goBack'),
+      onSubmit: (value) => send(value, share),
+    });
+  };
+
+  const onReady = useCallback((result) => { made.current = result; setReady(true); }, []);
+  const onError = useCallback((err) => { setRequest(null); toast.error(err.message || t('whatsappFailed')); }, [t]);
+
+  return {
+    open,
+    dialog: (
+      <>
+        <ReasonDialog request={request} onClose={() => setRequest(null)} busyText={ready ? null : t('whatsappPreparing')} />
+        {request ? <CustomerPdf api={api} onReady={onReady} onError={onError} /> : null}
+      </>
+    ),
+  };
 }
 
 /** "WhatsApp" on an invoice page. Only for an issued tax invoice or a live proforma. */
@@ -132,7 +211,7 @@ export function PhoneSwipeActions({ phone, api = null, label = '' }) {
   );
 }
 
-/** Every send of this invoice: to whom, by whom, how often opened; a live link can be turned off. */
+/** Every send of this invoice: to whom and by whom. Sends from before PDFs show their link, which can be turned off while live. */
 export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange, api = `/api/stock/sales-invoices/${invoiceId}/whatsapp` }) {
   const { language } = useLanguage();
   const [sends, setSends] = useState([]);
@@ -166,7 +245,7 @@ export function WhatsAppSends({ invoiceId, t, canShare, refreshKey, onChange, ap
               <p className="text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100">{showPhone(send.to_phone)}</p>
               <p className="text-xs text-slate-500">
                 {send.sent_by || '—'} · {when(send.created_at, language)} ·{' '}
-                {send.link_live
+                {!send.link_id ? 'PDF' : send.link_live
                   ? t('whatsappLinkLive', { views: send.view_count, date: when(send.expires_at, language) })
                   : send.revoked_at ? t('whatsappLinkOff') : t('whatsappLinkExpired')}
               </p>

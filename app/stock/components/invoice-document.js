@@ -44,12 +44,13 @@ function Cell({ label, children, className = '' }) {
  * prefilled. Save as PDF is the browser's print dialog; the layout hides its
  * sidebar and topbar in print.
  *
- * publicView: the copy a customer opens from a WhatsApp link. Same paper,
+ * publicView: the customer's copy (their PDF, or an older WhatsApp link). Same paper,
  * without the staff banners and the dispatch QR (it opens a staff screen).
- * fromTally: an invoice billed in Tally (lib/tally-display.mjs): no QR codes,
- * since it is dispatched and paid against Tally, and each line names its godown.
+ * fromTally: an invoice billed in Tally (lib/tally-display.mjs): only the
+ * e-invoice QR, since it is dispatched and paid against Tally, and each line names its godown.
+ * onReady: called once the QR codes are on the paper (or there are none to draw).
  */
-export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, children = null }) {
+export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, onReady = null, children = null }) {
   const t = useInvoiceText();
   // dispatch: opens the prefilled dispatch form; einvoice: the portal's signed
   // QR (mandatory on B2B once there is an IRN); upi: lets the customer pay.
@@ -63,21 +64,22 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
 
   const upiId = seller?.business?.upiId;
   useEffect(() => {
-    if ((!issued && !proformaOut) || fromTally) return;
+    if ((!issued && !proformaOut) || (fromTally && !invoice.signed_qr)) { setQr({ ready: true }); return; }
     // Loaded here, not at the top: only issued invoices and live proformas draw QRs.
     const qrcode = import('qrcode');
     const svg = (text, errorCorrectionLevel = 'M') =>
       qrcode.then((m) => m.default.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel })).catch(() => '');
-    const upiLink = upiId && Number(invoice.grand_total) > (Number(invoice.advance_amount) || 0)
+    const upiLink = !fromTally && upiId && Number(invoice.grand_total) > (Number(invoice.advance_amount) || 0)
       ? `upi://pay?${new URLSearchParams({ pa: upiId, pn: seller.business.legalName, am: (Number(invoice.grand_total) - (Number(invoice.advance_amount) || 0)).toFixed(2), cu: 'INR', tn: invoice.invoice_number || invoice.proforma_number })}`
       : null;
     Promise.all([
-      issued && !publicView ? svg(`${window.location.origin}/stock?new=dispatch&invoice=${invoice.id}`) : '',
+      issued && !publicView && !fromTally ? svg(`${window.location.origin}/stock?new=dispatch&invoice=${invoice.id}`) : '',
       // The signed QR is a long JWT; low error correction keeps it scannable.
       invoice.signed_qr ? svg(invoice.signed_qr, 'L') : '',
       upiLink ? svg(upiLink) : '',
-    ]).then(([dispatch, einvoice, upi]) => setQr({ dispatch, einvoice, upi }));
+    ]).then(([dispatch, einvoice, upi]) => setQr({ dispatch, einvoice, upi, ready: true }));
   }, [issued, proformaOut, invoice, upiId, seller, publicView, fromTally]);
+  useEffect(() => { if (qr.ready) onReady?.(); }, [qr.ready, onReady]);
 
   const business = seller?.business || {};
   const branch = seller?.location || {};
@@ -150,7 +152,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
   const td = 'border-r border-black px-1 last:border-r-0';
 
   return (
-    <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
+    <div className={`${CLASSES.contentWrap} print:max-w-none print:space-y-0 print:p-0`}>
       <style>{'@page { size: A4; margin: 8mm; }'}</style>
 
       {toolbar}
@@ -180,7 +182,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       )}
 
       {/* Paper: always black on white, also in dark mode, so screen and PDF match. */}
-      <Paper className="relative text-[11px] leading-snug text-black">
+      <Paper className="relative text-[11px] leading-tight text-black">
         {watermark ? (
           <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-6xl font-black uppercase text-rose-500/20 -rotate-12">
             {watermark}
@@ -193,9 +195,9 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
             {invoice.irn ? (
               <table>
                 <tbody>
-                  <tr><td className="pr-1 align-top">IRN</td><td className="pr-1 align-top">:</td><td>{invoice.irn}</td></tr>
-                  <tr><td className="pr-1">Ack No.</td><td className="pr-1">:</td><td>{invoice.ack_no}</td></tr>
-                  <tr><td className="pr-1">Ack Date</td><td className="pr-1">:</td><td>{invoice.ack_date}</td></tr>
+                  <tr className="align-top"><td className="pr-1">IRN</td><td className="pr-1">:</td><td>{invoice.irn}</td></tr>
+                  <tr><td className="whitespace-nowrap pr-1">Ack No.</td><td className="pr-1">:</td><td>{invoice.ack_no}</td></tr>
+                  <tr><td className="whitespace-nowrap pr-1">Ack Date</td><td className="pr-1">:</td><td>{invoice.ack_date}</td></tr>
                 </tbody>
               </table>
             ) : null}
@@ -276,8 +278,9 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                   {invoice.salesperson_name}{invoice.salesperson_phone ? ` (${invoice.salesperson_phone})` : ''}
                 </Cell>
               </div>
-              <div className="flex-1 border-l border-black px-1.5 py-0.5">
+              <div className="flex-1 border-l border-black px-1.5 pb-1 pt-0.5">
                 <p className="text-[10px]">{t('termsOfDelivery')}</p>
+                {company?.deliveryTerms ? <p className="whitespace-pre-line">{company.deliveryTerms}</p> : null}
               </div>
             </div>
           </div>
@@ -350,8 +353,8 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                   <td className={`${td} text-right font-bold`}>{fmt(roundOff)}</td>
                 </tr>
               ) : null}
-              {/* Blank space above the total, like the printed form. */}
-              <tr className="h-16">
+              {/* A little space above the total; more pushed a short bill onto a second page. */}
+              <tr className="h-3">
                 <td className={td} /><td className={td} /><td className={td} /><td className={td} /><td className={td} />
                 <td className={td} /><td className={td} /><td className={td} /><td className={td} />
               </tr>

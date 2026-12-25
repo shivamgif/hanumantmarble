@@ -20,8 +20,10 @@ import { tr } from '@/lib/translations';
  * button off until it passes. `inputType: 'none'` only confirms. `dismissText` names the way out, so it
  * never reads like the action ("Cancel" next to "Cancel estimate"). `details` is shown
  * in a scrolling box under the description, for a list to check before confirming.
+ * `extra(value)` draws something under the input, given what is typed so far.
+ * `busyText` (a prop, so it can change while open) holds the button off and names the wait.
  */
-export function ReasonDialog({ request, onClose }) {
+export function ReasonDialog({ request, onClose, busyText = null }) {
   const [value, setValue] = useState('');
 
   useEffect(() => {
@@ -30,7 +32,7 @@ export function ReasonDialog({ request, onClose }) {
 
   if (!request) return null;
 
-  const blocked = (Boolean(request.required) && !value.trim()) || (request.isValid ? !request.isValid(value) : false);
+  const blocked = Boolean(busyText) || (Boolean(request.required) && !value.trim()) || (request.isValid ? !request.isValid(value) : false);
 
   function submit(event) {
     event.preventDefault();
@@ -87,6 +89,7 @@ export function ReasonDialog({ request, onClose }) {
                 className={`${FORM_INPUT_CLASS} mt-4 resize-none`}
               />
             )}
+            {request.extra?.(value)}
             <div className={`${FORM_ACTIONS_CLASS} mt-6`}>
               <Dialog.Close asChild>
                 <button type="button" className={`${PILL_BUTTON_CLASS} !px-4`}>{request.dismissText || tr('Go back')}</button>
@@ -96,7 +99,7 @@ export function ReasonDialog({ request, onClose }) {
                 disabled={blocked}
                 className={`${request.tone === 'rose' ? `${PILL_BASE} bg-rose-600 font-semibold text-white hover:bg-rose-700` : PILL_PRIMARY_BUTTON_CLASS} !px-4`}
               >
-                {request.confirmText || tr('Confirm')}
+                {busyText || request.confirmText || tr('Confirm')}
               </button>
             </div>
           </form>
