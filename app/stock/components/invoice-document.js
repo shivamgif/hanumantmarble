@@ -153,8 +153,6 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
 
   return (
     <div className={`${CLASSES.contentWrap} print:max-w-none print:space-y-0 print:p-0`}>
-      <style>{'@page { size: A4; margin: 8mm; }'}</style>
-
       {toolbar}
 
       {publicView ? null : (
@@ -362,7 +360,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
                 <td className={td} />
                 <td className={`${td} text-right`}>{t('total')}</td>
                 <td className={td} /><td className={td} />
-                <td className={`${td} text-right font-bold`}>{totalQty}</td>
+                <td className={`${td} whitespace-nowrap text-right font-bold`}>{totalQty}</td>
                 <td className={td} /><td className={td} /><td className={td} />
                 <td className={`${td} whitespace-nowrap text-right text-[13px] font-bold`}>₹ {fmt(grandTotal)}</td>
               </tr>
@@ -396,7 +394,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
           </div>
 
           {/* HSN-wise tax summary. */}
-          <table className="mt-1 w-full break-inside-avoid border-collapse border-t border-black text-right tabular-nums">
+          <table className="keep-in-safari mt-1 w-full border-collapse border-t border-black text-right tabular-nums">
             <thead>
               <tr className="text-center">
                 <th rowSpan={2} className={`${th} text-left`}>{t('hsnSac')}</th>

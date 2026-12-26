@@ -39,7 +39,7 @@ export default function LedgerStatementPage() {
   if (!data) return <PageLoading />;
 
   return (
-    <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
+    <div className={`${CLASSES.contentWrap} print:max-w-none print:space-y-0 print:p-0`}>
       <div className="flex flex-wrap items-end justify-between gap-2 print:hidden">
         <Link href={backTo('/stock/accounts')} className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('title')}</Link>
         <div className={DOC_ACTIONS_CLASS}>

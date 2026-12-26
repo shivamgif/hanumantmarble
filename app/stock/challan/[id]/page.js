@@ -58,8 +58,7 @@ export default function ChallanPage() {
   const totals = computeInvoiceTotals(lines, business.stateCode, invoice.bill_to_state_code);
 
   return (
-    <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
-      <style>{'@page { size: A4; margin: 10mm; }'}</style>
+    <div className={`${CLASSES.contentWrap} print:max-w-none print:space-y-0 print:p-0`}>
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <Link href={dispatchHref} className={PILL_BUTTON_CLASS}><ArrowLeft className="h-3.5 w-3.5" /> {t('goBack')}</Link>
         <button type="button" onClick={() => window.print()} className={PILL_PRIMARY_BUTTON_CLASS}><Printer className="h-3.5 w-3.5" /> {t('print')}</button>
