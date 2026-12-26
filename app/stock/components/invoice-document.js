@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
+import { EwayBillPage } from './ewaybill-page';
 import { Paper } from './paper';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
@@ -257,7 +258,12 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
             </div>
             <div className="flex flex-col">
               <div className="grid grid-cols-2">
-                <Cell label={isProforma ? t('proformaNo') : t('invoiceNo')}>{isProforma ? proformaRef : invoice.invoice_number || '—'}</Cell>
+                <Cell label={isProforma ? t('proformaNo') : t('invoiceNo')}>{isProforma ? proformaRef : (
+                  <span className="flex flex-wrap items-end justify-between gap-x-2">
+                    {invoice.invoice_number || '—'}
+                    {invoice.ewb_no ? <span className="whitespace-nowrap text-[10px]"><span className="font-normal">{t('ewbNo')}</span> {invoice.ewb_no}</span> : null}
+                  </span>
+                )}</Cell>
                 <Cell label={t('dated')}>
                   {printDate(isProforma ? invoice.proforma_date_text : invoice.invoice_date_text || invoice.created_at?.slice(0, 10))}
                 </Cell>
@@ -517,6 +523,8 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
 
         <p className="mt-1 text-center text-[10px]">{t('computerGenerated')}</p>
       </Paper>
+      {/* The driver's sheet. The customer's copy names the number only. */}
+      {invoice.ewb && !publicView ? <EwayBillPage invoice={invoice} seller={seller} /> : null}
 
       {children}
     </div>
