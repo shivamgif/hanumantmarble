@@ -10,7 +10,8 @@ import { phoneKey } from '@/lib/stock-customer-match.mjs';
 import { invoiceHref } from '@/lib/tally-invoice-roles.mjs';
 import { useAuthUser } from '@/lib/auth-client';
 import { useStockAccess } from '@/hooks/useStockAccess';
-import { formatRupees, invoiceStatus, useInvoiceText } from '../../components/invoice-form';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { followUpText, formatRupees, invoiceStatus, useInvoiceText } from '../../components/invoice-form';
 import { PageHeader } from '../../components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { STATUS_BADGE } from '../../components/credit-notes';
@@ -32,6 +33,7 @@ const ROW = 'flex items-center justify-between gap-4 px-4 py-3 text-sm transitio
 export default function CustomerPage() {
   const { id } = useParams();
   const t = useInvoiceText();
+  const { language } = useLanguage();
   const { user } = useAuthUser();
   const { accessRole, accessUser } = useStockAccess(user);
   const [data, setData] = useState(null);
@@ -87,6 +89,8 @@ export default function CustomerPage() {
                     <span className="text-xs text-muted-foreground">
                       {row.deleted ? t('deletedInTally') : row.kind === 'credit_note' ? t('creditNote') : row.dispatches ? t('dispatched') : t('notDispatched')}
                     </span>
+                  ) : row.status === 'pending' ? (
+                    <Badge variant={row.billed ? 'approved' : 'pending'}>{followUpText(row, t, language)}</Badge>
                   ) : (
                     <Badge variant={STATUS_BADGE[invoiceStatus(row)] || 'neutral'}>{t(invoiceStatus(row))}</Badge>
                   )}

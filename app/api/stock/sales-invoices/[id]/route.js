@@ -4,13 +4,14 @@ import { approverUserIds, getRoleFlags, normalizeStockRole, notifyUsers, recordT
 import { getStockSchemaCapabilities } from '@/lib/stock-db-compat';
 import { cancelSourceVoucher, ensurePartyLedger, postSalesInvoice, withBooks } from '@/lib/accounts-db';
 import { istToday } from '@/lib/attendance.mjs';
-import { belowMinimum } from '@/lib/price-list.mjs';
 import {
   computeInvoiceTotals,
+  ESTIMATE_APPROVAL,
   estimateChanges,
   fiscalYearOf,
   formatInvoiceNumber,
   formatProformaNumber,
+  isApprovalOff,
   PLACEHOLDER_GSTIN,
   PROFORMA_VALIDITY_DAYS,
   serializeBusiness,
@@ -20,6 +21,8 @@ import {
   canViewInvoice,
   estimateSql,
   loadSalesInvoice,
+  lowRates,
+  lowRateMessage,
   readEstimate,
   salesInvoiceGuard,
   sellerFor,
@@ -69,16 +72,8 @@ async function approve(invoiceId, appUser, { acknowledgeCreditLimit = false, ack
 
     // Under the price list's minimum: the approver sees the figures and decides.
     if (!acknowledgeLowRate) {
-      const low = belowMinimum(invoice.items, await tx(
-        'SELECT id, min_rate, pieces_per_box FROM stock_items WHERE id = ANY($1::bigint[]) AND min_rate > 0',
-        [invoice.items.map((item) => Number(item.itemId)).filter(Boolean)]
-      ));
-      if (low.length) {
-        throw Object.assign(
-          new Error(`Below the minimum rate: ${low.map((row) => `${row.label} at ₹${row.rate} (minimum ₹${row.min})`).join('; ')}.`),
-          { statusCode: 409, code: 'low_rate' }
-        );
-      }
+      const low = await lowRates(invoice.items, tx);
+      if (low) throw Object.assign(new Error(`Below the minimum rate: ${low}.`), { statusCode: 409, code: 'low_rate' });
     }
 
     const business = (await tx('SELECT * FROM stock_businesses WHERE id = $1', [invoice.business_id]))[0];
@@ -164,6 +159,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
     const { id } = await context.params;
     const invoiceId = Number(id);
     const body = await request.json().catch(() => ({}));
+    if (isApprovalOff(body.action)) throw conflict('Estimates are not approved here now: the invoice is made in Tally.');
     const current = await loadSalesInvoice(invoiceId);
     if (!current || !canViewInvoice(appUser, current)) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
@@ -364,7 +360,7 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         await resolveSourceNotifications('stock_sales_invoices', invoiceId);
       }
       const userIds = isOwn
-        ? (body.action === 'update' ? await approverUserIds() : [])
+        ? (body.action === 'update' && ESTIMATE_APPROVAL ? await approverUserIds() : [])
         : [current.salesperson_user_id, current.created_by_user_id];
       await notifyUsers({
         userIds,
@@ -376,6 +372,19 @@ export const PATCH = stockRoute(async function PATCH(request, context) {
         sourceId: deleted ? null : invoiceId,
         createdBy: session.user.email,
       });
+      // Changed to a rate under the minimum: the managers hear of it, once per change of rate.
+      const low = body.action === 'update' && !ESTIMATE_APPROVAL ? await lowRates(invoice.items) : '';
+      if (low && low !== await lowRates(current.items)) {
+        await notifyUsers({
+          userIds: await approverUserIds(),
+          actorId: appUser.id,
+          eventType: 'other',
+          messageText: lowRateMessage(invoiceId, invoice.bill_to_name, appUser.name, low),
+          sourceTable: 'stock_sales_invoices',
+          sourceId: invoiceId,
+          createdBy: session.user.email,
+        });
+      }
     } catch (sideEffectError) {
       console.error('Failed to log invoice action:', sideEffectError);
     }

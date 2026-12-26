@@ -42,7 +42,7 @@ export const GET = stockRoute(async function GET(request, context) {
     invoices: invoices.map((row) => ({
       source: row.source, id: row.id, number: row.invoice_number || row.proforma_number, tallyNumber: row.dispatch_invoice_number,
       status: row.status, kind: row.kind, dispatches: row.dispatches, deleted: row.deleted,
-      dispatch_id: row.dispatch_id, fully_sent: row.fully_sent, total: row.grand_total, date: row.invoice_date_text || row.created_at,
+      dispatch_id: row.dispatch_id, fully_sent: row.fully_sent, billed: row.billed, day_text: row.day_text, total: row.grand_total, date: row.invoice_date_text || row.created_at,
     })),
     // What a dispatch was worth shows to the people who see it on the dispatch list.
     dispatches: dispatches.map(({ value, ...row }) => (getRoleFlags(appUser.role).canViewAllAnalytics ? { ...row, value } : row)),

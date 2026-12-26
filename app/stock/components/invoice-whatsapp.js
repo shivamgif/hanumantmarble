@@ -46,7 +46,7 @@ function CustomerPdf({ api, onReady, onError }) {
   const drawn = useCallback(() => {
     const paper = box.current?.querySelector('.paper');
     if (!paper) return;
-    paperPdf(paper, copy.invoice.invoice_number || copy.invoice.proforma_number)
+    paperPdf(paper, copy.invoice.invoice_number || copy.invoice.proforma_number || `Estimate-${copy.invoice.id}`)
       // Closed meanwhile: nobody is waiting for it.
       .then((file) => { if (box.current) onReady({ copy, file }); })
       .catch((err) => { if (box.current) onError(err); });
@@ -141,7 +141,7 @@ function useWhatsAppSend({ api, t, title, onSent }) {
   };
 }
 
-/** "WhatsApp" on an invoice page. Only for an issued tax invoice or a live proforma. */
+/** "WhatsApp" on an invoice page, for what may be sent (invoiceTemplate). */
 export function WhatsAppSendButton({ invoice, t, onSent, api = `/api/stock/sales-invoices/${invoice.id}/whatsapp` }) {
   const { open, dialog } = useWhatsAppSend({ api, t, onSent });
   if (!invoiceTemplate(invoice, '')) return null;

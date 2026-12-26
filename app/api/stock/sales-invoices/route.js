@@ -7,7 +7,8 @@ import {
   notifyUsers,
   recordTimelineEvent, stockRoute } from '@/lib/stock-workflow';
 import { sql, withTransaction } from '@/lib/db';
-import { estimateSql, listSalesInvoices, readEstimate, salesInvoiceGuard } from '@/lib/sales-invoices';
+import { ESTIMATE_APPROVAL } from '@/lib/gst-invoice.mjs';
+import { estimateSql, listSalesInvoices, lowRateMessage, lowRates, readEstimate, salesInvoiceGuard } from '@/lib/sales-invoices';
 
 // A real calendar day: Postgres would reject 2026-02-31.
 const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
@@ -74,11 +75,14 @@ export const POST = stockRoute(async function POST(request) {
 
     try {
       await withTransaction(async () => {
-        await notifyUsers({
+        // Nothing to approve: the managers hear only of a rate under the minimum.
+        const low = ESTIMATE_APPROVAL ? '' : await lowRates(invoice.items);
+        if (ESTIMATE_APPROVAL || low) await notifyUsers({
           userIds: await approverUserIds(),
           actorId: appUser.id,
           eventType: 'other',
-          messageText: `New estimate from ${seller.name} for ${billToName}: ₹${totals.grandTotal}. Review and approve to issue the invoice.`,
+          messageText: low ? lowRateMessage(invoice.id, billToName, seller.name, low)
+            : `New estimate from ${seller.name} for ${billToName}: ₹${totals.grandTotal}. Review and approve to issue the invoice.`,
           sourceTable: 'stock_sales_invoices',
           sourceId: invoice.id,
           createdBy: session.user.email,
@@ -87,7 +91,7 @@ export const POST = stockRoute(async function POST(request) {
           eventType: 'other',
           entityType: 'sales_invoice',
           entityId: invoice.id,
-          summary: `Estimate for ${billToName} submitted for approval`,
+          summary: `Estimate for ${billToName} ${ESTIMATE_APPROVAL ? 'submitted for approval' : 'saved'}`,
           details: { grandTotal: totals.grandTotal, salespersonUserId: seller.id },
           userId: appUser.id,
         });

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hasAnyStockRole, normalizeStockRole, stockRoute } from '@/lib/stock-workflow';
 import { salesInvoiceGuard } from '@/lib/sales-invoices';
+import { ESTIMATE_APPROVAL } from '@/lib/gst-invoice.mjs';
 import { listInvoices, TALLY_INVOICE_ROLES } from '@/lib/tally-invoices';
 
 // A real calendar day: Postgres would reject 2026-02-31.
@@ -22,10 +23,11 @@ export const GET = stockRoute(async function GET(request) {
     const pageSize = Math.min(Math.max(Number(params.get('pageSize')) || 25, 1), 200);
     const page = Math.max(Number(params.get('page')) || 1, 1);
     const withTally = hasAnyStockRole(appUser, TALLY_INVOICE_ROLES);
-    const review = params.get('tab') === 'review' && ['admin', 'manager'].includes(role);
+    const review = ESTIMATE_APPROVAL && params.get('tab') === 'review' && ['admin', 'manager'].includes(role);
     const result = await listInvoices({
       reviewerId: review ? appUser.id : null,
       tab: review ? 'pending' : TABS.includes(params.get('tab')) ? params.get('tab') : 'all',
+      unbilled: params.get('unbilled') === '1',
       search: params.get('search')?.trim().slice(0, 100) || '',
       from: day('from'),
       to: day('to'),

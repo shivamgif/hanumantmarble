@@ -8,7 +8,7 @@ import { Fragment, useContext, useCallback, useEffect, useRef, useState } from '
 import { useFieldArray, useForm } from 'react-hook-form';
 import { lazyZodResolver } from '@/lib/forms/lazy-zod-resolver';
 import { Ban, Check, Clock, Copy, Download, FileBadge, FileKey, FileMinus, FilePlus, FileText, List, MoreHorizontal, Pencil, Plus, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, Upload, X } from 'lucide-react';
-import { inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
+import { ESTIMATE_APPROVAL, inclusiveRate, isCharge, PROFORMA_VALIDITY_DAYS } from '@/lib/gst-invoice.mjs';
 import { unitRate } from '@/lib/price-list.mjs';
 import { billingFields } from '@/lib/customer-fill.mjs';
 import { StockSessionContext, useAuthUser } from '@/lib/auth-client';
@@ -31,7 +31,7 @@ import { SwipeAction, SwipeRow } from '@/components/ui/swipe-row';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { DEFAULT_PAGE_SIZE, getPageCount } from '@/lib/pagination';
-import { InvoiceFormContent, formatRupees, invoiceStatus, useInvoiceText } from '../components/invoice-form';
+import { InvoiceFormContent, followUpText, formatRupees, invoiceStatus, useInvoiceText } from '../components/invoice-form';
 import { DraftNotice } from '../components/stock-form-fields';
 import { StockToast, useToastNotice } from '../components/stock-toast';
 import { NoteSheet, NotesList, STATUS_BADGE } from '../components/credit-notes';
@@ -154,7 +154,7 @@ const copyToForm = (invoice) => {
   };
 };
 
-const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '' };
+const NO_FILTERS = { from: '', to: '', sellerId: '', locationId: '', unbilled: '' };
 
 /** The browser's local date, `days` from now, as YYYY-MM-DD. */
 const localDate = (days = 0) => {
@@ -202,7 +202,7 @@ function sendApi(invoice, role) {
 }
 
 /** A row's status and the other numbers it goes by. */
-function InvoiceTags({ invoice, t }) {
+function InvoiceTags({ invoice, t, language }) {
   if (invoice.source === 'tally') {
     const tag = invoice.deleted ? ['neutral', t('deletedInTally')]
       : invoice.kind === 'credit_note' ? ['pending', t('creditNote')]
@@ -221,7 +221,8 @@ function InvoiceTags({ invoice, t }) {
   const status = invoiceStatus(invoice);
   return (
     <>
-      <Badge variant={STATUS_BADGE[status] || 'neutral'}>{t(status)}</Badge>
+      {status === 'pending' && !ESTIMATE_APPROVAL ? null : <Badge variant={STATUS_BADGE[status] || 'neutral'}>{t(status)}</Badge>}
+      {status === 'pending' ? <Badge variant={invoice.billed ? 'approved' : 'pending'}>{followUpText(invoice, t, language)}</Badge> : null}
       {invoice.proforma_number && !invoice.invoice_number ? (
         <span className="text-xs text-muted-foreground">
           {t('proforma')}{invoice.proforma_rev ? ` · ${t('rev')} ${invoice.proforma_rev}` : ''} · {t('validUntil')} {formatDay(invoice.proforma_valid_until_text)}
@@ -270,6 +271,7 @@ export default function InvoicesPage() {
   const { accessRole, accessUser } = useStockAccess(user);
   const { refreshWaiting, waiting } = useContext(StockSessionContext) || {};
   const isApprover = getRoleFlags(accessRole).canApprove;
+  const reviews = ESTIMATE_APPROVAL && isApprover;
   const canRaise = canSell(accessUser) || isApprover;
   // Mirrors the server: sellers withdraw their own pending estimate; another
   // approver may void an issued invoice that never shipped.
@@ -287,14 +289,14 @@ export default function InvoicesPage() {
   const canEdit = (invoice) => invoice.status === 'pending' && !invoice.dispatch_id
     && (isApprover || (Number(invoice.created_by_user_id) === Number(accessUser?.id) && !invoice.proforma_number));
   // No self-approval: whoever raised or is credited with it needs another approver.
-  const canApproveInvoice = (invoice) => isApprover && invoice.status === 'pending'
+  const canApproveInvoice = (invoice) => ESTIMATE_APPROVAL && isApprover && invoice.status === 'pending'
     && ![invoice.created_by_user_id, invoice.salesperson_user_id].map(Number).includes(Number(accessUser?.id));
 
   // ?tab=review from an approvals badge; ?back=1 from an invoice: the list as it was left.
   const searchParams = useSearchParams();
   const [back] = useState(() => savedList('/stock/invoices', searchParams));
   const [filter, setFilter] = useState(() => [searchParams.get('tab'), back.filter]
-    .find((key) => FILTERS.includes(key) && (key !== 'review' || isApprover)) || 'all');
+    .find((key) => FILTERS.includes(key) && (key !== 'review' || reviews)) || 'all');
   // Admins, managers and read-only admins see Tally's invoices in the list too.
   const seesTally = TALLY_INVOICE_ROLES.includes(accessRole);
   // accessRole reads 'stock_maintainer' until access loads, hence the accessUser check.
@@ -315,16 +317,17 @@ export default function InvoicesPage() {
   const [filters, setFilters] = useState({ ...NO_FILTERS, ...back.filters });
   const requestedTab = searchParams.get('tab');
   useEffect(() => {
-    if (!FILTERS.includes(requestedTab) || notesOnly || (requestedTab === 'review' && !isApprover)) return;
+    if (!FILTERS.includes(requestedTab) || notesOnly || (requestedTab === 'review' && !reviews)) return;
     setFilter(requestedTab);
     setPage(1);
     setFilters(NO_FILTERS);
     setSearch('');
     setQuery('');
-  }, [requestedTab, notesOnly, isApprover]);
+  }, [requestedTab, notesOnly, reviews]);
   const keepList = () => saveList('/stock/invoices', { filter, page, pageSize, query, filters });
   const setFilterValue = (key) => (event) => { setFilters((current) => ({ ...current, [key]: event.target.value })); setPage(1); };
-  const filterCount = Object.values(filters).filter(Boolean).length;
+  // `unbilled` has its own button beside Filters.
+  const filterCount = Object.entries(filters).filter(([key, value]) => value && key !== 'unbilled').length;
   const [exporting, setExporting] = useState(false);
   const [notes, setNotes] = useState([]);
   const [creditNoteRequest, setCreditNoteRequest] = useState(null);
@@ -615,7 +618,7 @@ export default function InvoicesPage() {
       if (approve) {
         await act(editing, 'approve');
       } else {
-        // A new estimate: one tap to it, for its status and, once approved, sharing.
+        // A new estimate: one tap to it, to share or print.
         const id = !editing && json.invoice?.id;
         setToast({ type: 'success', message: editing ? json.message : t('saved'), action: id ? { label: t('open'), onClick: () => router.push(`/stock/invoices/${id}`) } : undefined });
         if (!editing) setFilter('pending');
@@ -638,6 +641,7 @@ export default function InvoicesPage() {
         { label: 'Invoice No', value: (row) => row.invoice_number || row.proforma_number || `Estimate #${row.id}` },
         { label: 'Tally No', value: (row) => (row.source === 'tally' ? row.invoice_number : row.dispatch_invoice_number || '') },
         { label: 'Status', value: (row) => (row.source === 'tally' ? `Tally ${row.kind === 'credit_note' ? 'credit note' : 'invoice'}` : invoiceStatus(row)) },
+        { label: 'Invoiced in Tally', value: (row) => (row.billed ? `${row.billed.number || ''} ${row.billed.date}`.trim() : row.source === 'app' && row.status === 'pending' ? 'No' : '') },
         { label: 'Date', value: (row) => row.invoice_date_text || csvDate(row.created_at) },
         { label: 'Customer', value: (row) => row.bill_to_name },
         { label: 'Phone', value: (row) => row.bill_to_phone || '' },
@@ -730,7 +734,7 @@ export default function InvoicesPage() {
 
   // Salespeople see estimates and invoices only: no IRN queue, no credit notes.
   // Stock maintainers land here only for supplier debit notes.
-  const visibleFilters = notesOnly ? ['creditNotes'] : FILTERS.filter((key) => (!['needs_irn', 'review'].includes(key) || isApprover)
+  const visibleFilters = notesOnly ? ['creditNotes'] : FILTERS.filter((key) => (key !== 'needs_irn' || isApprover) && (key !== 'review' || reviews)
     && (key !== 'creditNotes' || accessRole !== 'salesperson'));
 
   return (
@@ -798,7 +802,7 @@ export default function InvoicesPage() {
 
       <section className="glass-panel overflow-clip rounded-lg" onClickCapture={keepList}>
         {(
-          <div className={`${LIST_TOOLBAR_CLASS} flex items-center gap-2`}>
+          <div className={`${LIST_TOOLBAR_CLASS} flex items-center gap-2 max-sm:flex-wrap`}>
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -847,6 +851,16 @@ export default function InvoicesPage() {
                     {filterCount ? <button type="button" onClick={() => { setFilters(NO_FILTERS); setPage(1); }} className={PILL_BUTTON_CLASS}>{t('clearFilters')}</button> : null}
                   </PopoverContent>
                 </Popover>
+                {filter === 'pending' ? (
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(filters.unbilled)}
+                    onClick={() => { setFilters((current) => ({ ...current, unbilled: current.unbilled ? '' : '1' })); setPage(1); }}
+                    className={`${PILL_BUTTON_CLASS} max-sm:order-last max-sm:w-full`}
+                  >
+                    {t('noInvoiceYet')}
+                  </button>
+                ) : null}
                 <button type="button" onClick={exportInvoices} disabled={exporting} className={PILL_BUTTON_CLASS} aria-label={t('exportCsv')} title={t('exportCsv')}>
                   <Download className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{t('exportCsv')}</span>
@@ -956,7 +970,7 @@ export default function InvoicesPage() {
                       actions={canCall || editable ? (
                         <>
                           {canCall ? <PhoneSwipeActions phone={invoice.phone} api={sendApi(invoice, accessRole)} label={number} /> : null}
-                          {editable ? <SwipeAction icon={Pencil} label={isApprover ? t('review') : t('edit')} name={number} disabled={busy} onClick={() => openEstimateForm(invoice)} /> : null}
+                          {editable ? <SwipeAction icon={Pencil} label={reviews ? t('review') : t('edit')} name={number} disabled={busy} onClick={() => openEstimateForm(invoice)} /> : null}
                         </>
                       ) : null}
                     >
@@ -1016,7 +1030,7 @@ export default function InvoicesPage() {
                         ) : null}
                       </div>
                       <div className="order-4 flex min-w-0 flex-wrap items-center gap-2 md:order-none">
-                        <InvoiceTags invoice={invoice} t={t} />
+                        <InvoiceTags invoice={invoice} t={t} language={language} />
                         {tally ? null : (
                           <div className="ml-auto flex flex-wrap items-center justify-end gap-2" onClick={stop} onKeyDown={stop}>
                             {/* One primary action on the row, in one word so ⋯ fits beside it; the rest live in the ⋯ menu. */}
@@ -1171,7 +1185,7 @@ export default function InvoicesPage() {
               itemsFieldArray={itemsFieldArray}
               onSubmit={(values) => submitEstimate(values)}
               onSubmitAndApprove={editing && canApproveInvoice(editing) ? (values) => submitEstimate(values, { approve: true }) : undefined}
-              submitLabel={editing ? t('saveChanges') : undefined}
+              submitLabel={editing ? t('saveChanges') : ESTIMATE_APPROVAL ? undefined : t('saveEstimate')}
               submitting={submitting}
               notice={notice}
               allItems={formSetup.items}
