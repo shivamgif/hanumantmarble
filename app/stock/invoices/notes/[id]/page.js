@@ -56,9 +56,7 @@ export default function CreditNotePrintPage() {
   const watermark = note.status === 'cancelled' ? t('cancelled') : note.status === 'rejected' ? t('rejected') : irnPending ? t('irnPending') : null;
 
   return (
-    <div className={`${CLASSES.contentWrap} print:max-w-none print:p-0`}>
-      <style>{'@page { size: A4; margin: 10mm; }'}</style>
-
+    <div className={`${CLASSES.contentWrap} print:max-w-none print:space-y-0 print:p-0`}>
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <Link href={backTo('/stock/invoices')} className={PILL_BUTTON_CLASS}>
           <ArrowLeft className="h-3.5 w-3.5" /> {t('back')}
