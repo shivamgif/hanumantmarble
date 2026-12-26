@@ -4,7 +4,7 @@ import { sql } from '@/lib/db';
 import { logAudit } from '@/lib/audit-logger';
 import { tallyAdminGuard } from '@/lib/tally-sync';
 import { AUTO_LINK } from '@/lib/tally-links.mjs';
-import { phoneKey } from '@/lib/stock-customer-match.mjs';
+import { mobileKey } from '@/lib/stock-customer-match.mjs';
 import { fillsFor, mergeGroups, newCustomerFields, proposeParty } from '@/lib/tally-customers.mjs';
 import { addPartyPhones, partyPhonesToAdd, sharedNumbers } from '@/lib/tally-party-phones';
 import { mergeCustomers } from '@/lib/customer-merge';
@@ -40,7 +40,8 @@ async function view(state, ledger = null) {
     const { l, proposal, s } = judge(f);
     counts[s] += 1;
     if (s === 'waiting') waiting[proposal.why] += 1;
-    if (s !== state) continue;
+    // Most waiting parties need no customer: only the one asked for is shown, for a person to decide.
+    if (s !== state || (s === 'waiting' && f.ledger !== ledger)) continue;
     const targetId = l ? Number(l.target_id) : proposal.id ?? null;
     rows.push({
       ledger: f.ledger, invoices: f.invoices, lastDate: f.lastDate, phones: f.phones,
@@ -121,7 +122,8 @@ async function linkParties(body, user, request) {
 
 /**
  * Makes app customers from ledgers and links them: { rows: [{ ledger, name, phone }] }.
- * The phone must be one of the ledger's invoice phones. A customer the app
+ * The phone must be one of the ledger's invoice phones; when its invoices have
+ * none, the mobile number the person typed. A customer the app
  * already has under that name and phone is used as it is (findOrCreateCustomer).
  */
 async function makeParties(body, user, request) {
@@ -136,9 +138,10 @@ async function makeParties(body, user, request) {
     const label = normalizeText(f.ledger);
     if (linked.has(f.ledger)) return json({ error: `"${label}" is already linked to an app customer.` }, 409);
     const name = normalizeText(r.name).slice(0, 120);
-    const phone = phoneKey(r.phone);
+    const phone = mobileKey(r.phone);
     if (name.length < 2) return json({ error: `Name the customer for "${label}".` }, 400);
-    if (!f.phones.includes(phone)) return json({ error: `Pick one of the phones on "${label}"'s Tally invoices.` }, 400);
+    if (!phone) return json({ error: `Type a 10-digit mobile number for "${label}".` }, 400);
+    if (f.phones.length && !f.phones.includes(phone)) return json({ error: `Pick one of the phones on "${label}"'s Tally invoices.` }, 400);
     const c = await makeCustomer(f, name, phone);
     await saveLink(f.ledger, c.id, user.id);
     linked.add(f.ledger);

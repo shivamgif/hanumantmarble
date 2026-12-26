@@ -6,6 +6,7 @@ import { Search, Unlink } from 'lucide-react';
 import { CLASSES, FORM_INPUT_CLASS, PILL_BUTTON_CLASS, PILL_PRIMARY_BUTTON_CLASS, tabButtonClass } from '../lib/stock-utils';
 import { SelectField } from '@/components/ui/select';
 import { tidyParty } from '@/lib/tally-display.mjs';
+import { mobileKey } from '@/lib/stock-customer-match.mjs';
 import { TabTrack } from './tab-track';
 import { Chip, HEAD_CLASS, LIST_CLASS, RowCheck, SelectBar, rowClass } from './tally-batch';
 import { formatDay as day } from '@/lib/dates.mjs';
@@ -27,13 +28,14 @@ const PAGE = 100;
 const LINK_BATCH = 500;
 const MAKE_BATCH = 50;
 const STATES = [['check', 'To check'], ['pick', 'To pick'], ['create', 'New'], ['match', 'Matches'], ['linked', 'Linked']];
-const STATE_CHIP = { check: ['amber', 'Check'], pick: ['amber', 'Pick'], create: ['blue', 'New'], match: ['green', 'Match'], linked: ['green', 'Linked'] };
+const STATE_CHIP = { check: ['amber', 'Check'], pick: ['amber', 'Pick'], create: ['blue', 'New'], match: ['green', 'Match'], linked: ['green', 'Linked'], waiting: ['amber', 'You decide'] };
 const STATE_NOTE = {
   check: 'Its dispatches were all for one app customer, but the names differ: look before linking.',
   pick: 'Its dispatches (or its phone) name several app customers. The one with the most dispatches is picked.',
   create: 'No app customer has this name and phone: a new one is made from Tally.',
   match: 'One app customer: from its dispatches, or the same name and phone.',
   linked: 'Already confirmed.',
+  waiting: 'The app cannot tell who this is: pick its customer, or make a new one with its mobile number.',
 };
 const COLS = 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)]';
 const SEARCH_CLASS = `${FORM_INPUT_CLASS} pl-9`;
@@ -97,7 +99,7 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
 
   const rows = data.rows;
   const set = (ledger, patch) => setChoice((c) => ({ ...c, [ledger]: { ...c[ledger], ...patch } }));
-  const ready = (c) => (c.to === 'customer' ? Boolean(c.id) : spaces(c.name).length >= 2 && Boolean(c.phone));
+  const ready = (c) => (c.to === 'customer' ? Boolean(c.id) : spaces(c.name).length >= 2 && Boolean(mobileKey(c.phone)));
   const tickable = (r) => { const c = choice[r.ledger]; return Boolean(c) && ready(c) && !(r.link && c.to === 'customer' && c.id === r.link.targetId); };
   const changed = (r) => tickable(r) && choice[r.ledger].on;
   const toLink = rows.filter((r) => changed(r) && choice[r.ledger].to === 'customer');
@@ -118,7 +120,7 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
       () => run({
         title: parts.length === 2 ? tr('Linking and making customers') : toLink.length ? tr('Linking customers') : tr('Making customers'),
         finish: (n) => (n === total ? tr`${plural(n, tr('Tally customer'), tr('Tally customers'))} done.` : tr`${plural(n, tr('customer'), tr('customers'))} of ${total.toLocaleString('en-IN')} done.`),
-        after: () => load(state),
+        after: () => load(state === 'waiting' ? null : state), // waiting has no list of its own
         steps: [
           toLink.length ? { label: tr('Linking'), rows: toLink, size: LINK_BATCH, url: API,
             body: (b) => ({ action: 'link_parties', rows: b.map((r) => ({ ledger: r.ledger, customerId: choice[r.ledger].id })) }) } : null,
@@ -181,7 +183,7 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
                 <option value="">{tr('Pick…')}</option>
                 {candidates.map((id) => <option key={id} value={id}>{label(people.get(id) || { name: `#${id}` })}</option>)}
                 <option value="other">{tr('Another app customer…')}</option>
-                {r.phones.length ? <option value="create">{tr('Make a new customer')}</option> : null}
+                <option value="create">{tr('Make a new customer')}</option>
               </SelectField>
               {value === 'other' ? (
                 <input aria-label={tr`Find the app customer for ${spaces(r.ledger)}`} list="tally-customers-list" placeholder={tr('Type a name or phone')}
@@ -191,9 +193,14 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
               {c.to === 'create' ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_9rem]">
                   <input aria-label={tr`New customer name for ${spaces(r.ledger)}`} value={c.name ?? ''} className={FORM_INPUT_CLASS} onChange={(e) => set(r.ledger, { name: e.target.value })} />
-                  <SelectField aria-label={tr('Phone')} value={c.phone ?? ''} className={FORM_INPUT_CLASS} onChange={(e) => set(r.ledger, { phone: e.target.value })}>
-                    {r.phones.map((ph) => <option key={ph} value={ph}>{ph}</option>)}
-                  </SelectField>
+                  {r.phones.length ? (
+                    <SelectField aria-label={tr('Phone')} value={c.phone ?? ''} className={FORM_INPUT_CLASS} onChange={(e) => set(r.ledger, { phone: e.target.value })}>
+                      {r.phones.map((ph) => <option key={ph} value={ph}>{ph}</option>)}
+                    </SelectField>
+                  ) : (
+                    <input type="tel" aria-label={tr('Phone')} placeholder={tr('Mobile number')} value={c.phone ?? ''} className={FORM_INPUT_CLASS}
+                      onChange={(e) => set(r.ledger, { phone: e.target.value, on: Boolean(mobileKey(e.target.value)) })} />
+                  )}
                   {r.create.address || r.create.gstin ? <span className={`${SUBTLE} sm:col-span-2`}>{[r.create.gstin, r.create.address].filter(Boolean).join(' · ')}</span> : null}
                 </div>
               ) : null}
@@ -211,7 +218,7 @@ export function TallyCustomers({ ask, send, run, aim = null }) {
       <div className="space-y-1">
         <h3 className={SECTION}>{tr('Customers')}</h3>
         <p className={SUBTLE}>
-          {tr("Which app customer each Tally party is. Tick the rows (or select all), then link or make them together. Linking fills only an app customer's empty phone, GSTIN and address; new customers are made only for parties with a phone on their invoices and a sale in the last 12 months.")}
+          {tr("Which app customer each Tally party is. Tick the rows (or select all), then link or make them together. Linking fills only an app customer's empty phone, GSTIN and address; new customers are proposed only for parties with a phone on their invoices and a sale in the last 12 months.")}
         </p>
         {note ? <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">{note}</p> : null}
         {data.counts.waiting ? (
