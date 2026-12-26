@@ -71,6 +71,7 @@ export default function TallyInvoicePage() {
       {invoice.status === 'cancelled' ? <p className={`${NOTE} bg-rose-500/10 text-rose-700`}>{t('deletedInTally')}</p> : null}
       {data.held ? <p className={`${NOTE} bg-amber-500/10 text-amber-700`}>{t('heldInTally')}</p> : null}
       {data.einvoiceGap ? <p className={`${NOTE} bg-amber-500/10 text-amber-700 dark:text-amber-300`}>{t(data.einvoiceGap === 'missing' ? 'tallyIrnMissing' : 'tallyIrnUnread')}</p> : null}
+      {data.ewbGap ? <p className={`${NOTE} bg-amber-500/10 text-amber-700 dark:text-amber-300`}>{t(data.ewbGap === 'missing' ? 'tallyEwbMissing' : 'tallyEwbUnread', { limit: formatRupees(data.seller?.business?.ewbThreshold ?? 50000) })}</p> : null}
     </div>
   );
 
