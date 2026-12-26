@@ -6,6 +6,8 @@ import { Paper } from './paper';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getTranslation } from '@/lib/translations';
 import { amountInWords, computeInvoiceTotals, GST_STATES, inclusiveRate, isCharge, PLACEHOLDER_GSTIN, printIdProof } from '@/lib/gst-invoice.mjs';
+import { formatDay } from '@/lib/dates.mjs';
+import { istToday } from '@/lib/attendance.mjs';
 import { CLASSES } from '../lib/stock-utils';
 
 /** stock.invoices.* in the current language, with {slots} filled from `vars`. */
@@ -15,6 +17,13 @@ export function useInvoiceText() {
     (key, vars) => String(getTranslation(`stock.invoices.${key}`, language)).replace(/\{(\w+)\}/g, (_, name) => vars?.[name] ?? ''),
     [language]
   );
+}
+
+/** What became of an open estimate, in words: the customer's first Tally bill since, or how long they have been without one. */
+export function followUpText({ billed, day_text: day }, t, language) {
+  if (billed) return t('invoicedSince', { number: billed.number || '', date: formatDay(billed.date, { year: false, locale: language === 'hi' ? 'hi-IN' : 'en-IN' }) });
+  const days = Math.round((Date.parse(istToday()) - Date.parse(day)) / 86400000);
+  return days > 0 ? `${t('noInvoiceYet')} · ${t(days === 1 ? 'oneDay' : 'dayCount', { count: days })}` : t('noInvoiceYet');
 }
 
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -40,7 +49,7 @@ function Cell({ label, children, className = '' }) {
  * seller / consignee / buyer on the left, reference boxes on the right, the
  * goods table with tax and round-off rows, an HSN-wise tax summary, then
  * declaration, bank details and signatory. Before approval it is an ESTIMATE
- * with no number and no QR. Once approved it is a TAX INVOICE carrying the
+ * that goes by its own number, with no QR. Once approved it is a TAX INVOICE carrying the
  * fields GST Rule 46 asks for, plus a QR that opens the dispatch form
  * prefilled. Save as PDF is the browser's print dialog; the layout hides its
  * sidebar and topbar in print.
@@ -53,6 +62,7 @@ function Cell({ label, children, className = '' }) {
  */
 export function InvoiceDocument({ invoice, seller, company, publicView = false, fromTally = false, toolbar = null, statusAction = null, onReady = null, children = null }) {
   const t = useInvoiceText();
+  const { language } = useLanguage();
   // dispatch: opens the prefilled dispatch form; einvoice: the portal's signed
   // QR (mandatory on B2B once there is an IRN); upi: lets the customer pay.
   const [qr, setQr] = useState({});
@@ -159,8 +169,8 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       {publicView ? null : (
         <>
         {invoice.status === 'pending' ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg bg-amber-500/10 px-3 text-sm font-medium text-amber-800 print:hidden dark:text-amber-300">
-            <p className="min-w-0 flex-[1_1_12rem] py-2">{t(proformaOut ? 'proformaLive' : 'notApprovedYet')}</p>
+          <div className={`flex flex-wrap items-center justify-between gap-x-2 rounded-lg px-3 text-sm font-medium print:hidden ${invoice.billed ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300' : 'bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
+            <p className="min-w-0 flex-[1_1_12rem] py-2">{proformaOut ? `${t('proformaLive')} ` : ''}{followUpText(invoice, t, language)}</p>
             {statusAction}
           </div>
         ) : null}
@@ -183,8 +193,9 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
       {/* Paper: always black on white, also in dark mode, so screen and PDF match. */}
       <Paper className="relative text-[11px] leading-tight text-black">
         {watermark ? (
-          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-6xl font-black uppercase text-rose-500/20 -rotate-12">
-            {watermark}
+          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-6xl font-black uppercase text-rose-500/20">
+            {/* Only the words slant: a slanted page-size box is wider than the sheet, and print shrinks to fit it. */}
+            <span className="-rotate-12">{watermark}</span>
           </p>
         ) : null}
 
@@ -258,14 +269,14 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
             </div>
             <div className="flex flex-col">
               <div className="grid grid-cols-2">
-                <Cell label={isProforma ? t('proformaNo') : t('invoiceNo')}>{isProforma ? proformaRef : (
+                <Cell label={t(isProforma ? 'proformaNo' : isEstimate && !fromTally ? 'estimateNo' : 'invoiceNo')}>{isProforma ? proformaRef : isEstimate && !fromTally ? invoice.id : (
                   <span className="flex flex-wrap items-end justify-between gap-x-2">
                     {invoice.invoice_number || '—'}
                     {invoice.ewb_no ? <span className="whitespace-nowrap text-[10px]"><span className="font-normal">{t('ewbNo')}</span> {invoice.ewb_no}</span> : null}
                   </span>
                 )}</Cell>
                 <Cell label={t('dated')}>
-                  {printDate(isProforma ? invoice.proforma_date_text : invoice.invoice_date_text || invoice.created_at?.slice(0, 10))}
+                  {printDate(isProforma ? invoice.proforma_date_text : invoice.invoice_date_text || invoice.day_text)}
                 </Cell>
                 <Cell label={t('deliveryNote')}>{invoice.dispatch_number}</Cell>
                 <Cell label={t('paymentTerms')} />
@@ -521,7 +532,7 @@ export function InvoiceDocument({ invoice, seller, company, publicView = false, 
           </div>
         </div>
 
-        <p className="mt-1 text-center text-[10px]">{t('computerGenerated')}</p>
+        <p className="mt-1 text-center text-[10px]">{t(isEstimate && !isProforma && !fromTally ? 'computerGeneratedEstimate' : 'computerGenerated')}</p>
       </Paper>
       {/* The driver's sheet. The customer's copy names the number only. */}
       {invoice.ewb && !publicView ? <EwayBillPage invoice={invoice} seller={seller} /> : null}

@@ -9,14 +9,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { FormControl } from '@/components/ui/form';
 import { CARTAGE_SAC, computeInvoiceTotals, exclusiveRate, GST_STATES, ID_PROOF_ADVANCE, saleGstRate } from '@/lib/gst-invoice.mjs';
 import { customerFill } from '@/lib/customer-fill.mjs';
-import { useInvoiceText } from './invoice-document';
+import { followUpText, useInvoiceText } from './invoice-document';
 import { CustomerPhoneNameFields, Field, SelectFormField, StockDateField, StockFormField, StockMoneyField, SuggestComboboxField, TextareaFormField } from './stock-form-fields';
 import { AddRowButton, FormFold, FormFooter, FormSection, ItemLines, NotesFold, StockForm, useRowRemoval } from './form-parts';
 import { DispatchItemRow, saleSummary } from './dispatch-form';
 import { FORM_GRID_CLASS, FORM_INPUT_CLASS, FORM_LABEL_CLASS, FORM_PAIRS_CLASS, FORM_SECTION_CLASS, SUBMIT_SECONDARY_CLASS } from '../lib/stock-utils';
 
 // Lives with the document so the public invoice page loads without this form.
-export { useInvoiceText };
+export { followUpText, useInvoiceText };
 
 /** Displayed status: how much has left is worked out from the live dispatches. */
 export function invoiceStatus(invoice) {
